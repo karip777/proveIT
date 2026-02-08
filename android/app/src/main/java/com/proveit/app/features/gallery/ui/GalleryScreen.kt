@@ -1,0 +1,212 @@
+package com.proveit.app.features.gallery.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
+import com.proveit.app.core.models.Capture
+import com.proveit.app.core.models.VerificationStatus
+import com.proveit.app.features.gallery.GalleryViewModel
+
+/**
+ * Gallery screen showing user's captures.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GalleryScreen(
+    viewModel: GalleryViewModel = hiltViewModel(),
+    onCaptureClick: (String) -> Unit
+) {
+    val galleryState by viewModel.galleryState.collectAsState()
+    val pullRefreshState = rememberPullToRefreshState()
+    
+    LaunchedEffect(Unit) {
+        viewModel.loadCaptures()
+    }
+    
+    // Handle refresh
+    if (pullRefreshState.isRefreshing) {
+        LaunchedEffect(true) {
+            viewModel.refresh()
+            pullRefreshState.endRefresh()
+        }
+    }
+    
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("My Captures") }
+            )
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .nestedScroll(pullRefreshState.nestedScrollConnection)
+        ) {
+            when {
+                galleryState.isLoading && galleryState.captures.isEmpty() -> {
+                    LoadingContent()
+                }
+                galleryState.captures.isEmpty() -> {
+                    EmptyContent()
+                }
+                else -> {
+                    CapturesGrid(
+                        captures = galleryState.captures,
+                        onCaptureClick = onCaptureClick,
+                        onLoadMore = { viewModel.loadMore() },
+                        hasMore = galleryState.hasMore
+                    )
+                }
+            }
+            
+            PullToRefreshContainer(
+                state = pullRefreshState,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoadingContent() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator()
+    }
+}
+
+@Composable
+private fun EmptyContent() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "No Captures Yet",
+            style = MaterialTheme.typography.headlineSmall
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Start capturing verified moments with the camera.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun CapturesGrid(
+    captures: List<Capture>,
+    onCaptureClick: (String) -> Unit,
+    onLoadMore: () -> Unit,
+    hasMore: Boolean
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(captures, key = { it.id }) { capture ->
+            CaptureGridItem(
+                capture = capture,
+                onClick = { onCaptureClick(capture.id) }
+            )
+        }
+        
+        if (hasMore) {
+            item {
+                LaunchedEffect(Unit) {
+                    onLoadMore()
+                }
+                Box(
+                    modifier = Modifier
+                        .aspectRatio(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CaptureGridItem(
+    capture: Capture,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        AsyncImage(
+            model = capture.fileUrl,
+            contentDescription = "Capture",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        
+        // Verification badge
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(6.dp)
+                .size(20.dp)
+                .background(
+                    Color.Black.copy(alpha = 0.5f),
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = when (capture.verificationStatus) {
+                    VerificationStatus.VERIFIED -> Icons.Default.CheckCircle
+                    VerificationStatus.PENDING -> Icons.Default.Schedule
+                    VerificationStatus.FAILED -> Icons.Default.Error
+                    VerificationStatus.EXPIRED -> Icons.Default.Error
+                },
+                contentDescription = capture.verificationStatus.displayName,
+                tint = when (capture.verificationStatus) {
+                    VerificationStatus.VERIFIED -> Color.Green
+                    VerificationStatus.PENDING -> Color.Yellow
+                    VerificationStatus.FAILED -> Color.Red
+                    VerificationStatus.EXPIRED -> Color.Gray
+                },
+                modifier = Modifier.size(14.dp)
+            )
+        }
+    }
+}
+

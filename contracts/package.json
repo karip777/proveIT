@@ -1,0 +1,32 @@
+{
+  "name": "proveit-contracts",
+  "version": "1.0.0",
+  "description": "ProveIT Smart Contracts for Base L2",
+  "main": "index.js",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
+    "deploy:base-sepolia": "hardhat run scripts/deploy.ts --network base-sepolia",
+    "deploy:base-mainnet": "hardhat run scripts/deploy.ts --network base-mainnet",
+    "verify:base-sepolia": "hardhat verify --network base-sepolia",
+    "verify:base-mainnet": "hardhat verify --network base-mainnet",
+    "node": "hardhat node"
+  },
+  "keywords": [
+    "proveit",
+    "blockchain",
+    "base",
+    "content-authenticity"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "@types/node": "^20.14.2",
+    "dotenv": "^16.4.5",
+    "hardhat": "^2.22.5",
+    "typescript": "^5.4.5"
+  }
+}
+

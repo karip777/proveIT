@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Camera Permission -->
+	<key>NSCameraUsageDescription</key>
+	<string>ProveIT needs camera access to capture verified photos that prove when and where they were taken.</string>
+	
+	<!-- Microphone Permission (for video recording) -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>ProveIT needs microphone access to record audio with your verified video captures.</string>
+	
+	<!-- Photo Library Permission -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>ProveIT needs access to your photo library to save verified captures.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>ProveIT needs permission to save verified photos to your library.</string>
+	
+	<!-- Location Permission -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>ProveIT uses your location to verify where photos were taken, adding an extra layer of authenticity.</string>
+	
+	<!-- App Transport Security (for local development) -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

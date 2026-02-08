@@ -1,0 +1,586 @@
+import SwiftUI
+import AVKit
+
+/// Gallery view showing all local captures
+struct GalleryView: View {
+    @ObservedObject private var captureStore = LocalCaptureStore.shared
+    @EnvironmentObject var appState: AppState
+    @State private var selectedCaptureId: String?
+    @State private var sortNewestFirst = true
+    
+    private let columns = [
+        GridItem(.flexible(), spacing: 2),
+        GridItem(.flexible(), spacing: 2),
+        GridItem(.flexible(), spacing: 2)
+    ]
+    
+    private var sortedCaptures: [LocalCapture] {
+        sortNewestFirst 
+            ? captureStore.captures 
+            : captureStore.captures.reversed()
+    }
+    
+    var body: some View {
+        NavigationStack {
+            Group {
+                if captureStore.captures.isEmpty {
+                    emptyView
+                } else {
+                    capturesGrid
+                }
+            }
+            .navigationTitle("My Captures")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        Button {
+                            sortNewestFirst = true
+                        } label: {
+                            Label("Newest First", systemImage: sortNewestFirst ? "checkmark" : "")
+                        }
+                        
+                        Button {
+                            sortNewestFirst = false
+                        } label: {
+                            Label("Oldest First", systemImage: !sortNewestFirst ? "checkmark" : "")
+                        }
+                        
+                        Divider()
+                        
+                        // Storage info
+                        Label("\(captureStore.captures.count) photos", systemImage: "photo.stack")
+                        Label(captureStore.totalStorageFormatted, systemImage: "internaldrive")
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                }
+            }
+            .sheet(item: $selectedCaptureId) { captureId in
+                LocalCaptureDetailView(captureId: captureId)
+            }
+        }
+    }
+    
+    // MARK: - Empty View
+    
+    private var emptyView: some View {
+        ContentUnavailableView {
+            Label("No Captures Yet", systemImage: "camera")
+        } description: {
+            Text("Start capturing verified moments with the camera.")
+        } actions: {
+            Button {
+                appState.navigateToCamera()
+            } label: {
+                Label("Open Camera", systemImage: "camera.fill")
+            }
+            .buttonStyle(.borderedProminent)
+        }
+    }
+    
+    // MARK: - Captures Grid
+    
+    private var capturesGrid: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 2) {
+                ForEach(sortedCaptures) { capture in
+                    LocalCaptureGridItem(capture: capture)
+                        .onTapGesture {
+                            selectedCaptureId = capture.id
+                        }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - String Identifiable Extension
+
+/// Allows String to be used with sheet(item:) binding
+extension String: @retroactive Identifiable {
+    public var id: String { self }
+}
+
+// MARK: - Grid Item
+
+struct LocalCaptureGridItem: View {
+    let capture: LocalCapture
+    @ObservedObject private var captureStore = LocalCaptureStore.shared
+    
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                // Thumbnail
+                if capture.isVideo {
+                    // Video thumbnail - show placeholder with play icon
+                    Rectangle()
+                        .fill(Color(.systemGray4))
+                        .overlay {
+                            Image(systemName: "video.fill")
+                                .font(.title2)
+                                .foregroundColor(.white.opacity(0.7))
+                        }
+                } else if let image = captureStore.getImage(for: capture) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: geometry.size.width, height: geometry.size.width)
+                        .clipped()
+                } else {
+                    Rectangle()
+                        .fill(Color(.systemGray5))
+                        .overlay {
+                            Image(systemName: "photo")
+                                .foregroundColor(.gray)
+                        }
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.width)
+            // Video play icon overlay
+            .overlay {
+                if capture.isVideo {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 32))
+                        .foregroundColor(.white.opacity(0.9))
+                        .shadow(color: .black.opacity(0.3), radius: 2, x: 0, y: 1)
+                }
+            }
+            // Video duration badge (bottom left)
+            .overlay(alignment: .bottomLeading) {
+                if capture.isVideo, let duration = capture.durationFormatted {
+                    Text(duration)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.black.opacity(0.6))
+                        .clipShape(Capsule())
+                        .padding(4)
+                }
+            }
+            // Status badge (bottom right)
+            .overlay(alignment: .bottomTrailing) {
+                statusBadge
+                    .padding(4)
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+    
+    @ViewBuilder
+    private var statusBadge: some View {
+        switch capture.status {
+        case .local:
+            // No badge for local - it's the default state
+            EmptyView()
+            
+        case .verifying:
+            HStack(spacing: 2) {
+                ProgressView()
+                    .scaleEffect(0.6)
+                    .tint(.white)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(.orange.opacity(0.9))
+            .clipShape(Capsule())
+            
+        case .verified:
+            HStack(spacing: 3) {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 10))
+                
+                if let hash = capture.fileHash {
+                    Text(HashWordMapper.threeWordCode(from: hash))
+                        .font(.system(size: 8, weight: .semibold))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .background(Color.green.opacity(0.9))
+            .clipShape(Capsule())
+        }
+    }
+}
+
+// MARK: - Detail View
+
+struct LocalCaptureDetailView: View {
+    /// The ID of the capture to display - we look up the live capture from the store
+    let captureId: String
+    
+    @ObservedObject private var captureStore = LocalCaptureStore.shared
+    @ObservedObject private var verificationService = VerificationService.shared
+    @Environment(\.dismiss) private var dismiss
+    
+    @State private var showingDeleteConfirm = false
+    @State private var showingShareSheet = false
+    @State private var shareItems: [Any] = []
+    @State private var isPreparingShare = false
+    @State private var verificationError: String?
+    @State private var showingError = false
+    @State private var showSuccessToast = false
+    
+    /// Live capture from the store - updates automatically when store changes
+    private var capture: LocalCapture? {
+        captureStore.captures.first { $0.id == captureId }
+    }
+    
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let capture = capture {
+                    captureContent(capture)
+                } else {
+                    // Capture was deleted
+                    ContentUnavailableView(
+                        "Photo Not Found",
+                        systemImage: "photo.badge.exclamationmark",
+                        description: Text("This photo may have been deleted.")
+                    )
+                }
+            }
+            .navigationTitle("Capture Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .alert("Delete \(capture?.isVideo == true ? "Video" : "Photo")?", isPresented: $showingDeleteConfirm) {
+                Button("Delete", role: .destructive) {
+                    if let capture = capture {
+                        captureStore.deleteCapture(capture)
+                    }
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This \(capture?.isVideo == true ? "video" : "photo") will be permanently deleted from your device.")
+            }
+            .alert("Verification Failed", isPresented: $showingError) {
+                Button("OK") {}
+            } message: {
+                Text(verificationError ?? "Unknown error")
+            }
+            .sheet(isPresented: $showingShareSheet) {
+                ShareSheet(items: shareItems)
+            }
+            .overlay(alignment: .top) {
+                // Success toast
+                if showSuccessToast {
+                    successToast
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .zIndex(1)
+                }
+            }
+        }
+    }
+    
+    // MARK: - Main Content
+    
+    @ViewBuilder
+    private func captureContent(_ capture: LocalCapture) -> some View {
+        VStack(spacing: 0) {
+            // Media fills available space
+            GeometryReader { geometry in
+                if capture.isVideo {
+                    // Video player
+                    if let videoURL = captureStore.getVideoURL(for: capture) {
+                        VideoPlayer(player: AVPlayer(url: videoURL))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                    } else {
+                        // Video not found placeholder
+                        Rectangle()
+                            .fill(Color(.systemGray5))
+                            .overlay {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "video.slash")
+                                        .font(.largeTitle)
+                                    Text("Video unavailable")
+                                        .font(.caption)
+                                }
+                                .foregroundColor(.gray)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                } else if let image = captureStore.getImage(for: capture) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: geometry.size.width, maxHeight: geometry.size.height)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                }
+            }
+            
+            // Compact info and buttons at bottom
+            VStack(spacing: 12) {
+                // Status badge for verified photos
+                if capture.status == .verified {
+                    verifiedBanner
+                }
+                
+                // Compact metadata row
+                metadataRow(for: capture)
+                
+                // Action buttons
+                actionButtons(for: capture)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .padding(.top, 12)
+            .background(Color(.systemBackground))
+        }
+    }
+    
+    // MARK: - Success Toast
+    
+    private var successToast: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.title2)
+                .foregroundColor(.white)
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Verification Complete")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.white)
+                
+                // Show three-word code in the toast
+                if let capture = capture, let wordCode = verificationService.getWordCode(for: capture) {
+                    Text(wordCode)
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.white)
+                } else {
+                    Text("Your capture is now verified and ready to share.")
+                        .font(.caption)
+                        .foregroundColor(.white.opacity(0.9))
+                }
+            }
+            
+            Spacer()
+        }
+        .padding()
+        .background(Color.green)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+        .padding(.horizontal)
+        .padding(.top, 8)
+    }
+    
+    // MARK: - Verified Banner
+    
+    private var verifiedBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.seal.fill")
+                .foregroundColor(.white)
+                .font(.title3)
+            
+            VStack(alignment: .leading, spacing: 2) {
+                // Show the three-word code prominently
+                if let capture = capture, let wordCode = verificationService.getWordCode(for: capture) {
+                    Text(wordCode)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(.white)
+                } else {
+                    Text("Verified")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.white)
+                }
+                Text("Cryptographically verified by ProveIT")
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.9))
+            }
+            
+            Spacer()
+        }
+        .padding(12)
+        .background(Color.green)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+    
+    // MARK: - Compact Metadata Row
+    
+    private func metadataRow(for capture: LocalCapture) -> some View {
+        HStack(spacing: 12) {
+            // Media type icon
+            if capture.isVideo {
+                Label("Video", systemImage: "video.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(.blue)
+            }
+            
+            // Status badge (for non-verified)
+            if capture.status != .verified {
+                Label(capture.status.displayName, systemImage: capture.status.iconName)
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(statusColor(for: capture))
+            }
+            
+            // Duration for videos
+            if let duration = capture.durationFormatted {
+                Label(duration, systemImage: "clock")
+            }
+            
+            Spacer()
+            
+            // File size
+            Label(capture.fileSizeFormatted, systemImage: "doc")
+        }
+        .font(.caption)
+        .foregroundColor(.secondary)
+    }
+    
+    private func statusColor(for capture: LocalCapture) -> Color {
+        switch capture.status {
+        case .local: return .gray
+        case .verifying: return .orange
+        case .verified: return .green
+        }
+    }
+    
+    // MARK: - Action Buttons
+    
+    @ViewBuilder
+    private func actionButtons(for capture: LocalCapture) -> some View {
+        VStack(spacing: 10) {
+            switch capture.status {
+            case .local:
+                Button {
+                    verifyCapture(capture)
+                } label: {
+                    Label("Verify & Share", systemImage: "checkmark.seal")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                
+            case .verifying:
+                HStack {
+                    ProgressView()
+                        .scaleEffect(0.8)
+                    Text("Verifying...")
+                        .font(.subheadline)
+                }
+                .foregroundColor(.orange)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                
+            case .verified:
+                Button {
+                    prepareAndShare(capture)
+                } label: {
+                    if isPreparingShare {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                            Text("Preparing...")
+                                .font(.subheadline)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                    } else {
+                        Label("Share Proof", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isPreparingShare)
+            }
+            
+            // Delete button (disabled during verification)
+            Button(role: .destructive) {
+                showingDeleteConfirm = true
+            } label: {
+                Label("Delete", systemImage: "trash")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.bordered)
+            .disabled(capture.status == .verifying)
+        }
+    }
+    
+    // MARK: - Actions
+    
+    /// Maximum upload size in bytes (50 MB)
+    private static let maxUploadBytes = 50 * 1024 * 1024
+    
+    /// Prepare watermarked content and present the share sheet
+    private func prepareAndShare(_ capture: LocalCapture) {
+        guard !isPreparingShare else { return }
+        isPreparingShare = true
+        
+        Task {
+            defer { isPreparingShare = false }
+            
+            guard let content = await verificationService.getShareContent(for: capture) else {
+                verificationError = "Could not prepare content for sharing."
+                showingError = true
+                return
+            }
+            
+            // Build share items: video URL or watermarked image
+            var items: [Any] = []
+            if let videoURL = content.videoURL {
+                items.append(videoURL)
+            }
+            if let image = content.image {
+                items.append(image)
+            }
+            if let text = content.text {
+                items.append(text)
+            }
+            
+            guard !items.isEmpty else {
+                verificationError = "No content available to share."
+                showingError = true
+                return
+            }
+            
+            shareItems = items
+            showingShareSheet = true
+        }
+    }
+    
+    private func verifyCapture(_ capture: LocalCapture) {
+        // Check file size before attempting upload
+        if capture.fileSize > Self.maxUploadBytes {
+            let sizeMB = capture.fileSize / 1024 / 1024
+            verificationError = "File is too large (\(sizeMB)MB). Maximum upload size is 50MB."
+            showingError = true
+            return
+        }
+        
+        Task {
+            do {
+                _ = try await verificationService.verifyCapture(capture)
+                NotificationCenter.default.post(name: .captureVerified, object: capture.id)
+                
+                // Show success toast
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                    showSuccessToast = true
+                }
+                
+                // Auto-hide toast after 3 seconds
+                try? await Task.sleep(for: .seconds(3))
+                withAnimation(.easeOut(duration: 0.3)) {
+                    showSuccessToast = false
+                }
+            } catch {
+                verificationError = error.localizedDescription
+                showingError = true
+            }
+        }
+    }
+}
+
+#Preview {
+    GalleryView()
+        .environmentObject(AppState())
+}

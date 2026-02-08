@@ -1,0 +1,109 @@
+package com.proveit.app.features.camera.data
+
+import com.proveit.app.core.models.Capture
+import com.proveit.app.core.models.CaptureUploadResponse
+import com.proveit.app.core.network.ApiService
+import com.proveit.app.core.security.SignedCapture
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Repository for capture operations.
+ */
+@Singleton
+class CaptureRepository @Inject constructor(
+    private val apiService: ApiService
+) {
+    
+    /**
+     * Uploads a signed capture to the server.
+     */
+    suspend fun uploadCapture(signedCapture: SignedCapture): Result<CaptureUploadResponse> {
+        return try {
+            val imagePart = MultipartBody.Part.createFormData(
+                "image",
+                "${signedCapture.metadata.captureId}.jpg",
+                signedCapture.imageData.toRequestBody("image/jpeg".toMediaType())
+            )
+            
+            val metadataPart = signedCapture.metadataJson
+                .toRequestBody("application/json".toMediaType())
+            
+            val signaturePart = signedCapture.signature
+                .toRequestBody("text/plain".toMediaType())
+            
+            val algorithmPart = signedCapture.signatureAlgorithm
+                .toRequestBody("text/plain".toMediaType())
+            
+            val response = apiService.uploadCapture(
+                image = imagePart,
+                metadata = metadataPart,
+                signature = signaturePart,
+                signatureAlgorithm = algorithmPart
+            )
+            
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!)
+            } else {
+                Result.failure(Exception("Upload failed: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+    
+    /**
+     * Fetches user captures with pagination.
+     */
+    suspend fun getCaptures(page: Int, limit: Int): Result<List<Capture>> {
+        return try {
+            val response = apiService.getCaptures(page, limit)
+            
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!.captures)
+            } else {
+                Result.failure(Exception("Failed to fetch captures"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+    
+    /**
+     * Fetches a single capture by ID.
+     */
+    suspend fun getCapture(id: String): Result<Capture> {
+        return try {
+            val response = apiService.getCapture(id)
+            
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!.capture)
+            } else {
+                Result.failure(Exception("Capture not found"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+    
+    /**
+     * Deletes a capture.
+     */
+    suspend fun deleteCapture(id: String): Result<Unit> {
+        return try {
+            val response = apiService.deleteCapture(id)
+            
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception("Failed to delete capture"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+}
+

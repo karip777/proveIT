@@ -1,0 +1,170 @@
+package com.proveit.app.core.models
+
+import com.google.gson.annotations.SerializedName
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/**
+ * Capture model representing a verified photo.
+ */
+data class Capture(
+    val id: String,
+    @SerializedName("user_id")
+    val userId: String,
+    @SerializedName("file_url")
+    val fileUrl: String,
+    @SerializedName("file_hash")
+    val fileHash: String,
+    @SerializedName("file_size")
+    val fileSize: Int,
+    @SerializedName("mime_type")
+    val mimeType: String,
+    @SerializedName("captured_at")
+    val capturedAt: Date,
+    @SerializedName("uploaded_at")
+    val uploadedAt: Date,
+    val verified: Boolean,
+    @SerializedName("verification_status")
+    val verificationStatus: VerificationStatus,
+    val latitude: Double?,
+    val longitude: Double?,
+    @SerializedName("device_id")
+    val deviceId: String?,
+    @SerializedName("device_name")
+    val deviceName: String?
+) {
+    /**
+     * Formatted capture date.
+     */
+    val formattedDate: String
+        get() {
+            val formatter = SimpleDateFormat("MMM d, yyyy 'at' h:mm a", Locale.getDefault())
+            return formatter.format(capturedAt)
+        }
+    
+    /**
+     * Relative time since capture.
+     */
+    val relativeTime: String
+        get() {
+            val now = System.currentTimeMillis()
+            val diff = now - capturedAt.time
+            
+            val minutes = TimeUnit.MILLISECONDS.toMinutes(diff)
+            val hours = TimeUnit.MILLISECONDS.toHours(diff)
+            val days = TimeUnit.MILLISECONDS.toDays(diff)
+            
+            return when {
+                minutes < 1 -> "Just now"
+                minutes < 60 -> "${minutes}m ago"
+                hours < 24 -> "${hours}h ago"
+                days < 7 -> "${days}d ago"
+                else -> formattedDate
+            }
+        }
+    
+    /**
+     * Whether capture has location data.
+     */
+    val hasLocation: Boolean
+        get() = latitude != null && longitude != null
+}
+
+/**
+ * Verification status enum.
+ */
+enum class VerificationStatus {
+    @SerializedName("pending")
+    PENDING,
+    
+    @SerializedName("verified")
+    VERIFIED,
+    
+    @SerializedName("failed")
+    FAILED,
+    
+    @SerializedName("expired")
+    EXPIRED;
+    
+    val displayName: String
+        get() = when (this) {
+            PENDING -> "Pending"
+            VERIFIED -> "Verified"
+            FAILED -> "Failed"
+            EXPIRED -> "Expired"
+        }
+}
+
+/**
+ * Response for single capture.
+ */
+data class CaptureResponse(
+    val capture: Capture
+)
+
+/**
+ * Paginated captures response.
+ */
+data class CapturesResponse(
+    val captures: List<Capture>,
+    val total: Int,
+    val page: Int,
+    val limit: Int,
+    @SerializedName("has_more")
+    val hasMore: Boolean
+)
+
+/**
+ * Capture upload response.
+ */
+data class CaptureUploadResponse(
+    val capture: Capture,
+    @SerializedName("verification_result")
+    val verificationResult: VerificationResult
+)
+
+/**
+ * Verification result from server.
+ */
+data class VerificationResult(
+    val passed: Boolean,
+    val checks: VerificationChecks,
+    @SerializedName("failure_reasons")
+    val failureReasons: List<String>
+)
+
+/**
+ * Individual verification checks.
+ */
+data class VerificationChecks(
+    @SerializedName("signature_valid")
+    val signatureValid: Boolean,
+    @SerializedName("timestamp_valid")
+    val timestampValid: Boolean,
+    @SerializedName("hash_match")
+    val hashMatch: Boolean,
+    @SerializedName("device_registered")
+    val deviceRegistered: Boolean,
+    @SerializedName("not_duplicate")
+    val notDuplicate: Boolean
+)
+
+/**
+ * Capture metadata for signing.
+ */
+data class CaptureMetadata(
+    @SerializedName("capture_id")
+    val captureId: String,
+    val timestamp: Long,
+    @SerializedName("device_id")
+    val deviceId: String,
+    @SerializedName("app_version")
+    val appVersion: String,
+    @SerializedName("image_hash")
+    val imageHash: String,
+    val latitude: Double?,
+    val longitude: Double?
+)
+

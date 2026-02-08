@@ -1,0 +1,220 @@
+import Foundation
+import UIKit
+import Combine
+
+/// Service that handles the "Verify & Share" flow
+/// Only called when user explicitly chooses to verify a capture (photo or video)
+@MainActor
+final class VerificationService: ObservableObject {
+    
+    // MARK: - Singleton
+    
+    static let shared = VerificationService()
+    
+    // MARK: - Published State
+    
+    @Published private(set) var isVerifying = false
+    @Published private(set) var currentVerificationId: String?
+    
+    // MARK: - Properties
+    
+    private let apiClient = APIClient.shared
+    private let captureStore = LocalCaptureStore.shared
+    
+    // MARK: - Initialization
+    
+    private init() {}
+    
+    // MARK: - Public Methods
+    
+    /// Verify and upload a local capture (photo or video)
+    /// This is the main entry point for the "Verify & Share" action
+    func verifyCapture(_ capture: LocalCapture) async throws -> VerifyShareResult {
+        guard capture.status == .local else {
+            throw VerificationError.alreadyVerified
+        }
+        
+        // Load file data (works for both photos and videos)
+        guard let fileData = captureStore.getFileData(for: capture) else {
+            throw VerificationError.fileNotFound
+        }
+        
+        isVerifying = true
+        currentVerificationId = capture.id
+        
+        defer {
+            isVerifying = false
+            currentVerificationId = nil
+        }
+        
+        // 1. Update local status to verifying
+        captureStore.updateCaptureStatus(id: capture.id, status: .verifying)
+        
+        do {
+            // 2. Calculate hash locally (for client-side verification)
+            let localHash = captureStore.calculateHash(for: capture)
+            print("🔐 Local hash (\(capture.mediaType.rawValue)): \(localHash ?? "nil")")
+            
+            // 3. Build metadata
+            var metadata: [String: Any] = [
+                "captured_at": ISO8601DateFormatter().string(from: capture.capturedAt),
+                "client_hash": localHash ?? "",
+                "media_type": capture.mediaType.rawValue
+            ]
+            if let lat = capture.latitude { metadata["latitude"] = lat }
+            if let lng = capture.longitude { metadata["longitude"] = lng }
+            if let duration = capture.duration { metadata["duration"] = duration }
+            
+            var fields: [String: String] = [:]
+            if let metadataJSON = try? JSONSerialization.data(withJSONObject: metadata),
+               let metadataString = String(data: metadataJSON, encoding: .utf8) {
+                fields["metadata"] = metadataString
+            }
+            
+            // 4. Upload to server (use correct filename and MIME type)
+            let fileName = "\(capture.id).\(capture.mediaType.fileExtension)"
+            let mimeType = capture.mediaType.mimeType
+            
+            print("📤 Uploading \(capture.mediaType.rawValue) for verification (\(fileData.count / 1024 / 1024)MB)...")
+            let response = try await apiClient.upload(
+                .uploadCapture,
+                fileData: fileData,
+                fileName: fileName,
+                mimeType: mimeType,
+                additionalFields: fields,
+                responseType: VerificationResponse.self,
+                onProgress: nil
+            )
+            
+            print("✅ Verification complete: \(response.capture.id)")
+            
+            // 5. Update local capture with verification info
+            captureStore.updateCaptureStatus(
+                id: capture.id,
+                status: .verified,
+                verificationId: response.capture.id,
+                fileHash: response.capture.fileHash,
+                remoteUrl: response.capture.fileUrl
+            )
+            
+            // 6. Return result
+            return VerifyShareResult(
+                captureId: capture.id,
+                verificationId: response.capture.id,
+                fileHash: response.capture.fileHash,
+                fileUrl: response.capture.fileUrl,
+                verifiedAt: Date()
+            )
+            
+        } catch {
+            // Revert status on failure
+            captureStore.updateCaptureStatus(id: capture.id, status: .local)
+            throw error
+        }
+    }
+    
+    /// Generate a shareable verification link
+    func getShareableLink(for capture: LocalCapture) -> URL? {
+        guard let verificationId = capture.verificationId else { return nil }
+        return URL(string: "https://proveit.app/verify/\(verificationId)")
+    }
+    
+    /// Generate share content for a verified capture.
+    /// For photos: returns a watermarked image.
+    /// For videos: returns a watermarked video file URL.
+    func getShareContent(for capture: LocalCapture) async -> ShareContent? {
+        guard capture.status == .verified,
+              let hash = capture.fileHash else { return nil }
+        
+        if capture.isVideo {
+            // Video: burn watermark onto the video file and share the video
+            guard let videoURL = captureStore.getVideoURL(for: capture) else { return nil }
+            do {
+                let watermarkedURL = try await VideoWatermarkRenderer.watermarkVideo(
+                    sourceURL: videoURL,
+                    hash: hash
+                )
+                return ShareContent(videoURL: watermarkedURL)
+            } catch {
+                // Fallback: share the original video without watermark
+                print("⚠️ Video watermarking failed: \(error.localizedDescription). Sharing original.")
+                return ShareContent(videoURL: videoURL)
+            }
+        } else {
+            // Photo: burn watermark onto the image
+            guard let originalImage = captureStore.getImage(for: capture) else { return nil }
+            let watermarkedImage = WatermarkRenderer.watermark(image: originalImage, hash: hash)
+            return ShareContent(image: watermarkedImage)
+        }
+    }
+    
+    /// Get the three-word code for a verified capture
+    func getWordCode(for capture: LocalCapture) -> String? {
+        guard let hash = capture.fileHash else { return nil }
+        return HashWordMapper.threeWordCode(from: hash)
+    }
+}
+
+// MARK: - Response Models
+
+/// Response from the server when uploading a capture
+/// Note: APIClient uses .convertFromSnakeCase automatically, so no CodingKeys needed
+private struct VerificationResponse: Codable {
+    let capture: CaptureInfo
+    
+    struct CaptureInfo: Codable {
+        let id: String
+        let fileHash: String
+        let fileUrl: String
+        // No CodingKeys needed - APIClient's decoder handles snake_case conversion
+    }
+}
+
+// MARK: - Result Models
+
+struct VerifyShareResult {
+    let captureId: String
+    let verificationId: String
+    let fileHash: String
+    let fileUrl: String
+    let verifiedAt: Date
+}
+
+struct ShareContent {
+    let text: String?
+    let url: URL?
+    let image: UIImage?
+    let videoURL: URL?
+    
+    init(text: String? = nil, url: URL? = nil, image: UIImage? = nil, videoURL: URL? = nil) {
+        self.text = text
+        self.url = url
+        self.image = image
+        self.videoURL = videoURL
+    }
+}
+
+// MARK: - Errors
+
+enum VerificationError: LocalizedError {
+    case alreadyVerified
+    case fileNotFound
+    case fileTooLarge(Int)
+    case uploadFailed(String)
+    case hashMismatch
+    
+    var errorDescription: String? {
+        switch self {
+        case .alreadyVerified:
+            return "This capture has already been verified"
+        case .fileNotFound:
+            return "File not found on device"
+        case .fileTooLarge(let sizeMB):
+            return "File is too large (\(sizeMB)MB). Maximum upload size is 50MB."
+        case .uploadFailed(let message):
+            return "Upload failed: \(message)"
+        case .hashMismatch:
+            return "Verification failed: hash mismatch"
+        }
+    }
+}

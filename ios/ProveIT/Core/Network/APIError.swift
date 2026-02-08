@@ -1,0 +1,50 @@
+import Foundation
+
+/// API error types
+enum APIError: LocalizedError {
+    case invalidURL
+    case invalidResponse
+    case unauthorized
+    case forbidden
+    case notFound
+    case validationFailed([String: [String]])
+    case rateLimited
+    case serverError(Int)
+    case networkError(Error)
+    case decodingFailed(Error)
+    case unknown(Int)
+    
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL:
+            return "Invalid URL"
+        case .invalidResponse:
+            return "Invalid response from server"
+        case .unauthorized:
+            return "Session expired. Please log in again."
+        case .forbidden:
+            return "You don't have permission to perform this action"
+        case .notFound:
+            return "Resource not found"
+        case .validationFailed(let errors):
+            let messages = errors.flatMap { $0.value }.joined(separator: ", ")
+            return messages.isEmpty ? "Validation failed" : messages
+        case .rateLimited:
+            return "Too many requests. Please try again later."
+        case .serverError(let code):
+            return "Server error (\(code)). Please try again later."
+        case .networkError(let error):
+            return "Network error: \(error.localizedDescription)"
+        case .decodingFailed:
+            return "Failed to process server response"
+        case .unknown(let code):
+            return "Unknown error (\(code))"
+        }
+    }
+}
+
+/// Validation error response from server
+struct ValidationError: Decodable {
+    let errors: [String: [String]]
+}
+

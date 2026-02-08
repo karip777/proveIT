@@ -1,0 +1,126 @@
+package com.proveit.app.features.main
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Camera
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.outlined.Camera
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.proveit.app.features.camera.ui.CameraScreen
+import com.proveit.app.features.gallery.ui.GalleryScreen
+import com.proveit.app.features.profile.ui.ProfileScreen
+import com.proveit.app.ui.navigation.Screen
+
+/**
+ * Main screen with bottom navigation.
+ */
+@Composable
+fun MainScreen(
+    onLogout: () -> Unit
+) {
+    val navController = rememberNavController()
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = navBackStackEntry?.destination
+    
+    val tabs = listOf(
+        BottomNavItem(
+            route = Screen.Gallery.route,
+            label = "Gallery",
+            selectedIcon = Icons.Filled.PhotoLibrary,
+            unselectedIcon = Icons.Outlined.PhotoLibrary
+        ),
+        BottomNavItem(
+            route = Screen.Camera.route,
+            label = "Capture",
+            selectedIcon = Icons.Filled.Camera,
+            unselectedIcon = Icons.Outlined.Camera
+        ),
+        BottomNavItem(
+            route = Screen.Profile.route,
+            label = "Profile",
+            selectedIcon = Icons.Filled.Person,
+            unselectedIcon = Icons.Outlined.Person
+        )
+    )
+    
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                tabs.forEach { item ->
+                    val selected = currentDestination?.hierarchy?.any { 
+                        it.route == item.route 
+                    } == true
+                    
+                    NavigationBarItem(
+                        icon = {
+                            Icon(
+                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                contentDescription = item.label
+                            )
+                        },
+                        label = { Text(item.label) },
+                        selected = selected,
+                        onClick = {
+                            navController.navigate(item.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Screen.Camera.route,
+            modifier = Modifier.padding(innerPadding)
+        ) {
+            composable(Screen.Gallery.route) {
+                GalleryScreen(
+                    onCaptureClick = { captureId ->
+                        navController.navigate(Screen.CaptureDetail.createRoute(captureId))
+                    }
+                )
+            }
+            
+            composable(Screen.Camera.route) {
+                CameraScreen(
+                    onCaptureSaved = {
+                        // Navigate to gallery after successful capture
+                        navController.navigate(Screen.Gallery.route) {
+                            popUpTo(Screen.Camera.route) { inclusive = false }
+                        }
+                    }
+                )
+            }
+            
+            composable(Screen.Profile.route) {
+                ProfileScreen(onLogout = onLogout)
+            }
+        }
+    }
+}
+
+private data class BottomNavItem(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+

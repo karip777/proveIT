@@ -1,0 +1,146 @@
+// ProveIT Database Schema
+// PostgreSQL with Prisma ORM + Supabase Auth
+//
+// NOTE: User authentication is handled by Supabase Auth.
+// The 'profiles' table extends Supabase auth.users with app-specific data.
+// Supabase automatically creates auth.users - we reference it via user_id (UUID).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== Profile ====================
+// Extends Supabase auth.users with app-specific data
+// Created via database trigger when a new user signs up
+
+model Profile {
+  id          String   @id @db.Uuid // References auth.users.id
+  displayName String?  @map("display_name")
+  avatarUrl   String?  @map("avatar_url")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  devices  Device[]
+  captures Capture[]
+
+  @@map("profiles")
+}
+
+// ==================== Device ====================
+
+model Device {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  deviceId     String   @map("device_id")
+  platform     String   // 'ios' or 'android'
+  deviceName   String?  @map("device_name")
+  deviceModel  String?  @map("device_model")
+  osVersion    String?  @map("os_version")
+  appVersion   String?  @map("app_version")
+  buildNumber  String?  @map("build_number")
+  publicKey    String?  @map("public_key")
+  registeredAt DateTime @default(now()) @map("registered_at")
+  lastActiveAt DateTime @default(now()) @map("last_active_at")
+
+  // Relations
+  profile  Profile   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  captures Capture[]
+
+  @@unique([userId, deviceId])
+  @@map("devices")
+}
+
+// ==================== Capture ====================
+
+model Capture {
+  id       String  @id @default(uuid()) @db.Uuid
+  userId   String  @map("user_id") @db.Uuid
+  deviceId String? @map("device_id") @db.Uuid
+
+  // File info (stored in Supabase Storage)
+  filePath String @map("file_path")
+  fileHash String @map("file_hash")
+  fileSize Int    @map("file_size")
+  mimeType String @map("mime_type")
+
+  // Capture metadata
+  capturedAt DateTime @map("captured_at")
+  uploadedAt DateTime @default(now()) @map("uploaded_at")
+
+  // Verification
+  signature          String
+  signatureAlgorithm String             @default("SHA256withECDSA") @map("signature_algorithm")
+  verified           Boolean            @default(false)
+  verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
+
+  // C2PA Content Credentials
+  c2paEnabled        Boolean   @default(true) @map("c2pa_enabled")
+  c2paManifestPath   String?   @map("c2pa_manifest_path")
+  c2paManifestHash   String?   @map("c2pa_manifest_hash")
+  c2paClaimGenerator String?   @map("c2pa_claim_generator")
+  c2paTimestamp      DateTime? @map("c2pa_timestamp")
+  c2paCertIssuer     String?   @map("c2pa_cert_issuer")
+  c2paIngredients    Json?     @map("c2pa_ingredients")
+
+  // Blockchain (Base L2)
+  blockchainEnabled   Boolean          @default(false) @map("blockchain_enabled")
+  blockchainTxHash    String?          @map("blockchain_tx_hash")
+  blockchainBlockNum  Int?             @map("blockchain_block_num")
+  blockchainTimestamp DateTime?        @map("blockchain_timestamp")
+  blockchainNetwork   String?          @map("blockchain_network")
+  blockchainStatus    BlockchainStatus @default(PENDING) @map("blockchain_status")
+
+  // Optional location
+  latitude  Float?
+  longitude Float?
+
+  // Relations
+  profile         Profile           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device          Device?           @relation(fields: [deviceId], references: [id])
+  verificationLog VerificationLog[]
+
+  @@index([userId])
+  @@index([capturedAt])
+  @@index([verificationStatus])
+  @@index([blockchainStatus])
+  @@map("captures")
+}
+
+// ==================== Verification Log ====================
+
+model VerificationLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  captureId String   @map("capture_id") @db.Uuid
+  checkName String   @map("check_name")
+  passed    Boolean
+  details   Json?
+  checkedAt DateTime @default(now()) @map("checked_at")
+
+  capture Capture @relation(fields: [captureId], references: [id], onDelete: Cascade)
+
+  @@index([captureId])
+  @@map("verification_logs")
+}
+
+// ==================== Enums ====================
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  FAILED
+  EXPIRED
+}
+
+enum BlockchainStatus {
+  PENDING
+  SUBMITTED
+  CONFIRMED
+  FAILED
+  DISABLED
+}
