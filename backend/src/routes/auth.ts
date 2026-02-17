@@ -67,7 +67,7 @@ authRouter.post('/sync-profile', authenticate, validateRequest(syncProfileSchema
 
     // Also sync to Supabase profiles table (for RLS policies)
     await upsertUserProfile(userId, {
-      display_name: profile.displayName,
+      display_name: profile.displayName ?? undefined,
     });
 
     res.json({

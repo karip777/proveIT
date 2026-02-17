@@ -27,7 +27,7 @@ export function errorHandler(
   
   // Handle Prisma errors
   if (error.name === 'PrismaClientKnownRequestError') {
-    const prismaError = error as { code: string; meta?: { target?: string[] } };
+    const prismaError = error as unknown as { code: string; meta?: { target?: string[] } };
     
     if (prismaError.code === 'P2002') {
       const field = prismaError.meta?.target?.[0] || 'field';
@@ -47,7 +47,7 @@ export function errorHandler(
   
   // Handle multer errors
   if (error.name === 'MulterError') {
-    const multerError = error as { code: string };
+    const multerError = error as unknown as { code: string };
     
     if (multerError.code === 'LIMIT_FILE_SIZE') {
       res.status(413).json({

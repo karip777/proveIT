@@ -5,7 +5,7 @@
  * Works alongside C2PA for a dual verification approach.
  */
 
-import { ethers, Contract, Wallet, JsonRpcProvider, TransactionReceipt, EventLog } from 'ethers';
+import { ethers, Contract, Wallet, JsonRpcProvider, TransactionReceipt } from 'ethers';
 import { config } from '../config';
 
 // ==================== Contract ABI (minimal for our needs) ====================

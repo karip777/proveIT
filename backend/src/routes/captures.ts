@@ -7,6 +7,7 @@ import { authenticate } from '../middleware/auth';
 import { uploadFile, deleteFile, getPublicUrl, getCaptureFilePath } from '../lib/storage';
 import { ApiError } from '../lib/errors';
 import crypto from 'crypto';
+import { signImage, isC2PAEnabled } from '../services/c2pa';
 
 export const capturesRouter = Router();
 
@@ -128,13 +129,53 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     
     // Determine file extension from MIME type
     const fileExtension = isVideo ? 'mov' : 'jpg';
-    
-    // Upload to Supabase Storage
+
+    // ── C2PA Content Credentials (images only) ────────────────────────
+    let c2paEnabled = false;
+    let c2paManifestHash: string | null = null;
+    let c2paClaimGenerator: string | null = null;
+    let c2paTimestamp: Date | null = null;
+    let c2paCertIssuer: string | null = null;
+    let uploadBuffer = req.file.buffer; // may be replaced with signed buffer
+
+    if (!isVideo && hashMatch && isC2PAEnabled()) {
+      try {
+        const c2paStart = Date.now();
+        console.log('🔏 Signing image with C2PA manifest...');
+
+        const result = await signImage({
+          imageBuffer: req.file.buffer,
+          mimeType: req.file.mimetype,
+          captureId,
+          timestamp: capturedAt,
+          fileHash: serverHash,
+          location: latitude && longitude ? { latitude, longitude } : undefined,
+          deviceInfo: {
+            platform: 'ios',
+            appVersion: config.appVersion,
+          },
+        });
+
+        uploadBuffer = result.signedBuffer;
+        c2paEnabled = true;
+        c2paManifestHash = result.manifestHash;
+        c2paClaimGenerator = result.claimGenerator;
+        c2paTimestamp = result.signedAt;
+        c2paCertIssuer = result.certIssuer;
+
+        console.log(`🔏 C2PA signing complete (${Date.now() - c2paStart}ms)`);
+      } catch (c2paError) {
+        // C2PA failure is non-fatal — the upload still succeeds without credentials
+        console.warn('⚠️ C2PA signing failed, uploading without credentials:', c2paError);
+      }
+    }
+
+    // Upload to Supabase Storage (uses signed buffer if C2PA succeeded)
     const filePath = getCaptureFilePath(userId, captureId, fileExtension);
     const uploadStart = Date.now();
-    console.log(`📤 Uploading ${isVideo ? 'video' : 'photo'} to: ${filePath}`);
+    console.log(`📤 Uploading ${isVideo ? 'video' : 'photo'} to: ${filePath}${c2paEnabled ? ' (C2PA signed)' : ''}`);
     
-    await uploadFile(req.file.buffer, filePath, req.file.mimetype);
+    await uploadFile(uploadBuffer, filePath, req.file.mimetype);
     console.log(`✅ File uploaded to storage (${Date.now() - uploadStart}ms)`);
     
     // Create capture record in database
@@ -154,7 +195,11 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         signatureAlgorithm: 'none',
         latitude,
         longitude,
-        c2paEnabled: false,
+        c2paEnabled,
+        c2paManifestHash,
+        c2paClaimGenerator,
+        c2paTimestamp,
+        c2paCertIssuer,
         blockchainEnabled: false,
         blockchainStatus: 'DISABLED',
       },
@@ -171,6 +216,20 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           : { serverHash, note: 'No client hash provided' },
       },
     });
+
+    // Log C2PA signing result
+    if (!isVideo) {
+      await prisma.verificationLog.create({
+        data: {
+          captureId,
+          checkName: 'c2pa_signing',
+          passed: c2paEnabled,
+          details: c2paEnabled
+            ? { claimGenerator: c2paClaimGenerator, certIssuer: c2paCertIssuer, manifestHash: c2paManifestHash }
+            : { note: isC2PAEnabled() ? 'C2PA signing failed' : 'C2PA not configured' },
+        },
+      });
+    }
     
     console.log(`✅ Capture saved: ${capture.id} (DB: ${Date.now() - dbStart}ms)`);
     console.log(`📊 Total upload time: ${Date.now() - startTime}ms`);
@@ -181,13 +240,26 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       throw new ApiError(422, 'Hash mismatch: file integrity check failed. The file may have been modified during upload.');
     }
     
+    const checks = [
+      { name: 'hash_integrity', passed: true },
+      ...(c2paEnabled ? [{ name: 'c2pa_signed', passed: true }] : []),
+    ];
+
     res.status(201).json({
       capture: formatCapture(capture as CaptureRecord),
       verification_result: {
         passed: true,
-        checks: [{ name: 'hash_integrity', passed: true }],
+        checks,
       },
-      message: 'Upload and verification successful',
+      c2pa: c2paEnabled ? {
+        enabled: true,
+        claim_generator: c2paClaimGenerator,
+        cert_issuer: c2paCertIssuer,
+        signed_at: c2paTimestamp?.toISOString(),
+      } : { enabled: false },
+      message: c2paEnabled
+        ? 'Upload, verification, and C2PA signing successful'
+        : 'Upload and verification successful',
     });
   } catch (error) {
     console.error('❌ Upload error:', error);

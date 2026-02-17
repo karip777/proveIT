@@ -1,12 +1,63 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
-import { getPublicUrl } from '../lib/storage';
+import { getPublicUrl, downloadFile } from '../lib/storage';
 import { threeWordCode } from '../lib/hashWordMapper';
+import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate } from '../lib/htmlShared';
 
 // ==================== HTML Verification Page ====================
 // Mounted at /verify/:id (app-level, serves HTML)
 
 export const verifyPageRouter = Router();
+
+// ==================== Download Original File ====================
+// Mounted at /download/:id (app-level, no auth required)
+
+export const downloadRouter = Router();
+
+downloadRouter.get('/:id', async (req, res) => {
+  try {
+    const capture = await prisma.capture.findUnique({
+      where: { id: req.params.id },
+      select: {
+        id: true,
+        filePath: true,
+        mimeType: true,
+        fileHash: true,
+        verified: true,
+        verificationStatus: true,
+      },
+    });
+
+    if (!capture) {
+      res.status(404).send('Capture not found');
+      return;
+    }
+
+    // Only allow downloading verified captures
+    if (capture.verificationStatus !== 'VERIFIED') {
+      res.status(403).send('Only verified captures can be downloaded');
+      return;
+    }
+
+    // Determine filename: e.g. ProveIT-a1b2c3d4.jpg
+    const extension = capture.mimeType.startsWith('video/') ? 'mov' : 'jpg';
+    const shortHash = capture.fileHash.substring(0, 8);
+    const filename = `ProveIT-${shortHash}.${extension}`;
+
+    // Download from Supabase Storage
+    const buffer = await downloadFile(capture.filePath);
+
+    // Set headers for file download
+    res.setHeader('Content-Type', capture.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', buffer.length.toString());
+    res.setHeader('Cache-Control', 'public, max-age=86400'); // cache 24h
+    res.send(buffer);
+  } catch (error) {
+    console.error('Download error:', error);
+    res.status(500).send('Failed to download file');
+  }
+});
 
 verifyPageRouter.get('/:id', async (req, res) => {
   try {
@@ -24,9 +75,13 @@ verifyPageRouter.get('/:id', async (req, res) => {
         verificationStatus: true,
         latitude: true,
         longitude: true,
+        c2paEnabled: true,
+        c2paClaimGenerator: true,
+        c2paCertIssuer: true,
+        c2paTimestamp: true,
         verificationLog: {
           orderBy: { checkedAt: 'desc' },
-          take: 5,
+          take: 10,
           select: {
             checkName: true,
             passed: true,
@@ -60,6 +115,12 @@ verifyPageRouter.get('/:id', async (req, res) => {
       latitude: capture.latitude,
       longitude: capture.longitude,
       checks: capture.verificationLog,
+      c2pa: capture.c2paEnabled ? {
+        enabled: true,
+        claimGenerator: capture.c2paClaimGenerator || undefined,
+        certIssuer: capture.c2paCertIssuer || undefined,
+        timestamp: capture.c2paTimestamp || undefined,
+      } : undefined,
     }));
   } catch (error) {
     console.error('Verify page error:', error);
@@ -88,6 +149,10 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         verificationStatus: true,
         latitude: true,
         longitude: true,
+        c2paEnabled: true,
+        c2paClaimGenerator: true,
+        c2paCertIssuer: true,
+        c2paTimestamp: true,
         verificationLog: {
           orderBy: { checkedAt: 'desc' },
           take: 10,
@@ -123,6 +188,12 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       uploaded_at: capture.uploadedAt.toISOString(),
       latitude: capture.latitude,
       longitude: capture.longitude,
+      c2pa: capture.c2paEnabled ? {
+        enabled: true,
+        claim_generator: capture.c2paClaimGenerator,
+        cert_issuer: capture.c2paCertIssuer,
+        signed_at: capture.c2paTimestamp?.toISOString() || null,
+      } : { enabled: false },
       verification_checks: capture.verificationLog.map((log) => ({
         check: log.checkName,
         passed: log.passed,
@@ -150,32 +221,12 @@ interface VerificationPageData {
   latitude: number | null;
   longitude: number | null;
   checks: { checkName: string; passed: boolean; checkedAt: Date }[];
-}
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatDate(date: Date): string {
-  return date.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  });
+  c2pa?: {
+    enabled: boolean;
+    claimGenerator?: string;
+    certIssuer?: string;
+    timestamp?: Date;
+  };
 }
 
 function renderVerificationPage(data: VerificationPageData): string {
@@ -193,38 +244,20 @@ function renderVerificationPage(data: VerificationPageData): string {
   <meta property="og:title" content="${escapeHtml(data.wordCode)} — Verified by ProveIT" />
   <meta property="og:description" content="This ${mediaType.toLowerCase()} has been cryptographically verified as authentic by ProveIT." />
   <meta property="og:image" content="${escapeHtml(data.fileUrl)}" />
+  <meta property="og:url" content="https://proveit-app.com/verify/${data.id}" />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escapeHtml(data.wordCode)} — Verified by ProveIT" />
   <meta name="twitter:description" content="Cryptographically verified ${mediaType.toLowerCase()}." />
   <meta name="twitter:image" content="${escapeHtml(data.fileUrl)}" />
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #0a0a0a;
-      color: #e5e5e5;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-    }
-    .container {
+    ${sharedStyles()}
+    .verify-container {
       max-width: 560px;
       width: 100%;
+      margin: 0 auto;
       padding: 24px 16px;
     }
-    .header {
-      text-align: center;
-      padding: 16px 0 24px;
-    }
-    .logo {
-      font-size: 24px;
-      font-weight: 700;
-      color: #fff;
-      letter-spacing: -0.5px;
-    }
-    .logo span { color: #22c55e; }
     .card {
       background: #171717;
       border-radius: 16px;
@@ -254,13 +287,8 @@ function renderVerificationPage(data: VerificationPageData): string {
       color: ${statusColor};
       border: 1px solid ${statusColor}40;
     }
-    .status-icon {
-      font-size: 16px;
-      font-weight: 700;
-    }
-    .info {
-      padding: 20px;
-    }
+    .status-icon { font-size: 16px; font-weight: 700; }
+    .info { padding: 20px; }
     .word-code {
       font-size: 22px;
       font-weight: 700;
@@ -287,9 +315,7 @@ function renderVerificationPage(data: VerificationPageData): string {
       align-items: center;
       font-size: 13px;
     }
-    .detail-label {
-      color: #737373;
-    }
+    .detail-label { color: #737373; }
     .detail-value {
       color: #d4d4d4;
       font-weight: 500;
@@ -330,28 +356,84 @@ function renderVerificationPage(data: VerificationPageData): string {
     }
     .check-pass { color: #22c55e; }
     .check-fail { color: #ef4444; }
-    .footer {
-      text-align: center;
-      padding: 24px 0;
-      font-size: 12px;
-      color: #525252;
+    .c2pa-badge {
+      margin-top: 16px;
+      padding: 14px;
+      background: #0c1a12;
+      border: 1px solid #22c55e30;
+      border-radius: 10px;
     }
-    .footer a {
+    .c2pa-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .c2pa-icon { font-size: 16px; }
+    .c2pa-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #22c55e;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .c2pa-details {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .c2pa-note {
+      margin-top: 10px;
+      font-size: 11px;
+      color: #525252;
+      line-height: 1.4;
+    }
+    .download-section {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid #262626;
+    }
+    .download-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 12px 20px;
+      background: #171717;
+      color: #e5e5e5;
+      border: 1px solid #333;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .download-btn:hover {
+      background: #1f1f1f;
+      border-color: #22c55e;
       color: #22c55e;
       text-decoration: none;
+    }
+    .download-icon { font-size: 16px; }
+    .download-note {
+      margin-top: 8px;
+      font-size: 11px;
+      color: #525252;
+      text-align: center;
+      line-height: 1.4;
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="header">
-      <div class="logo">Prove<span>IT</span></div>
-    </div>
+  ${renderNav()}
 
+  <div class="verify-container">
     <div class="card">
       <div class="media-container">
         ${data.isVideo
-          ? `<video controls poster="${escapeHtml(data.fileUrl)}"><source src="${escapeHtml(data.fileUrl)}" type="${escapeHtml(data.isVideo ? 'video/quicktime' : 'image/jpeg')}">Your browser does not support video.</video>`
+          ? `<video controls><source src="${escapeHtml(data.fileUrl)}" type="video/quicktime"><source src="${escapeHtml(data.fileUrl)}" type="video/mp4">Your browser does not support video.</video>`
           : `<img src="${escapeHtml(data.fileUrl)}" alt="Verified capture" />`
         }
       </div>
@@ -393,6 +475,30 @@ function renderVerificationPage(data: VerificationPageData): string {
           SHA-256: ${escapeHtml(data.fileHash)}
         </div>
 
+        ${data.c2pa?.enabled ? `
+        <div class="c2pa-badge">
+          <div class="c2pa-header">
+            <span class="c2pa-icon">&#x1F6E1;</span>
+            <span class="c2pa-title">Content Credentials (C2PA)</span>
+          </div>
+          <div class="c2pa-details">
+            <div class="detail-row">
+              <span class="detail-label">Signed by</span>
+              <span class="detail-value">${escapeHtml(data.c2pa.claimGenerator || 'ProveIT')}</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">Certificate</span>
+              <span class="detail-value">${escapeHtml(data.c2pa.certIssuer || 'Self-signed (dev)')}</span>
+            </div>
+            ${data.c2pa.timestamp ? `
+            <div class="detail-row">
+              <span class="detail-label">Signed at</span>
+              <span class="detail-value">${escapeHtml(formatDate(data.c2pa.timestamp))}</span>
+            </div>` : ''}
+          </div>
+          <div class="c2pa-note">This image contains an embedded C2PA manifest verifiable by Adobe Content Authenticity tools.</div>
+        </div>` : ''}
+
         ${data.checks.length > 0 ? `
         <div class="checks">
           <h3>Verification Checks</h3>
@@ -402,13 +508,22 @@ function renderVerificationPage(data: VerificationPageData): string {
             <span>${escapeHtml(check.checkName.replace(/_/g, ' '))}</span>
           </div>`).join('')}
         </div>` : ''}
+
+        ${data.isVerified ? `
+        <div class="download-section">
+          <a href="/download/${data.id}" class="download-btn">
+            <span class="download-icon">&#x2B07;</span>
+            Download Original ${data.isVideo ? 'Video' : 'Photo'}
+          </a>
+          <div class="download-note">
+            Download the original, uncompressed file to independently verify its SHA-256 hash.
+          </div>
+        </div>` : ''}
       </div>
     </div>
-
-    <div class="footer">
-      Verified by <a href="https://proveit-app.com">proveit-app.com</a>
-    </div>
   </div>
+
+  ${renderFooter()}
 </body>
 </html>`;
 }
@@ -419,32 +534,40 @@ function renderNotFoundPage(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Not Found — ProveIT</title>
+  <title>Capture Not Found — ProveIT</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #0a0a0a;
-      color: #e5e5e5;
-      min-height: 100vh;
-      display: flex;
-      justify-content: center;
-      align-items: center;
+    ${sharedStyles()}
+    .not-found {
       text-align: center;
+      padding: 80px 0;
     }
-    .container { padding: 24px; }
-    .logo { font-size: 24px; font-weight: 700; color: #fff; margin-bottom: 24px; }
-    .logo span { color: #22c55e; }
-    h1 { font-size: 20px; color: #a3a3a3; margin-bottom: 8px; }
-    p { font-size: 14px; color: #525252; }
+    .not-found-icon { font-size: 48px; margin-bottom: 16px; }
+    .not-found h1 { font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 8px; }
+    .not-found p { font-size: 14px; color: #737373; margin-bottom: 24px; }
+    .back-link {
+      display: inline-block;
+      padding: 10px 24px;
+      background: #22c55e;
+      color: #000;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+    }
+    .back-link:hover { background: #16a34a; text-decoration: none; }
   </style>
 </head>
 <body>
+  ${renderNav()}
   <div class="container">
-    <div class="logo">Prove<span>IT</span></div>
-    <h1>Capture Not Found</h1>
-    <p>This verification link is invalid or the capture has been removed.</p>
+    <div class="not-found">
+      <div class="not-found-icon">&#x1F50D;</div>
+      <h1>Capture Not Found</h1>
+      <p>This verification link is invalid or the capture has been removed.</p>
+      <a href="/" class="back-link">Go to Verification Lookup</a>
+    </div>
   </div>
+  ${renderFooter()}
 </body>
 </html>`;
 }
@@ -457,30 +580,36 @@ function renderErrorPage(): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Error — ProveIT</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #0a0a0a;
-      color: #e5e5e5;
-      min-height: 100vh;
-      display: flex;
-      justify-content: center;
-      align-items: center;
+    ${sharedStyles()}
+    .error-page {
       text-align: center;
+      padding: 80px 0;
     }
-    .container { padding: 24px; }
-    .logo { font-size: 24px; font-weight: 700; color: #fff; margin-bottom: 24px; }
-    .logo span { color: #22c55e; }
-    h1 { font-size: 20px; color: #a3a3a3; margin-bottom: 8px; }
-    p { font-size: 14px; color: #525252; }
+    .error-page h1 { font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 8px; }
+    .error-page p { font-size: 14px; color: #737373; margin-bottom: 24px; }
+    .back-link {
+      display: inline-block;
+      padding: 10px 24px;
+      background: #22c55e;
+      color: #000;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+    }
+    .back-link:hover { background: #16a34a; text-decoration: none; }
   </style>
 </head>
 <body>
+  ${renderNav()}
   <div class="container">
-    <div class="logo">Prove<span>IT</span></div>
-    <h1>Something went wrong</h1>
-    <p>Please try again later.</p>
+    <div class="error-page">
+      <h1>Something went wrong</h1>
+      <p>Please try again later.</p>
+      <a href="/" class="back-link">Go Home</a>
+    </div>
   </div>
+  ${renderFooter()}
 </body>
 </html>`;
 }

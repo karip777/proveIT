@@ -7,7 +7,6 @@
 
 import crypto from 'crypto';
 import axios from 'axios';
-import { config } from '../config';
 
 // ==================== Types ====================
 
@@ -283,7 +282,7 @@ class TimestampService {
    */
   async verifyTimestamp(
     token: Buffer,
-    originalDataHash: Buffer
+    _originalDataHash: Buffer
   ): Promise<TimestampVerificationResult> {
     const errors: string[] = [];
 

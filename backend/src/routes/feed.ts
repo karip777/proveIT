@@ -119,7 +119,8 @@ feedRouter.get('/:id', async (req, res, next) => {
     });
     
     if (!capture) {
-      return res.status(404).json({ error: 'Capture not found' });
+      res.status(404).json({ error: 'Capture not found' });
+      return;
     }
     
     res.json({ capture: formatFeedCapture(capture as CaptureWithProfile) });

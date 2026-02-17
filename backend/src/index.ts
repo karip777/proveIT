@@ -7,14 +7,42 @@ import { authRouter } from './routes/auth';
 import { usersRouter } from './routes/users';
 import { capturesRouter } from './routes/captures';
 import { feedRouter } from './routes/feed';
-import { verifyPageRouter, verifyApiRouter } from './routes/verify';
+import { verifyPageRouter, verifyApiRouter, downloadRouter } from './routes/verify';
+import { websiteRouter } from './routes/website';
 import { errorHandler } from './middleware/errorHandler';
 import { requestLogger } from './middleware/requestLogger';
 
 const app = express();
 
-// Security middleware
-app.use(helmet());
+// Derive the Supabase storage hostname for CSP (e.g. "twwloqyceqhzwnqbauhz.supabase.co")
+const supabaseHost = config.supabase.url
+  ? new URL(config.supabase.url).hostname
+  : '';
+const supabaseOrigin = supabaseHost ? `https://${supabaseHost}` : '';
+
+// Security middleware – allow Supabase Storage media on server-rendered pages
+const isDev = config.nodeEnv === 'development';
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https:'],
+        imgSrc: ["'self'", 'data:', ...(supabaseOrigin ? [supabaseOrigin] : [])],
+        mediaSrc: ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : [])],
+        connectSrc: ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : [])],
+        fontSrc: ["'self'", 'https:', 'data:'],
+        formAction: ["'self'"],
+        frameAncestors: ["'self'"],
+        objectSrc: ["'none'"],
+        // Disable upgrade-insecure-requests in dev so localhost works over HTTP
+        ...(isDev ? { upgradeInsecureRequests: null } : {}),
+      },
+    },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
 app.use(cors({
   origin: config.nodeEnv === 'development' ? true : config.corsOrigins,  // Allow all origins in development
   credentials: true,
@@ -53,13 +81,14 @@ app.use('/api/v1', apiRouter);
 // Public verification page (HTML, no auth required)
 app.use('/verify', verifyPageRouter);
 
+// Public file download (original uncompressed file, no auth required)
+app.use('/download', downloadRouter);
+
+// Public website (landing page, lookup form)
+app.use('/', websiteRouter);
+
 // Error handling
 app.use(errorHandler);
-
-// 404 handler
-app.use((_req, res) => {
-  res.status(404).json({ error: 'Not found' });
-});
 
 // Start server - bind to 0.0.0.0 for external access
 const server = app.listen(config.port, '0.0.0.0', () => {

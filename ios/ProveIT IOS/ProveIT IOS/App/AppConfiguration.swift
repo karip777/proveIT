@@ -13,13 +13,11 @@ enum AppConfiguration {
         var baseURL: String {
             switch self {
             case .development:
-                // Using Cloudflare Tunnel for reliable device connectivity
-                // This tunnels through to localhost:3000 on your Mac
+                // Permanent Cloudflare Tunnel → localhost:3000
                 #if targetEnvironment(simulator)
                 return "http://localhost:3000/api/v1"
                 #else
-                // Cloudflare Tunnel - update this URL when tunnel restarts
-                return "https://knife-required-salary-bronze.trycloudflare.com/api/v1"
+                return "https://api.proveit-app.com/api/v1"
                 #endif
             case .staging:
                 return "https://staging-api.proveit.app/api/v1"
