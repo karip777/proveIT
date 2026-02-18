@@ -8,6 +8,8 @@
 import { ethers, Contract, Wallet, JsonRpcProvider, TransactionReceipt } from 'ethers';
 import { config } from '../config';
 
+const isDev = config.nodeEnv === 'development';
+
 // ==================== Contract ABI (minimal for our needs) ====================
 
 const PROVEIT_REGISTRY_ABI = [
@@ -103,7 +105,7 @@ class BlockchainService {
    */
   private initialize(): void {
     if (!config.blockchain.enabled) {
-      console.log('⛓️ Blockchain verification disabled');
+      if (isDev) console.log('Blockchain verification disabled');
       return;
     }
 
@@ -111,32 +113,31 @@ class BlockchainService {
 
     if (!rpcUrl || !contractAddress) {
       this.initError = 'Missing blockchain configuration (RPC URL or contract address)';
-      console.warn(`⚠️ ${this.initError}`);
+      console.warn(this.initError);
       return;
     }
 
     try {
-      // Initialize provider
       this.provider = new JsonRpcProvider(rpcUrl);
 
-      // Initialize wallet if private key is provided
       if (privateKey) {
         this.wallet = new Wallet(privateKey, this.provider);
-        console.log(`⛓️ Blockchain wallet initialized: ${this.wallet.address}`);
+        if (isDev) console.log(`Blockchain wallet initialized: ${this.wallet.address}`);
       } else {
-        console.log('⛓️ Blockchain in read-only mode (no private key)');
+        if (isDev) console.log('Blockchain in read-only mode (no private key)');
       }
 
-      // Initialize contract
       const signer = this.wallet || this.provider;
       this.contract = new Contract(contractAddress, PROVEIT_REGISTRY_ABI, signer);
 
       this.initialized = true;
-      console.log(`✅ Blockchain service initialized on ${config.blockchain.network}`);
-      console.log(`📋 Contract: ${contractAddress}`);
+      if (isDev) {
+        console.log(`Blockchain service initialized on ${config.blockchain.network}`);
+        console.log(`Contract: ${contractAddress}`);
+      }
     } catch (error) {
       this.initError = `Failed to initialize blockchain: ${error instanceof Error ? error.message : 'Unknown error'}`;
-      console.error(`❌ ${this.initError}`);
+      console.error(this.initError);
     }
   }
 
@@ -205,7 +206,7 @@ class BlockchainService {
         : ethers.ZeroHash;
       const capturedAtUnix = BigInt(Math.floor(options.capturedAt.getTime() / 1000));
 
-      console.log(`⛓️ Registering capture ${options.captureId} on blockchain...`);
+      if (isDev) console.log(`Registering capture ${options.captureId} on blockchain...`);
 
       // Estimate gas first
       const gasEstimate = await this.contract!.registerCapture.estimateGas(
@@ -231,7 +232,7 @@ class BlockchainService {
         { gasLimit }
       );
 
-      console.log(`📤 Transaction sent: ${tx.hash}`);
+      if (isDev) console.log(`Transaction sent: ${tx.hash}`);
 
       // Wait for confirmation
       const receipt: TransactionReceipt = await tx.wait(1);
@@ -240,7 +241,7 @@ class BlockchainService {
         ? (await this.provider!.getBlock(receipt.blockNumber))?.timestamp 
         : undefined;
 
-      console.log(`✅ Capture registered in block ${receipt.blockNumber}`);
+      if (isDev) console.log(`Capture registered in block ${receipt.blockNumber}`);
 
       return {
         success: true,
@@ -252,7 +253,7 @@ class BlockchainService {
       };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      console.error(`❌ Blockchain registration failed: ${errorMessage}`);
+      if (isDev) console.error(`Blockchain registration failed: ${errorMessage}`);
       
       // Check for specific errors
       if (errorMessage.includes('already registered')) {
@@ -300,12 +301,12 @@ class BlockchainService {
         devicePlatform: item.devicePlatform,
       }));
 
-      console.log(`⛓️ Registering batch of ${items.length} captures on blockchain...`);
+      if (isDev) console.log(`Registering batch of ${items.length} captures on blockchain...`);
 
       const tx = await this.contract!.registerCaptureBatch(submissions);
       const receipt: TransactionReceipt = await tx.wait(1);
 
-      console.log(`✅ Batch registered in block ${receipt.blockNumber}`);
+      if (isDev) console.log(`Batch registered in block ${receipt.blockNumber}`);
 
       return {
         success: true,
@@ -382,7 +383,7 @@ class BlockchainService {
         explorerUrl: this.getExplorerUrl('address', config.blockchain.contractAddress!),
       };
     } catch (error) {
-      console.error('Blockchain verification error:', error);
+      if (isDev) console.error('Blockchain verification error:', error);
       return {
         exists: false,
         verified: false,
@@ -443,7 +444,7 @@ class BlockchainService {
         chainId: Number(network.chainId),
       };
     } catch (error) {
-      console.error('Error getting blockchain stats:', error);
+      if (isDev) console.error('Error getting blockchain stats:', error);
       return null;
     }
   }

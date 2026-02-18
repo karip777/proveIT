@@ -30,28 +30,6 @@ export async function uploadFile(
 }
 
 /**
- * Upload a file, overwriting if it exists.
- */
-export async function uploadFileUpsert(
-  buffer: Buffer,
-  path: string,
-  contentType: string
-): Promise<string> {
-  const { data, error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .upload(path, buffer, {
-      contentType,
-      upsert: true,
-    });
-
-  if (error) {
-    throw new Error(`Storage upload failed: ${error.message}`);
-  }
-
-  return data.path;
-}
-
-/**
  * Delete a file from Supabase Storage.
  */
 export async function deleteFile(path: string): Promise<void> {
@@ -62,22 +40,6 @@ export async function deleteFile(path: string): Promise<void> {
   if (error) {
     throw new Error(`Storage delete failed: ${error.message}`);
   }
-}
-
-/**
- * Download a file from Supabase Storage.
- */
-export async function downloadFile(path: string): Promise<Buffer> {
-  const { data, error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .download(path);
-
-  if (error) {
-    throw new Error(`Storage download failed: ${error.message}`);
-  }
-
-  const arrayBuffer = await data.arrayBuffer();
-  return Buffer.from(arrayBuffer);
 }
 
 /**

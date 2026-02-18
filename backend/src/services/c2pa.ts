@@ -107,7 +107,9 @@ function loadCredentials(): SigningCredentials {
     privateKey: fs.readFileSync(keyPath),
   };
 
-  console.log(`🔏 C2PA credentials loaded from ${certPath}`);
+  if (config.nodeEnv === 'development') {
+    console.log(`C2PA credentials loaded from ${certPath}`);
+  }
   return cachedCredentials;
 }
 
@@ -274,9 +276,11 @@ export async function signImage(
   // Extract the certificate issuer from the loaded credentials
   const certIssuer = extractIssuerCN(loadCredentials().certificate);
 
-  console.log(
-    `🔏 C2PA manifest signed for ${captureId} (${(signedBuffer.length / 1024).toFixed(0)}KB)`,
-  );
+  if (config.nodeEnv === 'development') {
+    console.log(
+      `C2PA manifest signed for ${captureId} (${(signedBuffer.length / 1024).toFixed(0)}KB)`,
+    );
+  }
 
   return {
     signedBuffer,

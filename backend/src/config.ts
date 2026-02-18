@@ -7,6 +7,7 @@ export const config = {
   port: parseInt(process.env.PORT || '3000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
   appVersion: process.env.APP_VERSION || '1.0.0',
+  appBaseUrl: process.env.APP_BASE_URL || 'https://proveit-app.com',
   
   // CORS
   corsOrigins: process.env.CORS_ORIGINS?.split(',') || ['http://localhost:3000'],
@@ -58,6 +59,14 @@ export const config = {
   },
 };
 
+// Warn if NODE_ENV is not explicitly set
+if (!process.env.NODE_ENV) {
+  console.warn(
+    'WARNING: NODE_ENV is not set. Defaulting to "development". ' +
+    'Set NODE_ENV=production in production environments.'
+  );
+}
+
 // Validate required config in production
 if (config.nodeEnv === 'production') {
   const required = [
@@ -65,11 +74,33 @@ if (config.nodeEnv === 'production') {
     'SUPABASE_ANON_KEY',
     'SUPABASE_SERVICE_ROLE_KEY',
     'DATABASE_URL',
+    'CORS_ORIGINS',
+    'APP_BASE_URL',
   ];
   
   const missing = required.filter((key) => !process.env[key]);
   
   if (missing.length > 0) {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
+  }
+
+  // Conditional validation: C2PA certs required when C2PA is enabled
+  if (config.c2pa.enabled) {
+    if (!config.c2pa.certificatePath || !config.c2pa.privateKeyPath) {
+      console.warn(
+        'WARNING: C2PA is enabled but certificate/key paths are not set. ' +
+        'C2PA signing will fail at runtime. Set C2PA_ENABLED=false or provide paths.'
+      );
+    }
+  }
+
+  // Conditional validation: blockchain credentials when blockchain is enabled
+  if (config.blockchain.enabled) {
+    if (!config.blockchain.privateKey || !config.blockchain.contractAddress) {
+      console.warn(
+        'WARNING: Blockchain is enabled but private key or contract address is missing. ' +
+        'Blockchain registration will fail at runtime.'
+      );
+    }
   }
 }

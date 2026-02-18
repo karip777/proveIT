@@ -21,20 +21,20 @@ export const authRouter = Router();
 
 const registerDeviceSchema = z.object({
   body: z.object({
-    device_id: z.string(),
+    device_id: z.string().min(1).max(256),
     platform: z.enum(['ios', 'android']),
-    device_name: z.string().optional(),
-    device_model: z.string().optional(),
-    os_version: z.string().optional(),
-    app_version: z.string().optional(),
-    build_number: z.string().optional(),
-    public_key: z.string().optional(),
+    device_name: z.string().max(256).optional(),
+    device_model: z.string().max(256).optional(),
+    os_version: z.string().max(64).optional(),
+    app_version: z.string().max(32).optional(),
+    build_number: z.string().max(32).optional(),
+    public_key: z.string().max(4096).optional(),
   }),
 });
 
 const syncProfileSchema = z.object({
   body: z.object({
-    displayName: z.string().optional(),
+    displayName: z.string().max(100).optional(),
   }),
 });
 

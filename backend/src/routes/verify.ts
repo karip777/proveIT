@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
-import { getPublicUrl, downloadFile } from '../lib/storage';
+import { config } from '../config';
+import { getPublicUrl, getSignedUrl } from '../lib/storage';
 import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate } from '../lib/htmlShared';
 
@@ -10,7 +11,8 @@ import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, form
 export const verifyPageRouter = Router();
 
 // ==================== Download Original File ====================
-// Mounted at /download/:id (app-level, no auth required)
+// Mounted at /download/:id (app-level, rate-limited, no auth required)
+// Uses signed URL redirect to avoid loading files into server memory.
 
 export const downloadRouter = Router();
 
@@ -33,29 +35,19 @@ downloadRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    // Only allow downloading verified captures
     if (capture.verificationStatus !== 'VERIFIED') {
       res.status(403).send('Only verified captures can be downloaded');
       return;
     }
 
-    // Determine filename: e.g. ProveIT-a1b2c3d4.jpg
-    const extension = capture.mimeType.startsWith('video/') ? 'mov' : 'jpg';
-    const shortHash = capture.fileHash.substring(0, 8);
-    const filename = `ProveIT-${shortHash}.${extension}`;
+    // Generate a time-limited signed URL (expires in 5 minutes)
+    // This avoids loading the entire file into server memory
+    const signedUrl = await getSignedUrl(capture.filePath, 300);
 
-    // Download from Supabase Storage
-    const buffer = await downloadFile(capture.filePath);
-
-    // Set headers for file download
-    res.setHeader('Content-Type', capture.mimeType);
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Content-Length', buffer.length.toString());
-    res.setHeader('Cache-Control', 'public, max-age=86400'); // cache 24h
-    res.send(buffer);
+    // Redirect to the signed Supabase Storage URL
+    res.redirect(302, signedUrl);
   } catch (error) {
-    console.error('Download error:', error);
-    res.status(500).send('Failed to download file');
+    res.status(500).send('Failed to generate download link');
   }
 });
 
@@ -174,6 +166,10 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
     const wordCode = threeWordCode(capture.fileHash);
     const fileUrl = getPublicUrl(capture.filePath);
 
+    // Reduce GPS precision on public endpoint (~1km, 2 decimal places)
+    const lat = capture.latitude !== null ? Math.round(capture.latitude * 100) / 100 : null;
+    const lng = capture.longitude !== null ? Math.round(capture.longitude * 100) / 100 : null;
+
     res.json({
       id: capture.id,
       word_code: wordCode,
@@ -186,8 +182,8 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       verification_status: capture.verificationStatus.toLowerCase(),
       captured_at: capture.capturedAt.toISOString(),
       uploaded_at: capture.uploadedAt.toISOString(),
-      latitude: capture.latitude,
-      longitude: capture.longitude,
+      latitude: lat,
+      longitude: lng,
       c2pa: capture.c2paEnabled ? {
         enabled: true,
         claim_generator: capture.c2paClaimGenerator,
@@ -244,7 +240,7 @@ function renderVerificationPage(data: VerificationPageData): string {
   <meta property="og:title" content="${escapeHtml(data.wordCode)} — Verified by ProveIT" />
   <meta property="og:description" content="This ${mediaType.toLowerCase()} has been cryptographically verified as authentic by ProveIT." />
   <meta property="og:image" content="${escapeHtml(data.fileUrl)}" />
-  <meta property="og:url" content="https://proveit-app.com/verify/${data.id}" />
+  <meta property="og:url" content="${config.appBaseUrl}/verify/${data.id}" />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escapeHtml(data.wordCode)} — Verified by ProveIT" />
@@ -467,7 +463,7 @@ function renderVerificationPage(data: VerificationPageData): string {
           ${data.latitude && data.longitude ? `
           <div class="detail-row">
             <span class="detail-label">Location</span>
-            <span class="detail-value">${data.latitude.toFixed(4)}, ${data.longitude.toFixed(4)}</span>
+            <span class="detail-value">${data.latitude.toFixed(2)}, ${data.longitude.toFixed(2)}</span>
           </div>` : ''}
         </div>
 

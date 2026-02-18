@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { config } from './config';
+import { prisma } from './lib/prisma';
 import { authRouter } from './routes/auth';
 import { usersRouter } from './routes/users';
 import { capturesRouter } from './routes/captures';
@@ -13,15 +14,20 @@ import { errorHandler } from './middleware/errorHandler';
 import { requestLogger } from './middleware/requestLogger';
 
 const app = express();
+const isDev = config.nodeEnv === 'development';
 
-// Derive the Supabase storage hostname for CSP (e.g. "twwloqyceqhzwnqbauhz.supabase.co")
+// Trust proxy when behind ALB / CloudFront (required for rate-limiter IP detection)
+if (!isDev) {
+  app.set('trust proxy', 1);
+}
+
+// Derive the Supabase storage hostname for CSP
 const supabaseHost = config.supabase.url
   ? new URL(config.supabase.url).hostname
   : '';
 const supabaseOrigin = supabaseHost ? `https://${supabaseHost}` : '';
 
-// Security middleware – allow Supabase Storage media on server-rendered pages
-const isDev = config.nodeEnv === 'development';
+// Security headers
 app.use(
   helmet({
     contentSecurityPolicy: {
@@ -36,43 +42,96 @@ app.use(
         formAction: ["'self'"],
         frameAncestors: ["'self'"],
         objectSrc: ["'none'"],
-        // Disable upgrade-insecure-requests in dev so localhost works over HTTP
         ...(isDev ? { upgradeInsecureRequests: null } : {}),
       },
     },
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   })
 );
+
+// CORS — explicit origins in production
 app.use(cors({
-  origin: config.nodeEnv === 'development' ? true : config.corsOrigins,  // Allow all origins in development
+  origin: isDev ? true : config.corsOrigins,
   credentials: true,
 }));
 
-// Rate limiting
-const limiter = rateLimit({
+// ── Rate limiters ────────────────────────────────────────────────
+// Global baseline
+const globalLimiter = rateLimit({
   windowMs: config.rateLimitWindowMs,
   max: config.rateLimitMaxRequests,
+  standardHeaders: true,
+  legacyHeaders: false,
   message: { error: 'Too many requests, please try again later.' },
 });
-app.use(limiter);
+app.use(globalLimiter);
 
-// Body parsing
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+// Stricter limits for sensitive endpoints
+const uploadLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Upload rate limit exceeded. Try again shortly.' },
+});
+
+const authLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many auth requests. Try again shortly.' },
+});
+
+const downloadLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: 'Download rate limit exceeded. Try again shortly.',
+});
+
+const lookupLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Lookup rate limit exceeded. Try again shortly.' },
+});
+
+// Body parsing — keep JSON small; uploads use multipart, not JSON
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Request logging
 app.use(requestLogger);
 
-// Health check
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+// Health check (no rate limit) — used by ALB and ECS
+app.get('/health', async (_req, res) => {
+  let dbStatus = 'ok';
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+  } catch {
+    dbStatus = 'error';
+  }
+
+  const status = dbStatus === 'ok' ? 'ok' : 'degraded';
+  const statusCode = dbStatus === 'ok' ? 200 : 503;
+
+  res.status(statusCode).json({
+    status,
+    version: config.appVersion,
+    uptime: Math.floor(process.uptime()),
+    database: dbStatus,
+    timestamp: new Date().toISOString(),
+  });
 });
 
-// API routes
+// API routes with per-route rate limiting
 const apiRouter = express.Router();
-apiRouter.use('/auth', authRouter);
+apiRouter.use('/auth', authLimiter, authRouter);
 apiRouter.use('/users', usersRouter);
-apiRouter.use('/captures', capturesRouter);
+apiRouter.use('/captures', uploadLimiter, capturesRouter);
 apiRouter.use('/feed', feedRouter);
 apiRouter.use('/verify', verifyApiRouter);
 
@@ -81,30 +140,32 @@ app.use('/api/v1', apiRouter);
 // Public verification page (HTML, no auth required)
 app.use('/verify', verifyPageRouter);
 
-// Public file download (original uncompressed file, no auth required)
-app.use('/download', downloadRouter);
+// Public file download (rate-limited, no auth required)
+app.use('/download', downloadLimiter, downloadRouter);
 
-// Public website (landing page, lookup form)
+// Public website (landing page, lookup form with rate limiting)
+app.use('/lookup', lookupLimiter);
 app.use('/', websiteRouter);
 
 // Error handling
 app.use(errorHandler);
 
-// Start server - bind to 0.0.0.0 for external access
+// Start server
 const server = app.listen(config.port, '0.0.0.0', () => {
-  console.log(`🚀 ProveIT API server running on http://0.0.0.0:${config.port}`);
-  console.log(`📍 Environment: ${config.nodeEnv}`);
-  console.log(`📱 For mobile testing, use your Mac's IP address`);
+  console.log(`ProveIT API running on port ${config.port} [${config.nodeEnv}]`);
 });
 
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('SIGTERM received, shutting down gracefully...');
-  server.close(() => {
-    console.log('Server closed');
+// Graceful shutdown — close HTTP server and DB connections
+const shutdown = () => {
+  console.log('Shutting down gracefully...');
+  server.close(async () => {
+    await prisma.$disconnect();
     process.exit(0);
   });
-});
+  setTimeout(() => process.exit(1), 10_000);
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
 export { app };
 

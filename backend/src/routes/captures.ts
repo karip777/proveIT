@@ -14,20 +14,78 @@ export const capturesRouter = Router();
 // All routes require authentication
 capturesRouter.use(authenticate);
 
-// Supported media types
-const ALLOWED_MIME_PREFIXES = ['image/', 'video/'];
+// Explicit MIME type allowlist — SVG and other dangerous types are excluded
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/heic',
+  'image/heif',
+  'image/webp',
+  'video/mp4',
+  'video/quicktime',
+  'video/mov',
+]);
+
+/**
+ * Validate the actual file content matches the claimed MIME type using magic bytes.
+ * Prevents MIME-type spoofing attacks (e.g. uploading SVG as image/jpeg).
+ */
+function validateMagicBytes(buffer: Buffer, claimedMime: string): boolean {
+  if (buffer.length < 12) return false;
+
+  // JPEG: starts with FF D8 FF
+  if (claimedMime === 'image/jpeg') {
+    return buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF;
+  }
+
+  // PNG: starts with 89 50 4E 47 0D 0A 1A 0A
+  if (claimedMime === 'image/png') {
+    return (
+      buffer[0] === 0x89 && buffer[1] === 0x50 &&
+      buffer[2] === 0x4E && buffer[3] === 0x47 &&
+      buffer[4] === 0x0D && buffer[5] === 0x0A &&
+      buffer[6] === 0x1A && buffer[7] === 0x0A
+    );
+  }
+
+  // WebP: starts with RIFF....WEBP
+  if (claimedMime === 'image/webp') {
+    return (
+      buffer.toString('ascii', 0, 4) === 'RIFF' &&
+      buffer.toString('ascii', 8, 12) === 'WEBP'
+    );
+  }
+
+  // HEIC/HEIF: ftyp box at offset 4 with heic/heix/mif1/hevc brand
+  if (claimedMime === 'image/heic' || claimedMime === 'image/heif') {
+    if (buffer.toString('ascii', 4, 8) !== 'ftyp') return false;
+    const brand = buffer.toString('ascii', 8, 12);
+    return ['heic', 'heix', 'mif1', 'hevc', 'hevx'].includes(brand);
+  }
+
+  // MP4 / MOV / QuickTime: ftyp box at offset 4
+  if (['video/mp4', 'video/quicktime', 'video/mov'].includes(claimedMime)) {
+    if (buffer.toString('ascii', 4, 8) !== 'ftyp') return false;
+    const brand = buffer.toString('ascii', 8, 12).trim();
+    const validBrands = ['isom', 'mp41', 'mp42', 'M4V ', 'MSNV', 'avc1', 'qt  ', 'mp71'];
+    return validBrands.includes(brand) || brand.startsWith('mp4');
+  }
+
+  return false;
+}
 
 // Multer config for file uploads (photos and videos)
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: config.maxUploadSizeMb * 1024 * 1024,
+    files: 1,
   },
   fileFilter: (_req, file, cb) => {
-    if (ALLOWED_MIME_PREFIXES.some((prefix) => file.mimetype.startsWith(prefix))) {
+    if (ALLOWED_MIME_TYPES.has(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Only image and video files are allowed'));
+      cb(new Error('Only JPEG, PNG, HEIC, WebP images and MP4/MOV videos are allowed'));
     }
   },
 });
@@ -79,11 +137,14 @@ function formatCapture(capture: CaptureRecord) {
 capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
   try {
     const startTime = Date.now();
-    const fileSizeMB = req.file ? (req.file.buffer.length / 1024 / 1024).toFixed(2) : '0';
-    console.log(`📸 Upload request received (${fileSizeMB}MB)`);
     
     if (!req.file) {
       throw new ApiError(400, 'No file provided');
+    }
+
+    // Validate magic bytes match the claimed MIME type (prevents MIME spoofing)
+    if (!validateMagicBytes(req.file.buffer, req.file.mimetype)) {
+      throw new ApiError(400, 'File content does not match declared type');
     }
     
     const userId = req.user!.id;
@@ -101,48 +162,51 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         const metadata = JSON.parse(req.body.metadata);
         latitude = metadata.latitude || null;
         longitude = metadata.longitude || null;
-        capturedAt = metadata.captured_at ? new Date(metadata.captured_at) : new Date();
+        if (metadata.captured_at) {
+          const ts = new Date(metadata.captured_at);
+          const now = Date.now();
+          const toleranceMs = config.captureTimestampToleranceSeconds * 1000;
+          // Reject timestamps too far in the past or future
+          if (ts.getTime() > now + toleranceMs || ts.getTime() < now - toleranceMs) {
+            throw new ApiError(400, 'Capture timestamp is outside acceptable range');
+          }
+          capturedAt = ts;
+        }
         clientHash = metadata.client_hash || null;
       } catch (e) {
-        console.log('⚠️ Could not parse metadata, using defaults');
+        if (e instanceof ApiError) throw e;
+        console.warn('Could not parse metadata, using defaults');
       }
     }
     
-    // Calculate SHA-256 hash of the file (works for both photos and videos)
-    const hashStart = Date.now();
+    // Calculate SHA-256 hash of the file
     const serverHash = crypto
       .createHash('sha256')
       .update(req.file.buffer)
       .digest('hex');
-    console.log(`⏱️ Hash calculation: ${Date.now() - hashStart}ms (${isVideo ? 'video' : 'photo'})`);
     
-    // Server-side hash integrity check
+    // Server-side hash integrity check — BEFORE uploading to storage
     const hashMatch = !clientHash || clientHash === serverHash;
-    const verified = hashMatch;
-    const verificationStatus = hashMatch ? 'VERIFIED' : 'FAILED';
-    
-    if (clientHash) {
-      console.log(`🔐 Hash check: client=${clientHash.substring(0, 16)}... server=${serverHash.substring(0, 16)}... match=${hashMatch}`);
-    } else {
-      console.log('⚠️ No client hash provided, skipping integrity check');
+    if (!hashMatch) {
+      throw new ApiError(422, 'Hash mismatch: file integrity check failed. The file may have been modified during upload.');
     }
+
+    const verified = true;
+    const verificationStatus = 'VERIFIED';
     
     // Determine file extension from MIME type
     const fileExtension = isVideo ? 'mov' : 'jpg';
 
-    // ── C2PA Content Credentials (images only) ────────────────────────
+    // C2PA Content Credentials (images only)
     let c2paEnabled = false;
     let c2paManifestHash: string | null = null;
     let c2paClaimGenerator: string | null = null;
     let c2paTimestamp: Date | null = null;
     let c2paCertIssuer: string | null = null;
-    let uploadBuffer = req.file.buffer; // may be replaced with signed buffer
+    let uploadBuffer = req.file.buffer;
 
-    if (!isVideo && hashMatch && isC2PAEnabled()) {
+    if (!isVideo && isC2PAEnabled()) {
       try {
-        const c2paStart = Date.now();
-        console.log('🔏 Signing image with C2PA manifest...');
-
         const result = await signImage({
           imageBuffer: req.file.buffer,
           mimeType: req.file.mimetype,
@@ -162,24 +226,16 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         c2paClaimGenerator = result.claimGenerator;
         c2paTimestamp = result.signedAt;
         c2paCertIssuer = result.certIssuer;
-
-        console.log(`🔏 C2PA signing complete (${Date.now() - c2paStart}ms)`);
       } catch (c2paError) {
-        // C2PA failure is non-fatal — the upload still succeeds without credentials
-        console.warn('⚠️ C2PA signing failed, uploading without credentials:', c2paError);
+        console.warn('C2PA signing failed, uploading without credentials:', c2paError);
       }
     }
 
-    // Upload to Supabase Storage (uses signed buffer if C2PA succeeded)
+    // Upload to Supabase Storage (only after hash verification passes)
     const filePath = getCaptureFilePath(userId, captureId, fileExtension);
-    const uploadStart = Date.now();
-    console.log(`📤 Uploading ${isVideo ? 'video' : 'photo'} to: ${filePath}${c2paEnabled ? ' (C2PA signed)' : ''}`);
-    
     await uploadFile(uploadBuffer, filePath, req.file.mimetype);
-    console.log(`✅ File uploaded to storage (${Date.now() - uploadStart}ms)`);
     
     // Create capture record in database
-    const dbStart = Date.now();
     const capture = await prisma.capture.create({
       data: {
         id: captureId,
@@ -205,19 +261,18 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       },
     });
     
-    // Log the hash integrity check to the audit trail
+    // Audit trail
     await prisma.verificationLog.create({
       data: {
         captureId,
         checkName: 'hash_integrity',
-        passed: hashMatch,
+        passed: true,
         details: clientHash
-          ? { clientHash, serverHash, match: hashMatch }
-          : { serverHash, note: 'No client hash provided' },
+          ? { match: true }
+          : { note: 'No client hash provided' },
       },
     });
 
-    // Log C2PA signing result
     if (!isVideo) {
       await prisma.verificationLog.create({
         data: {
@@ -225,19 +280,14 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           checkName: 'c2pa_signing',
           passed: c2paEnabled,
           details: c2paEnabled
-            ? { claimGenerator: c2paClaimGenerator, certIssuer: c2paCertIssuer, manifestHash: c2paManifestHash }
+            ? { claimGenerator: c2paClaimGenerator, certIssuer: c2paCertIssuer }
             : { note: isC2PAEnabled() ? 'C2PA signing failed' : 'C2PA not configured' },
         },
       });
     }
     
-    console.log(`✅ Capture saved: ${capture.id} (DB: ${Date.now() - dbStart}ms)`);
-    console.log(`📊 Total upload time: ${Date.now() - startTime}ms`);
-    
-    // If hash mismatch, return error after saving the record (for audit)
-    if (!hashMatch) {
-      console.error(`❌ Hash mismatch for capture ${captureId}`);
-      throw new ApiError(422, 'Hash mismatch: file integrity check failed. The file may have been modified during upload.');
+    if (config.nodeEnv === 'development') {
+      console.log(`Capture saved: ${capture.id} (${Date.now() - startTime}ms)`);
     }
     
     const checks = [
@@ -262,7 +312,9 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         : 'Upload and verification successful',
     });
   } catch (error) {
-    console.error('❌ Upload error:', error);
+    if (config.nodeEnv === 'development') {
+      console.error('Upload error:', error);
+    }
     next(error);
   }
 });

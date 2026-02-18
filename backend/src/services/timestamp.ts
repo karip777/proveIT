@@ -8,6 +8,8 @@
 import crypto from 'crypto';
 import axios from 'axios';
 
+const isDev = process.env.NODE_ENV === 'development';
+
 // ==================== Types ====================
 
 export interface TimestampRequest {
@@ -80,7 +82,7 @@ class TimestampService {
       this.preferredTSA = TSA_PROVIDERS[0];
     }
     
-    console.log(`📅 Timestamp Service initialized with TSA: ${this.preferredTSA.name}`);
+    if (isDev) console.log(`Timestamp Service initialized with TSA: ${this.preferredTSA.name}`);
   }
 
   /**

@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
+import { config } from '../config';
 import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, renderNav, renderFooter, escapeHtml } from '../lib/htmlShared';
 
@@ -105,7 +106,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
     // ------------------------------------------------------------------
     res.send(renderSearchResultsPage(rawQuery));
   } catch (error) {
-    console.error('❌ Lookup error:', error);
+    if (config.nodeEnv === 'development') console.error('Lookup error:', error);
     res.status(500).send(renderSearchResultsPage(rawQuery, true));
   }
 }
@@ -123,8 +124,8 @@ function renderLandingPage(): string {
   <meta property="og:title" content="ProveIT — Verify Any Photo or Video is Real" />
   <meta property="og:description" content="Cryptographic proof of authenticity for photos and videos." />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://proveit-app.com" />
-  <link rel="canonical" href="https://proveit-app.com" />
+  <meta property="og:url" content="${config.appBaseUrl}" />
+  <link rel="canonical" href="${config.appBaseUrl}" />
   <style>
     ${sharedStyles()}
     .hero {

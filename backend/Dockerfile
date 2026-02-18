@@ -27,18 +27,25 @@ FROM node:20-slim AS runner
 
 RUN apt-get update -y && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 
+# Run as non-root for security
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 --ingroup nodejs proveit
+
 WORKDIR /app
 
 ENV NODE_ENV=production
 
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/prisma ./prisma
-COPY package.json ./
+COPY --from=deps --chown=proveit:nodejs /app/node_modules ./node_modules
+COPY --from=builder --chown=proveit:nodejs /app/dist ./dist
+COPY --from=builder --chown=proveit:nodejs /app/prisma ./prisma
+COPY --chown=proveit:nodejs package.json ./
+COPY --chown=proveit:nodejs docker-entrypoint.sh ./
+
+USER proveit
 
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://localhost:3000/health').then(r=>{if(!r.ok)throw 1}).catch(()=>process.exit(1))"
 
-CMD ["node", "dist/index.js"]
+ENTRYPOINT ["./docker-entrypoint.sh"]

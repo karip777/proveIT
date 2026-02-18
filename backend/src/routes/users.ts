@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticate } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
-import { upsertUserProfile } from '../lib/supabase';
+import { upsertUserProfile, supabaseAdmin } from '../lib/supabase';
 import { ApiError } from '../lib/errors';
 
 export const usersRouter = Router();
@@ -150,8 +150,7 @@ usersRouter.get('/me/devices', async (req, res, next) => {
  * Delete user account
  * DELETE /users/me
  * 
- * Note: This deletes the profile and related data from our database.
- * The Supabase auth user should be deleted client-side or via webhook.
+ * Deletes the profile, cascaded data, AND the Supabase auth user.
  */
 usersRouter.delete('/me', async (req, res, next) => {
   try {
@@ -161,6 +160,9 @@ usersRouter.delete('/me', async (req, res, next) => {
     await prisma.profile.delete({
       where: { id: userId },
     });
+
+    // Delete the Supabase auth user so credentials cannot be reused
+    await supabaseAdmin.auth.admin.deleteUser(userId);
     
     res.status(204).send();
   } catch (error) {

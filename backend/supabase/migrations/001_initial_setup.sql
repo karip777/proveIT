@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS public.captures (
   c2pa_claim_generator TEXT,
   c2pa_timestamp TIMESTAMPTZ,
   c2pa_cert_issuer TEXT,
-  c2pa_ingredients JSONB,
+  c2pa_ingredients JSONB, 
   
   -- Blockchain
   blockchain_enabled BOOLEAN DEFAULT FALSE NOT NULL,
@@ -118,6 +118,8 @@ CREATE INDEX captures_user_id_idx ON public.captures(user_id);
 CREATE INDEX captures_captured_at_idx ON public.captures(captured_at);
 CREATE INDEX captures_verification_status_idx ON public.captures(verification_status);
 CREATE INDEX captures_blockchain_status_idx ON public.captures(blockchain_status);
+CREATE INDEX captures_file_hash_idx ON public.captures(file_hash);
+CREATE INDEX captures_verified_captured_at_idx ON public.captures(verified, captured_at);
 
 -- Enable RLS
 ALTER TABLE public.captures ENABLE ROW LEVEL SECURITY;
@@ -197,11 +199,30 @@ CREATE TRIGGER profiles_updated_at
   FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
 
 -- ==================== Storage Bucket ====================
--- Run this separately in Supabase Dashboard > Storage
+-- NOTE: Storage bucket setup requires the storage schema to exist (Supabase provides this).
+-- If running via Supabase CLI, this will work automatically.
+-- If running manually, ensure Supabase storage extension is enabled first.
 
--- Create bucket for captures (set in Dashboard or via API):
--- INSERT INTO storage.buckets (id, name, public) 
--- VALUES ('captures', 'captures', true);
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('captures', 'captures', true)
+ON CONFLICT (id) DO NOTHING;
 
--- Storage policies will be set up in the Supabase Dashboard
+-- Storage policies: users can upload to their own folder, anyone can read public captures
+CREATE POLICY "Users can upload captures" ON storage.objects
+  FOR INSERT WITH CHECK (
+    bucket_id = 'captures' AND auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+CREATE POLICY "Users can read own captures" ON storage.objects
+  FOR SELECT USING (
+    bucket_id = 'captures' AND auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+CREATE POLICY "Public read access for captures" ON storage.objects
+  FOR SELECT USING (bucket_id = 'captures');
+
+CREATE POLICY "Users can delete own captures" ON storage.objects
+  FOR DELETE USING (
+    bucket_id = 'captures' AND auth.uid()::text = (storage.foldername(name))[1]
+  );
 

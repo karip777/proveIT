@@ -24,10 +24,17 @@ interface CaptureWithProfile {
   profile?: { id: string; displayName: string | null; avatarUrl: string | null } | null;
 }
 
+/**
+ * Reduce GPS precision to ~1km for public display (2 decimal places).
+ * Exact coordinates are only available to the capture owner via /captures.
+ */
+function reduceGpsPrecision(val: number | null): number | null {
+  return val !== null ? Math.round(val * 100) / 100 : null;
+}
+
 function formatFeedCapture(capture: CaptureWithProfile) {
   return {
     id: capture.id,
-    user_id: capture.userId,
     file_url: getPublicUrl(capture.filePath),
     file_hash: capture.fileHash,
     file_size: capture.fileSize,
@@ -36,12 +43,9 @@ function formatFeedCapture(capture: CaptureWithProfile) {
     uploaded_at: capture.uploadedAt.toISOString(),
     verified: capture.verified,
     verification_status: capture.verificationStatus.toLowerCase(),
-    latitude: capture.latitude,
-    longitude: capture.longitude,
-    device_id: capture.deviceId,
-    device_name: capture.device?.deviceName || null,
+    latitude: reduceGpsPrecision(capture.latitude),
+    longitude: reduceGpsPrecision(capture.longitude),
     user: capture.profile ? {
-      id: capture.profile.id,
       display_name: capture.profile.displayName,
       avatar_url: capture.profile.avatarUrl,
     } : null,
@@ -54,7 +58,7 @@ function formatFeedCapture(capture: CaptureWithProfile) {
  */
 feedRouter.get('/', async (req, res, next) => {
   try {
-    console.log('📰 Feed request received');
+    
     
     const page = parseInt(req.query.page as string) || 1;
     const limit = Math.min(parseInt(req.query.limit as string) || 20, 50);
@@ -82,7 +86,7 @@ feedRouter.get('/', async (req, res, next) => {
       }),
     ]);
     
-    console.log(`📰 Returning ${captures.length} captures (total: ${total})`);
+    
     
     res.json({
       captures: captures.map((c) => formatFeedCapture(c as CaptureWithProfile)),
@@ -92,7 +96,7 @@ feedRouter.get('/', async (req, res, next) => {
       has_more: skip + captures.length < total,
     });
   } catch (error) {
-    console.error('❌ Feed error:', error);
+    
     next(error);
   }
 });
