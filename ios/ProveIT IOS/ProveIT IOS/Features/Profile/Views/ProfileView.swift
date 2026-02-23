@@ -8,11 +8,19 @@ struct ProfileView: View {
     @StateObject private var viewModel = ProfileViewModel()
     @State private var showingLogoutAlert = false
     @State private var showingDeleteAccountAlert = false
+    @State private var showingUpgradeSheet = false
     @State private var isDeleting = false
     
     var body: some View {
         NavigationStack {
             List {
+                // Anonymous upgrade banner
+                if authManager.isAnonymous {
+                    Section {
+                        anonymousUpgradeBanner
+                    }
+                }
+                
                 // Profile header
                 Section {
                     profileHeader
@@ -60,9 +68,57 @@ struct ProfileView: View {
             } message: {
                 Text("This will permanently delete your account and all captures. This action cannot be undone.")
             }
+            .sheet(isPresented: $showingUpgradeSheet) {
+                UpgradeAccountView()
+                    .environmentObject(authManager)
+            }
         }
         .task {
             await viewModel.loadStats()
+        }
+    }
+    
+    // MARK: - Anonymous Upgrade Banner
+    
+    private var anonymousUpgradeBanner: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "person.crop.circle.badge.plus")
+                    .font(.title2)
+                    .foregroundStyle(Color.accentColor)
+                
+                Text("Create an Account")
+                    .font(.headline)
+            }
+            
+            VStack(alignment: .leading, spacing: 6) {
+                benefitRow("Your identity shown on verification pages")
+                benefitRow("Link captures to your profile")
+                benefitRow("Access your captures on any device")
+            }
+            
+            Button {
+                showingUpgradeSheet = true
+            } label: {
+                Text("Create Account")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.top, 4)
+        }
+        .padding(.vertical, 8)
+    }
+    
+    private func benefitRow(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
     
@@ -70,20 +126,26 @@ struct ProfileView: View {
     
     private var profileHeader: some View {
         HStack(spacing: Theme.Spacing.md) {
-            // Avatar
             AvatarView(
-                displayName: authManager.currentUser?.displayName,
+                displayName: authManager.isAnonymous ? nil : authManager.currentUser?.displayName,
                 avatarUrl: authManager.currentUser?.avatarUrl,
                 size: 72
             )
             
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(authManager.currentUser?.displayNameOrEmail ?? "User")
-                    .font(Theme.Typography.title3)
-                
-                Text(authManager.currentUser?.email ?? "")
-                    .font(Theme.Typography.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                if authManager.isAnonymous {
+                    Text("Anonymous User")
+                        .font(Theme.Typography.title3)
+                    Text("No account linked")
+                        .font(Theme.Typography.subheadline)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                } else {
+                    Text(authManager.currentUser?.displayNameOrEmail ?? "User")
+                        .font(Theme.Typography.title3)
+                    Text(authManager.currentUser?.email ?? "")
+                        .font(Theme.Typography.subheadline)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
             }
             
             Spacer()
@@ -95,15 +157,6 @@ struct ProfileView: View {
     
     private var statsSection: some View {
         Group {
-            LabeledContent("Total Captures") {
-                if viewModel.isLoading {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                } else {
-                    Text("\(viewModel.totalCaptures)")
-                }
-            }
-            
             LabeledContent("Verified") {
                 if viewModel.isLoading {
                     ProgressView()
@@ -176,26 +229,40 @@ struct ProfileView: View {
     
     private var accountSection: some View {
         Group {
-            Button(role: .destructive) {
-                showingLogoutAlert = true
-            } label: {
-                Label("Log Out", systemImage: "rectangle.portrait.and.arrow.right")
-            }
-            
-            Button(role: .destructive) {
-                showingDeleteAccountAlert = true
-            } label: {
-                if isDeleting {
-                    HStack {
-                        ProgressView()
-                            .scaleEffect(0.8)
-                        Text("Deleting...")
-                    }
-                } else {
-                    Label("Delete Account", systemImage: "trash")
+            if authManager.isAnonymous {
+                Button {
+                    showingUpgradeSheet = true
+                } label: {
+                    Label("Create Account", systemImage: "person.crop.circle.badge.plus")
                 }
+                
+                Button(role: .destructive) {
+                    showingLogoutAlert = true
+                } label: {
+                    Label("Reset App", systemImage: "arrow.counterclockwise")
+                }
+            } else {
+                Button(role: .destructive) {
+                    showingLogoutAlert = true
+                } label: {
+                    Label("Log Out", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+                
+                Button(role: .destructive) {
+                    showingDeleteAccountAlert = true
+                } label: {
+                    if isDeleting {
+                        HStack {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                            Text("Deleting...")
+                        }
+                    } else {
+                        Label("Delete Account", systemImage: "trash")
+                    }
+                }
+                .disabled(isDeleting)
             }
-            .disabled(isDeleting)
         }
     }
     

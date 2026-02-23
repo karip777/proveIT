@@ -21,7 +21,7 @@ interface CaptureWithProfile {
   longitude: number | null;
   deviceId: string | null;
   device?: { deviceName: string | null } | null;
-  profile?: { id: string; displayName: string | null; avatarUrl: string | null } | null;
+  profile?: { id: string; displayName: string | null; avatarUrl: string | null; isAnonymous: boolean } | null;
 }
 
 /**
@@ -45,7 +45,7 @@ function formatFeedCapture(capture: CaptureWithProfile) {
     verification_status: capture.verificationStatus.toLowerCase(),
     latitude: reduceGpsPrecision(capture.latitude),
     longitude: reduceGpsPrecision(capture.longitude),
-    user: capture.profile ? {
+    user: (capture.profile && !capture.profile.isAnonymous) ? {
       display_name: capture.profile.displayName,
       avatar_url: capture.profile.avatarUrl,
     } : null,
@@ -74,7 +74,7 @@ feedRouter.get('/', async (req, res, next) => {
             select: { deviceName: true },
           },
           profile: {
-            select: { id: true, displayName: true, avatarUrl: true },
+            select: { id: true, displayName: true, avatarUrl: true, isAnonymous: true },
           },
         },
         orderBy: { capturedAt: 'desc' },
@@ -117,7 +117,7 @@ feedRouter.get('/:id', async (req, res, next) => {
           select: { deviceName: true },
         },
         profile: {
-          select: { id: true, displayName: true, avatarUrl: true },
+          select: { id: true, displayName: true, avatarUrl: true, isAnonymous: true },
         },
       },
     });

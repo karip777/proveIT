@@ -21,6 +21,10 @@ final class AuthManager: ObservableObject {
     @Published private(set) var isAuthenticated: Bool = false
     @Published private(set) var isLoading: Bool = true
     
+    var isAnonymous: Bool {
+        session?.user.isAnonymous ?? false
+    }
+    
     // MARK: - Properties
     
     private let keychain: KeychainService
@@ -107,9 +111,17 @@ final class AuthManager: ObservableObject {
         )
         
         if response.session != nil {
-            // Sync profile with backend
-            await syncProfileWithBackend(displayName: displayName)
+            await syncProfileWithBackend(displayName: displayName, isAnonymous: false)
         }
+    }
+    
+    /// Sign in anonymously (no email/password required)
+    func signInAnonymously() async throws {
+        isLoading = true
+        defer { isLoading = false }
+        
+        try await supabase.auth.signInAnonymously()
+        await syncProfileWithBackend(displayName: nil, isAnonymous: true)
     }
     
     /// Log in with email and password
@@ -118,6 +130,47 @@ final class AuthManager: ObservableObject {
         defer { isLoading = false }
         
         try await supabase.auth.signIn(email: email, password: password)
+    }
+    
+    /// Upgrade anonymous account by linking email/password (keeps same userId + captures)
+    func linkAndUpgrade(email: String, password: String, displayName: String?) async throws {
+        guard isAnonymous else { return }
+        isLoading = true
+        defer { isLoading = false }
+        
+        try await supabase.auth.update(user: UserAttributes(
+            email: email,
+            password: password,
+            data: displayName != nil ? ["display_name": .string(displayName!)] : nil
+        ))
+        
+        await syncProfileWithBackend(displayName: displayName, isAnonymous: false)
+    }
+    
+    /// Create a fresh account (new userId — old anonymous captures stay anonymous)
+    func startFreshAccount(email: String, password: String, displayName: String?) async throws {
+        isLoading = true
+        defer { isLoading = false }
+        
+        // Sign out of anonymous session
+        try? await supabase.auth.signOut()
+        clearAuthState()
+        
+        // Clear local captures since they belong to the anonymous identity
+        await MainActor.run {
+            LocalCaptureStore.shared.clearAllCaptures()
+        }
+        
+        // Create a brand new account
+        let response = try await supabase.auth.signUp(
+            email: email,
+            password: password,
+            data: displayName != nil ? ["display_name": .string(displayName!)] : nil
+        )
+        
+        if response.session != nil {
+            await syncProfileWithBackend(displayName: displayName, isAnonymous: false)
+        }
     }
     
     /// Log out
@@ -175,10 +228,10 @@ final class AuthManager: ObservableObject {
         }
     }
     
-    private func syncProfileWithBackend(displayName: String?) async {
+    private func syncProfileWithBackend(displayName: String?, isAnonymous: Bool = false) async {
         do {
             _ = try await apiClient.request(
-                .syncProfile(displayName: displayName),
+                .syncProfile(displayName: displayName, isAnonymous: isAnonymous),
                 responseType: ProfileSyncResponse.self
             )
         } catch {

@@ -14,6 +14,12 @@ struct CameraView: View {
     @State private var lastCapturedImage: UIImage?
     @State private var isCapturing = false
     @State private var isPinching = false
+    @State private var showExposureSlider = false
+    @State private var exposureDragOffset: CGFloat = 0
+    
+    private let captureFeedback = UIImpactFeedbackGenerator(style: .medium)
+    private let successFeedback = UINotificationFeedbackGenerator()
+    private let focusFeedback = UIImpactFeedbackGenerator(style: .light)
     
     var body: some View {
         GeometryReader { geometry in
@@ -23,39 +29,77 @@ struct CameraView: View {
                     .frame(height: 100)
                     .background(Color.black)
                 
-                // Camera preview with zoom gesture
-                ZStack {
-                    Color.black
-                    
-                    CameraPreviewView(session: cameraManager.captureSession)
+                // Camera preview with zoom + tap-to-focus
+                GeometryReader { previewGeo in
+                    ZStack {
+                        Color.black
+                        
+                        CameraPreviewView(
+                            session: cameraManager.captureSession,
+                            onTapFocus: { devicePoint, viewPoint in
+                                focusFeedback.impactOccurred()
+                                cameraManager.focus(at: devicePoint, viewPoint: viewPoint)
+                                showExposureSlider = true
+                                exposureDragOffset = 0
+                            }
+                        )
                         .aspectRatio(3/4, contentMode: .fit)
                         .clipped()
                         .gesture(pinchToZoomGesture)
-                    
-                    // Recording indicator at top
-                    if cameraManager.isRecording {
-                        VStack {
-                            recordingIndicator
-                                .padding(.top, 16)
-                            Spacer()
-                        }
-                    }
-                    
-                    // Zoom indicator overlay (shows during pinch)
-                    if isPinching {
-                        zoomIndicatorOverlay
-                    }
-                    
-                    // Flash effect
-                    if showFlash {
-                        Color.white
-                            .ignoresSafeArea()
+                        
+                        // Focus indicator + exposure drag zone
+                        if let vp = cameraManager.focusViewPoint {
+                            let posX = vp.x * previewGeo.size.width
+                            let posY = vp.y * previewGeo.size.height
+                            
+                            FocusIndicatorView(
+                                exposureOffset: cameraManager.exposureOffset,
+                                showSlider: showExposureSlider
+                            )
+                            .position(x: posX, y: posY)
+                            .allowsHitTesting(false)
                             .transition(.opacity)
-                    }
-                    
-                    // Error overlay
-                    if let error = cameraManager.error, !cameraManager.isSessionRunning {
-                        cameraErrorView(error)
+                            .animation(.easeOut(duration: 0.15), value: cameraManager.focusViewPoint != nil)
+                            
+                            // Invisible large drag area centered on focus point for exposure
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .frame(width: 160, height: previewGeo.size.height * 0.6)
+                                .position(x: posX, y: posY)
+                                .gesture(
+                                    DragGesture(minimumDistance: 4)
+                                        .onChanged { value in
+                                            showExposureSlider = true
+                                            let delta = Float(-value.translation.height / 150)
+                                            cameraManager.adjustExposure(by: delta)
+                                        }
+                                        .onEnded { _ in
+                                            cameraManager.finishExposureAdjustment()
+                                        }
+                                )
+                        }
+                        
+                        if cameraManager.isRecording {
+                            VStack {
+                                recordingIndicator
+                                    .padding(.top, 16)
+                                Spacer()
+                            }
+                        }
+                        
+                        if isPinching {
+                            zoomIndicatorOverlay
+                        }
+                        
+                        if showFlash {
+                            Color.white
+                                .ignoresSafeArea()
+                                .transition(.opacity)
+                        }
+                        
+                        if let error = cameraManager.error, !cameraManager.isSessionRunning {
+                            cameraErrorView(error)
+                        }
                     }
                 }
                 
@@ -77,6 +121,9 @@ struct CameraView: View {
             .background(Color.black)
         }
         .onAppear {
+            captureFeedback.prepare()
+            successFeedback.prepare()
+            focusFeedback.prepare()
             checkPermissionsAndSetup()
         }
         .onDisappear {
@@ -483,57 +530,54 @@ struct CameraView: View {
     
     private func capturePhoto() {
         guard !isCapturing else { return }
-        
         isCapturing = true
         
-        // Haptic feedback
-        let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
-        impactFeedback.impactOccurred()
+        // --- INSTANT feedback (before any async work) ---
+        captureFeedback.impactOccurred()
+        showFlash = true
+        successFeedback.prepare()
         
-        // Button press animation
-        withAnimation(.easeInOut(duration: 0.1)) {
+        withAnimation(.easeInOut(duration: 0.08)) {
             captureScale = 0.9
         }
         
+        // Bounce button back quickly
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            withAnimation(.easeInOut(duration: 0.08)) {
+                captureScale = 1.0
+            }
+        }
+        
+        // Dismiss flash after brief shutter effect
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
+            showFlash = false
+        }
+        
+        let location = locationService.currentLocation
+        
         Task {
             do {
-                let image = try await cameraManager.capturePhoto()
+                let result = try await cameraManager.capturePhoto()
                 
-                // Flash effect
-                withAnimation(.easeIn(duration: 0.05)) {
-                    showFlash = true
-                }
-                
-                // Auto-save to local store
-                let metadata = CaptureMetadataInfo(
-                    timestamp: Date(),
-                    latitude: locationService.currentLocation?.latitude,
-                    longitude: locationService.currentLocation?.longitude
-                )
-                
-                _ = captureStore.saveCapture(image: image, metadata: metadata)
-                
-                // Success haptic
-                let successFeedback = UINotificationFeedbackGenerator()
+                lastCapturedImage = result.thumbnail
                 successFeedback.notificationOccurred(.success)
                 
-                // Update thumbnail
-                lastCapturedImage = image
-                
-                // Hide flash
-                withAnimation(.easeOut(duration: 0.1)) {
-                    showFlash = false
-                }
+                let metadata = CaptureMetadataInfo(
+                    timestamp: Date(),
+                    latitude: location?.latitude,
+                    longitude: location?.longitude
+                )
+                captureStore.saveCaptureData(
+                    result.fileData,
+                    thumbnail: result.thumbnail,
+                    metadata: metadata
+                )
                 
             } catch {
                 print("Capture error: \(error)")
                 appState.showError("Failed to capture photo. Please try again.")
             }
             
-            // Reset states
-            withAnimation(.easeInOut(duration: 0.1)) {
-                captureScale = 1.0
-            }
             isCapturing = false
         }
     }
@@ -652,13 +696,59 @@ struct ZoomButton: View {
     
     private var displayText: String {
         if factor < 1.0 {
-            // Ultra-wide: show as "0.5" or similar
-            return String(format: ".%d", Int(factor * 10))
+            return String(format: "%.1f", factor)
         } else if factor == floor(factor) {
-            // Whole number: show as "1", "2", "3"
             return String(format: "%.0f", factor)
         } else {
             return String(format: "%.1f", factor)
+        }
+    }
+}
+
+// MARK: - Focus Indicator (yellow square like native iPhone camera)
+
+struct FocusIndicatorView: View {
+    let exposureOffset: Float
+    let showSlider: Bool
+    
+    @State private var scale: CGFloat = 1.5
+    
+    private var sunOffset: CGFloat {
+        CGFloat(-exposureOffset) * 18
+    }
+    
+    var body: some View {
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 1)
+                .stroke(Color.yellow, lineWidth: 1.5)
+                .frame(width: 75, height: 75)
+                .scaleEffect(scale)
+            
+            if showSlider {
+                VStack(spacing: 0) {
+                    Spacer()
+                    
+                    Image(systemName: "sun.max.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(.yellow)
+                        .shadow(color: .black.opacity(0.6), radius: 2)
+                        .offset(y: sunOffset)
+                    
+                    Spacer()
+                }
+                .frame(width: 20, height: 130)
+                .background(
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(Color.yellow.opacity(0.3))
+                        .frame(width: 1.5, height: 100)
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
+        }
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.2)) {
+                scale = 1.0
+            }
         }
     }
 }

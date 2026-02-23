@@ -26,7 +26,7 @@ struct RootView: View {
             } else if authManager.isAuthenticated {
                 MainTabView()
             } else {
-                AuthenticationFlow()
+                WelcomeView()
             }
         }
         .animation(.easeInOut, value: authManager.isAuthenticated)

@@ -56,7 +56,10 @@ struct GalleryView: View {
                 }
             }
             .sheet(item: $selectedCaptureId) { captureId in
-                LocalCaptureDetailView(captureId: captureId)
+                LocalCaptureDetailView(
+                    initialCaptureId: captureId,
+                    captures: sortedCaptures
+                )
             }
         }
     }
@@ -208,13 +211,14 @@ struct LocalCaptureGridItem: View {
 // MARK: - Detail View
 
 struct LocalCaptureDetailView: View {
-    /// The ID of the capture to display - we look up the live capture from the store
-    let captureId: String
+    let initialCaptureId: String
+    let captures: [LocalCapture]
     
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @ObservedObject private var verificationService = VerificationService.shared
     @Environment(\.dismiss) private var dismiss
     
+    @State private var currentCaptureId: String
     @State private var showingDeleteConfirm = false
     @State private var showingShareSheet = false
     @State private var shareItems: [Any] = []
@@ -223,23 +227,52 @@ struct LocalCaptureDetailView: View {
     @State private var showingError = false
     @State private var showSuccessToast = false
     
-    /// Live capture from the store - updates automatically when store changes
-    private var capture: LocalCapture? {
-        captureStore.captures.first { $0.id == captureId }
+    init(initialCaptureId: String, captures: [LocalCapture]) {
+        self.initialCaptureId = initialCaptureId
+        self.captures = captures
+        _currentCaptureId = State(initialValue: initialCaptureId)
+    }
+    
+    private var currentCapture: LocalCapture? {
+        captureStore.captures.first { $0.id == currentCaptureId }
+    }
+    
+    private var currentIndex: Int {
+        captures.firstIndex(where: { $0.id == currentCaptureId }) ?? 0
     }
     
     var body: some View {
         NavigationStack {
-            Group {
-                if let capture = capture {
-                    captureContent(capture)
-                } else {
-                    // Capture was deleted
-                    ContentUnavailableView(
-                        "Photo Not Found",
-                        systemImage: "photo.badge.exclamationmark",
-                        description: Text("This photo may have been deleted.")
-                    )
+            VStack(spacing: 0) {
+                // Swipeable media pager
+                TabView(selection: $currentCaptureId) {
+                    ForEach(captures) { capture in
+                        singleCaptureMedia(capture)
+                            .tag(capture.id)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .animation(.easeInOut(duration: 0.2), value: currentCaptureId)
+                
+                // Bottom panel for current capture
+                if let capture = currentCapture {
+                    VStack(spacing: 12) {
+                        // Page indicator
+                        Text("\(currentIndex + 1) of \(captures.count)")
+                            .font(.caption2.weight(.medium))
+                            .foregroundColor(.secondary)
+                        
+                        if capture.status == .verified {
+                            verifiedBanner
+                        }
+                        
+                        metadataRow(for: capture)
+                        actionButtons(for: capture)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                    .padding(.top, 8)
+                    .background(Color(.systemBackground))
                 }
             }
             .navigationTitle("Capture Details")
@@ -249,16 +282,13 @@ struct LocalCaptureDetailView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .alert("Delete \(capture?.isVideo == true ? "Video" : "Photo")?", isPresented: $showingDeleteConfirm) {
+            .alert("Delete \(currentCapture?.isVideo == true ? "Video" : "Photo")?", isPresented: $showingDeleteConfirm) {
                 Button("Delete", role: .destructive) {
-                    if let capture = capture {
-                        captureStore.deleteCapture(capture)
-                    }
-                    dismiss()
+                    deleteCurrent()
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This \(capture?.isVideo == true ? "video" : "photo") will be permanently deleted from your device.")
+                Text("This \(currentCapture?.isVideo == true ? "video" : "photo") will be permanently deleted from your device.")
             }
             .alert("Verification Failed", isPresented: $showingError) {
                 Button("OK") {}
@@ -269,7 +299,6 @@ struct LocalCaptureDetailView: View {
                 ShareSheet(items: shareItems)
             }
             .overlay(alignment: .top) {
-                // Success toast
                 if showSuccessToast {
                     successToast
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -279,61 +308,67 @@ struct LocalCaptureDetailView: View {
         }
     }
     
-    // MARK: - Main Content
+    // MARK: - Single Capture Media (one page in the pager)
     
     @ViewBuilder
-    private func captureContent(_ capture: LocalCapture) -> some View {
-        VStack(spacing: 0) {
-            // Media fills available space
-            GeometryReader { geometry in
-                if capture.isVideo {
-                    // Video player
-                    if let videoURL = captureStore.getVideoURL(for: capture) {
-                        VideoPlayer(player: AVPlayer(url: videoURL))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                    } else {
-                        // Video not found placeholder
-                        Rectangle()
-                            .fill(Color(.systemGray5))
-                            .overlay {
-                                VStack(spacing: 8) {
-                                    Image(systemName: "video.slash")
-                                        .font(.largeTitle)
-                                    Text("Video unavailable")
-                                        .font(.caption)
-                                }
-                                .foregroundColor(.gray)
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-                } else if let image = captureStore.getImage(for: capture) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: geometry.size.width, maxHeight: geometry.size.height)
+    private func singleCaptureMedia(_ capture: LocalCapture) -> some View {
+        GeometryReader { geometry in
+            if capture.isVideo {
+                if let videoURL = captureStore.getVideoURL(for: capture) {
+                    VideoPlayer(player: AVPlayer(url: videoURL))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .frame(width: geometry.size.width, height: geometry.size.height)
+                } else {
+                    Rectangle()
+                        .fill(Color(.systemGray5))
+                        .overlay {
+                            VStack(spacing: 8) {
+                                Image(systemName: "video.slash")
+                                    .font(.largeTitle)
+                                Text("Video unavailable")
+                                    .font(.caption)
+                            }
+                            .foregroundColor(.gray)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
+            } else if let image = captureStore.getImage(for: capture) {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: geometry.size.width, maxHeight: geometry.size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+            } else {
+                Rectangle()
+                    .fill(Color(.systemGray5))
+                    .overlay {
+                        Image(systemName: "photo")
+                            .font(.largeTitle)
+                            .foregroundColor(.gray)
+                    }
             }
-            
-            // Compact info and buttons at bottom
-            VStack(spacing: 12) {
-                // Status badge for verified photos
-                if capture.status == .verified {
-                    verifiedBanner
-                }
-                
-                // Compact metadata row
-                metadataRow(for: capture)
-                
-                // Action buttons
-                actionButtons(for: capture)
+        }
+        .padding(.horizontal, 4)
+    }
+    
+    // MARK: - Delete with navigation to next/previous
+    
+    private func deleteCurrent() {
+        guard let capture = currentCapture else { return }
+        let idx = currentIndex
+        
+        // Navigate to an adjacent capture before deleting
+        if captures.count > 1 {
+            if idx < captures.count - 1 {
+                currentCaptureId = captures[idx + 1].id
+            } else {
+                currentCaptureId = captures[idx - 1].id
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-            .padding(.top, 12)
-            .background(Color(.systemBackground))
+            captureStore.deleteCapture(capture)
+        } else {
+            captureStore.deleteCapture(capture)
+            dismiss()
         }
     }
     
@@ -350,8 +385,7 @@ struct LocalCaptureDetailView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundColor(.white)
                 
-                // Show three-word code in the toast
-                if let capture = capture, let wordCode = verificationService.getWordCode(for: capture) {
+                if let capture = currentCapture, let wordCode = verificationService.getWordCode(for: capture) {
                     Text(wordCode)
                         .font(.caption.weight(.bold))
                         .foregroundColor(.white)
@@ -381,8 +415,7 @@ struct LocalCaptureDetailView: View {
                 .font(.title3)
             
             VStack(alignment: .leading, spacing: 2) {
-                // Show the three-word code prominently
-                if let capture = capture, let wordCode = verificationService.getWordCode(for: capture) {
+                if let capture = currentCapture, let wordCode = verificationService.getWordCode(for: capture) {
                     Text(wordCode)
                         .font(.subheadline.weight(.bold))
                         .foregroundColor(.white)
@@ -407,28 +440,24 @@ struct LocalCaptureDetailView: View {
     
     private func metadataRow(for capture: LocalCapture) -> some View {
         HStack(spacing: 12) {
-            // Media type icon
             if capture.isVideo {
                 Label("Video", systemImage: "video.fill")
                     .font(.caption.weight(.medium))
                     .foregroundColor(.blue)
             }
             
-            // Status badge (for non-verified)
             if capture.status != .verified {
                 Label(capture.status.displayName, systemImage: capture.status.iconName)
                     .font(.caption.weight(.medium))
                     .foregroundColor(statusColor(for: capture))
             }
             
-            // Duration for videos
             if let duration = capture.durationFormatted {
                 Label(duration, systemImage: "clock")
             }
             
             Spacer()
             
-            // File size
             Label(capture.fileSizeFormatted, systemImage: "doc")
         }
         .font(.caption)
@@ -493,7 +522,6 @@ struct LocalCaptureDetailView: View {
                 .disabled(isPreparingShare)
             }
             
-            // Delete button (disabled during verification)
             Button(role: .destructive) {
                 showingDeleteConfirm = true
             } label: {
@@ -508,10 +536,8 @@ struct LocalCaptureDetailView: View {
     
     // MARK: - Actions
     
-    /// Maximum upload size in bytes (50 MB)
     private static let maxUploadBytes = 50 * 1024 * 1024
     
-    /// Prepare watermarked content and present the share sheet
     private func prepareAndShare(_ capture: LocalCapture) {
         guard !isPreparingShare else { return }
         isPreparingShare = true
@@ -525,7 +551,6 @@ struct LocalCaptureDetailView: View {
                 return
             }
             
-            // Build share items: video URL or watermarked image
             var items: [Any] = []
             if let videoURL = content.videoURL {
                 items.append(videoURL)
@@ -549,7 +574,6 @@ struct LocalCaptureDetailView: View {
     }
     
     private func verifyCapture(_ capture: LocalCapture) {
-        // Check file size before attempting upload
         if capture.fileSize > Self.maxUploadBytes {
             let sizeMB = capture.fileSize / 1024 / 1024
             verificationError = "File is too large (\(sizeMB)MB). Maximum upload size is 50MB."
@@ -562,12 +586,10 @@ struct LocalCaptureDetailView: View {
                 _ = try await verificationService.verifyCapture(capture)
                 NotificationCenter.default.post(name: .captureVerified, object: capture.id)
                 
-                // Show success toast
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
                     showSuccessToast = true
                 }
                 
-                // Auto-hide toast after 3 seconds
                 try? await Task.sleep(for: .seconds(3))
                 withAnimation(.easeOut(duration: 0.3)) {
                     showSuccessToast = false

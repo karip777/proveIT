@@ -35,6 +35,7 @@ const registerDeviceSchema = z.object({
 const syncProfileSchema = z.object({
   body: z.object({
     displayName: z.string().max(100).optional(),
+    isAnonymous: z.boolean().optional(),
   }),
 });
 
@@ -49,23 +50,25 @@ const syncProfileSchema = z.object({
  */
 authRouter.post('/sync-profile', authenticate, validateRequest(syncProfileSchema), async (req, res, next) => {
   try {
-    const { displayName } = req.body;
+    const { displayName, isAnonymous } = req.body;
     const userId = req.user!.id;
     const email = req.user!.email;
 
-    // Ensure profile exists in our profiles table
+    const isAnonUser = isAnonymous === true;
+
     const profile = await prisma.profile.upsert({
       where: { id: userId },
       create: {
         id: userId,
-        displayName: displayName || email?.split('@')[0] || 'User',
+        displayName: isAnonUser ? null : (displayName || email?.split('@')[0] || 'User'),
+        isAnonymous: isAnonUser,
       },
       update: {
         displayName: displayName || undefined,
+        ...(isAnonymous !== undefined ? { isAnonymous } : {}),
       },
     });
 
-    // Also sync to Supabase profiles table (for RLS policies)
     await upsertUserProfile(userId, {
       display_name: profile.displayName ?? undefined,
     });
@@ -75,6 +78,7 @@ authRouter.post('/sync-profile', authenticate, validateRequest(syncProfileSchema
         id: profile.id,
         display_name: profile.displayName,
         avatar_url: profile.avatarUrl,
+        is_anonymous: profile.isAnonymous,
         created_at: profile.createdAt.toISOString(),
       },
     });
@@ -104,12 +108,14 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
     } = req.body;
     const userId = req.user!.id;
 
-    // Ensure profile exists
+    // Ensure profile exists (may be anonymous)
+    const hasEmail = !!req.user!.email;
     await prisma.profile.upsert({
       where: { id: userId },
       create: {
         id: userId,
-        displayName: req.user!.email?.split('@')[0] || 'User',
+        displayName: hasEmail ? (req.user!.email?.split('@')[0] || 'User') : null,
+        isAnonymous: !hasEmail,
       },
       update: {},
     });

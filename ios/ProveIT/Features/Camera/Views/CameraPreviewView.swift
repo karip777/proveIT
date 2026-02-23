@@ -1,30 +1,28 @@
 import SwiftUI
 import AVFoundation
 
-/// UIViewRepresentable wrapper for AVCaptureVideoPreviewLayer
 struct CameraPreviewView: UIViewRepresentable {
     let session: AVCaptureSession
+    var onTapToFocus: ((CGPoint) -> Void)?
     
     func makeUIView(context: Context) -> CameraPreviewUIView {
         let view = CameraPreviewUIView()
-        view.session = session
+        view.setSession(session)
+        view.onTapToFocus = onTapToFocus
         return view
     }
     
     func updateUIView(_ uiView: CameraPreviewUIView, context: Context) {
-        uiView.session = session
+        uiView.setSession(session)
+        uiView.onTapToFocus = onTapToFocus
     }
 }
 
-/// UIView subclass that hosts the camera preview layer
 class CameraPreviewUIView: UIView {
     
-    var session: AVCaptureSession? {
-        didSet {
-            guard let session = session else { return }
-            previewLayer.session = session
-        }
-    }
+    var onTapToFocus: ((CGPoint) -> Void)?
+    
+    private weak var currentSession: AVCaptureSession?
     
     private var previewLayer: AVCaptureVideoPreviewLayer {
         layer as! AVCaptureVideoPreviewLayer
@@ -44,36 +42,44 @@ class CameraPreviewUIView: UIView {
         setup()
     }
     
+    func setSession(_ session: AVCaptureSession) {
+        guard currentSession !== session else { return }
+        currentSession = session
+        previewLayer.session = session
+    }
+    
     private func setup() {
         previewLayer.videoGravity = .resizeAspectFill
         backgroundColor = .black
+        
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+        addGestureRecognizer(tap)
+    }
+    
+    @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+        let location = gesture.location(in: self)
+        let devicePoint = previewLayer.captureDevicePointConverted(fromLayerPoint: location)
+        onTapToFocus?(devicePoint)
     }
     
     override func layoutSubviews() {
         super.layoutSubviews()
         previewLayer.frame = bounds
         
-        // Handle orientation
-        if let connection = previewLayer.connection {
-            let currentDevice = UIDevice.current
-            let orientation = currentDevice.orientation
-            let previewLayerConnection = connection
-            
-            if previewLayerConnection.isVideoOrientationSupported {
-                switch orientation {
-                case .portrait:
-                    previewLayerConnection.videoOrientation = .portrait
-                case .landscapeRight:
-                    previewLayerConnection.videoOrientation = .landscapeLeft
-                case .landscapeLeft:
-                    previewLayerConnection.videoOrientation = .landscapeRight
-                case .portraitUpsideDown:
-                    previewLayerConnection.videoOrientation = .portraitUpsideDown
-                default:
-                    previewLayerConnection.videoOrientation = .portrait
-                }
-            }
+        guard let connection = previewLayer.connection,
+              connection.isVideoOrientationSupported else { return }
+        
+        switch UIDevice.current.orientation {
+        case .portrait:
+            connection.videoOrientation = .portrait
+        case .landscapeRight:
+            connection.videoOrientation = .landscapeLeft
+        case .landscapeLeft:
+            connection.videoOrientation = .landscapeRight
+        case .portraitUpsideDown:
+            connection.videoOrientation = .portraitUpsideDown
+        default:
+            connection.videoOrientation = .portrait
         }
     }
 }
-

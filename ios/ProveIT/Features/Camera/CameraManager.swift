@@ -1,8 +1,21 @@
 import AVFoundation
 import UIKit
+import SwiftUI
 import Combine
+import CoreMedia
 
-/// Manages camera capture session and photo taking
+enum CaptureMode: String, CaseIterable {
+    case photo
+    case video
+    
+    var displayName: String {
+        switch self {
+        case .photo: return "PHOTO"
+        case .video: return "VIDEO"
+        }
+    }
+}
+
 @MainActor
 final class CameraManager: NSObject, ObservableObject {
     
@@ -14,14 +27,38 @@ final class CameraManager: NSObject, ObservableObject {
     @Published private(set) var error: CameraError?
     @Published var flashMode: AVCaptureDevice.FlashMode = .auto
     @Published var cameraPosition: AVCaptureDevice.Position = .back
+    @Published var captureMode: CaptureMode = .photo
+    
+    @Published private(set) var isRecording = false
+    @Published private(set) var recordingDuration: TimeInterval = 0
+    @Published private(set) var recordedVideoURL: URL?
+    
+    @Published private(set) var currentZoom: CGFloat = 1.0
+    @Published private(set) var minZoom: CGFloat = 1.0
+    @Published private(set) var maxZoom: CGFloat = 10.0
+    @Published private(set) var availableZoomFactors: [CGFloat] = [1.0, 2.0]
+    
+    // Focus & exposure state for UI
+    @Published private(set) var focusPoint: CGPoint?
+    @Published private(set) var exposureOffset: Float = 0
     
     // MARK: - Properties
     
     let captureSession = AVCaptureSession()
     private var videoDeviceInput: AVCaptureDeviceInput?
+    private var audioDeviceInput: AVCaptureDeviceInput?
     private let photoOutput = AVCapturePhotoOutput()
+    private let movieOutput = AVCaptureMovieFileOutput()
     private let sessionQueue = DispatchQueue(label: "com.proveit.camera.session")
     private var photoContinuation: CheckedContinuation<UIImage, Error>?
+    private var videoContinuation: CheckedContinuation<(URL, TimeInterval), Error>?
+    
+    private var lastZoomFactor: CGFloat = 1.0
+    
+    private var recordingTimer: Timer?
+    private var recordingStartTime: Date?
+    
+    private var focusDismissTask: Task<Void, Never>?
     
     // MARK: - Camera Setup
     
@@ -32,27 +69,26 @@ final class CameraManager: NSObject, ObservableObject {
     }
     
     private func configureSession() {
+        Task { @MainActor in self.error = nil }
+        
         captureSession.beginConfiguration()
         captureSession.sessionPreset = .photo
         
-        // Add video input
+        for input in captureSession.inputs {
+            captureSession.removeInput(input)
+        }
+        
         do {
-            guard let videoDevice = AVCaptureDevice.default(
-                .builtInWideAngleCamera,
-                for: .video,
-                position: cameraPosition
-            ) else {
-                throw CameraError.deviceNotAvailable
-            }
-            
+            let videoDevice = try selectBestCamera(for: cameraPosition)
             let videoInput = try AVCaptureDeviceInput(device: videoDevice)
             
-            if captureSession.canAddInput(videoInput) {
-                captureSession.addInput(videoInput)
-                videoDeviceInput = videoInput
-            } else {
+            guard captureSession.canAddInput(videoInput) else {
                 throw CameraError.cannotAddInput
             }
+            captureSession.addInput(videoInput)
+            videoDeviceInput = videoInput
+            
+            configureDeviceForCapture(videoDevice)
         } catch {
             Task { @MainActor in
                 self.error = error as? CameraError ?? .setupFailed
@@ -61,42 +97,282 @@ final class CameraManager: NSObject, ObservableObject {
             return
         }
         
-        // Add photo output
-        if captureSession.canAddOutput(photoOutput) {
-            captureSession.addOutput(photoOutput)
-            photoOutput.isHighResolutionCaptureEnabled = true
-            photoOutput.maxPhotoQualityPrioritization = .quality
+        // Photo output
+        if !captureSession.outputs.contains(photoOutput) {
+            if captureSession.canAddOutput(photoOutput) {
+                captureSession.addOutput(photoOutput)
+                photoOutput.isHighResolutionCaptureEnabled = true
+                photoOutput.maxPhotoQualityPrioritization = .balanced
+            }
+        }
+        
+        // Audio input
+        if audioDeviceInput == nil {
+            if let audioDevice = AVCaptureDevice.default(for: .audio) {
+                if let audioInput = try? AVCaptureDeviceInput(device: audioDevice),
+                   captureSession.canAddInput(audioInput) {
+                    captureSession.addInput(audioInput)
+                    audioDeviceInput = audioInput
+                }
+            }
+        }
+        
+        // Movie output
+        if !captureSession.outputs.contains(movieOutput) {
+            if captureSession.canAddOutput(movieOutput) {
+                captureSession.addOutput(movieOutput)
+                if let connection = movieOutput.connection(with: .video),
+                   connection.isVideoStabilizationSupported {
+                    connection.preferredVideoStabilizationMode = .cinematicExtended
+                }
+            }
         }
         
         captureSession.commitConfiguration()
+        
+        if let device = self.videoDeviceInput?.device {
+            Task { @MainActor in
+                self.updateZoomCapabilities(for: device)
+            }
+        }
+    }
+    
+    // MARK: - Device Selection
+    
+    /// Selects the best multi-lens camera for seamless zoom, falling back to wide-angle
+    private func selectBestCamera(for position: AVCaptureDevice.Position) throws -> AVCaptureDevice {
+        if position == .back {
+            // Prefer triple > dual wide > dual > wide for back camera
+            let preferredTypes: [AVCaptureDevice.DeviceType] = [
+                .builtInTripleCamera,
+                .builtInDualWideCamera,
+                .builtInDualCamera,
+                .builtInWideAngleCamera
+            ]
+            for type in preferredTypes {
+                if let device = AVCaptureDevice.default(type, for: .video, position: position) {
+                    return device
+                }
+            }
+        }
+        
+        if let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) {
+            return device
+        }
+        
+        throw CameraError.deviceNotAvailable
+    }
+    
+    // MARK: - Device Configuration
+    
+    /// Configures the device for optimal autofocus, exposure, and stabilization
+    private func configureDeviceForCapture(_ device: AVCaptureDevice) {
+        do {
+            try device.lockForConfiguration()
+            
+            if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+            
+            if device.isExposureModeSupported(.continuousAutoExposure) {
+                device.exposureMode = .continuousAutoExposure
+            }
+            
+            if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                device.whiteBalanceMode = .continuousAutoWhiteBalance
+            }
+            
+            if device.isLowLightBoostSupported {
+                device.automaticallyEnablesLowLightBoostWhenAvailable = true
+            }
+            
+            device.isSubjectAreaChangeMonitoringEnabled = true
+            
+            device.unlockForConfiguration()
+        } catch {
+            print("Device configuration error: \(error)")
+        }
+        
+        NotificationCenter.default.addObserver(
+            forName: .AVCaptureDeviceSubjectAreaDidChange,
+            object: device,
+            queue: .main
+        ) { [weak self] _ in
+            self?.resetFocusAndExposure()
+        }
+    }
+    
+    // MARK: - Focus & Exposure
+    
+    /// Tap-to-focus at a normalized point (0-1 coordinate space)
+    func focus(at point: CGPoint) {
+        focusPoint = point
+        focusDismissTask?.cancel()
+        
+        sessionQueue.async { [weak self] in
+            guard let device = self?.videoDeviceInput?.device else { return }
+            do {
+                try device.lockForConfiguration()
+                
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = point
+                    device.focusMode = .autoFocus
+                }
+                
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = point
+                    device.exposureMode = .autoExpose
+                }
+                
+                device.unlockForConfiguration()
+            } catch {
+                print("Focus error: \(error)")
+            }
+        }
+        
+        // Auto-dismiss focus indicator and revert to continuous AF
+        focusDismissTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.3)) {
+                self.focusPoint = nil
+            }
+            self.resetFocusAndExposure()
+        }
+    }
+    
+    /// Adjust exposure compensation (-3 to +3 EV)
+    func adjustExposure(by offset: Float) {
+        let clamped = max(-3.0, min(offset, 3.0))
+        exposureOffset = clamped
+        
+        sessionQueue.async { [weak self] in
+            guard let device = self?.videoDeviceInput?.device else { return }
+            do {
+                try device.lockForConfiguration()
+                device.setExposureTargetBias(clamped)
+                device.unlockForConfiguration()
+            } catch {
+                print("Exposure error: \(error)")
+            }
+        }
+    }
+    
+    /// Revert to continuous autofocus and auto-exposure
+    private func resetFocusAndExposure() {
+        sessionQueue.async { [weak self] in
+            guard let device = self?.videoDeviceInput?.device else { return }
+            do {
+                try device.lockForConfiguration()
+                
+                if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                }
+                if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+                
+                device.unlockForConfiguration()
+                
+                Task { @MainActor in
+                    self?.exposureOffset = 0
+                }
+            } catch {
+                print("Reset focus error: \(error)")
+            }
+        }
+    }
+    
+    // MARK: - Zoom
+    
+    private func updateZoomCapabilities(for device: AVCaptureDevice) {
+        minZoom = device.minAvailableVideoZoomFactor
+        maxZoom = min(device.maxAvailableVideoZoomFactor, 15.0)
+        
+        var presets: [CGFloat] = []
+        
+        // Use virtualDeviceSwitchOverVideoZoomFactors for multi-lens cameras
+        let switchOverFactors = device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+        
+        if minZoom < 1.0 {
+            presets.append(minZoom)
+        }
+        
+        presets.append(1.0)
+        
+        for factor in switchOverFactors where factor > 1.0 && factor <= maxZoom {
+            if !presets.contains(factor) {
+                presets.append(factor)
+            }
+        }
+        
+        if presets.last != 2.0 && maxZoom >= 2.0 && !presets.contains(2.0) {
+            presets.append(2.0)
+        }
+        
+        if maxZoom >= 5.0 && !presets.contains(5.0) {
+            presets.append(5.0)
+        }
+        
+        presets.sort()
+        if presets.count > 5 { presets = Array(presets.prefix(5)) }
+        
+        availableZoomFactors = presets
+        setZoom(1.0)
+    }
+    
+    func setZoom(_ factor: CGFloat, animated: Bool = true) {
+        guard let device = videoDeviceInput?.device else { return }
+        let clampedFactor = max(minZoom, min(factor, maxZoom))
+        
+        sessionQueue.async { [weak self] in
+            do {
+                try device.lockForConfiguration()
+                if animated {
+                    device.ramp(toVideoZoomFactor: clampedFactor, withRate: 6.0)
+                } else {
+                    device.videoZoomFactor = clampedFactor
+                }
+                device.unlockForConfiguration()
+                
+                Task { @MainActor in
+                    self?.currentZoom = clampedFactor
+                    self?.lastZoomFactor = clampedFactor
+                }
+            } catch {
+                print("Zoom error: \(error)")
+            }
+        }
+    }
+    
+    func handlePinchZoom(scale: CGFloat) {
+        let newZoom = lastZoomFactor * scale
+        setZoom(newZoom, animated: false)
+    }
+    
+    func finishPinchZoom() {
+        lastZoomFactor = currentZoom
     }
     
     // MARK: - Session Control
     
     func startSession() {
         sessionQueue.async { [weak self] in
-            guard let self = self else { return }
-            
-            if !self.captureSession.isRunning {
-                self.captureSession.startRunning()
-                
-                Task { @MainActor in
-                    self.isSessionRunning = true
-                }
+            guard let self = self, !self.captureSession.isRunning else { return }
+            self.captureSession.startRunning()
+            Task { @MainActor in
+                self.isSessionRunning = true
+                self.error = nil
             }
         }
     }
     
     func stopSession() {
         sessionQueue.async { [weak self] in
-            guard let self = self else { return }
-            
-            if self.captureSession.isRunning {
-                self.captureSession.stopRunning()
-                
-                Task { @MainActor in
-                    self.isSessionRunning = false
-                }
+            guard let self = self, self.captureSession.isRunning else { return }
+            self.captureSession.stopRunning()
+            Task { @MainActor in
+                self.isSessionRunning = false
             }
         }
     }
@@ -111,30 +387,23 @@ final class CameraManager: NSObject, ObservableObject {
             
             self.captureSession.beginConfiguration()
             
-            // Remove current input
             if let currentInput = self.videoDeviceInput {
                 self.captureSession.removeInput(currentInput)
             }
             
-            // Add new input
-            guard let newDevice = AVCaptureDevice.default(
-                .builtInWideAngleCamera,
-                for: .video,
-                position: newPosition
-            ) else {
-                self.captureSession.commitConfiguration()
-                return
-            }
-            
             do {
+                let newDevice = try self.selectBestCamera(for: newPosition)
                 let newInput = try AVCaptureDeviceInput(device: newDevice)
                 
                 if self.captureSession.canAddInput(newInput) {
                     self.captureSession.addInput(newInput)
                     self.videoDeviceInput = newInput
+                    self.configureDeviceForCapture(newDevice)
                     
                     Task { @MainActor in
                         self.cameraPosition = newPosition
+                        self.updateZoomCapabilities(for: newDevice)
+                        self.exposureOffset = 0
                     }
                 }
             } catch {
@@ -150,14 +419,6 @@ final class CameraManager: NSObject, ObservableObject {
     // MARK: - Photo Capture
     
     func capturePhoto() async throws -> UIImage {
-        isCapturing = true
-        
-        defer {
-            Task { @MainActor in
-                self.isCapturing = false
-            }
-        }
-        
         return try await withCheckedThrowingContinuation { continuation in
             self.photoContinuation = continuation
             
@@ -169,24 +430,100 @@ final class CameraManager: NSObject, ObservableObject {
                 
                 var settings = AVCapturePhotoSettings()
                 
-                // Configure format
                 if self.photoOutput.availablePhotoCodecTypes.contains(.hevc) {
                     settings = AVCapturePhotoSettings(format: [
                         AVVideoCodecKey: AVVideoCodecType.hevc
                     ])
                 }
                 
-                // Configure flash
                 if self.videoDeviceInput?.device.hasFlash == true {
                     settings.flashMode = self.flashMode
                 }
                 
-                // High quality
                 settings.isHighResolutionPhotoEnabled = true
+                settings.photoQualityPrioritization = .balanced
                 
                 self.photoOutput.capturePhoto(with: settings, delegate: self)
             }
         }
+    }
+    
+    // MARK: - Video Recording
+    
+    static let maxRecordingDuration: TimeInterval = 25
+    
+    func startRecording() {
+        guard !isRecording else { return }
+        
+        sessionQueue.async { [weak self] in
+            guard let self = self else { return }
+            
+            self.movieOutput.maxRecordedFileSize = 50 * 1024 * 1024
+            self.movieOutput.maxRecordedDuration = CMTime(
+                seconds: CameraManager.maxRecordingDuration,
+                preferredTimescale: 600
+            )
+            
+            let tempDir = FileManager.default.temporaryDirectory
+            let fileName = "ProveIT_\(UUID().uuidString).mov"
+            let outputURL = tempDir.appendingPathComponent(fileName)
+            try? FileManager.default.removeItem(at: outputURL)
+            
+            if let device = self.videoDeviceInput?.device, device.hasTorch {
+                do {
+                    try device.lockForConfiguration()
+                    device.torchMode = self.flashMode == .on ? .on : .off
+                    device.unlockForConfiguration()
+                } catch {
+                    print("Could not configure torch: \(error)")
+                }
+            }
+            
+            self.movieOutput.startRecording(to: outputURL, recordingDelegate: self)
+            
+            Task { @MainActor in
+                self.isRecording = true
+                self.recordingDuration = 0
+                self.recordingStartTime = Date()
+                self.startRecordingTimer()
+            }
+        }
+    }
+    
+    func stopRecording() async throws -> (URL, TimeInterval) {
+        guard isRecording else { throw CameraError.notRecording }
+        
+        return try await withCheckedThrowingContinuation { continuation in
+            self.videoContinuation = continuation
+            sessionQueue.async { [weak self] in
+                self?.movieOutput.stopRecording()
+            }
+        }
+    }
+    
+    func cancelRecording() {
+        guard isRecording else { return }
+        sessionQueue.async { [weak self] in
+            self?.movieOutput.stopRecording()
+        }
+        videoContinuation = nil
+        isRecording = false
+        stopRecordingTimer()
+    }
+    
+    private func startRecordingTimer() {
+        recordingTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self = self, let startTime = self.recordingStartTime else { return }
+                self.recordingDuration = Date().timeIntervalSince(startTime)
+            }
+        }
+    }
+    
+    private func stopRecordingTimer() {
+        recordingTimer?.invalidate()
+        recordingTimer = nil
+        recordingStartTime = nil
     }
     
     // MARK: - Permissions
@@ -198,46 +535,112 @@ final class CameraManager: NSObject, ObservableObject {
     static func requestPermissions() async -> Bool {
         await AVCaptureDevice.requestAccess(for: .video)
     }
+    
+    static func checkMicrophonePermission() -> AVAuthorizationStatus {
+        AVCaptureDevice.authorizationStatus(for: .audio)
+    }
+    
+    static func requestMicrophonePermission() async -> Bool {
+        await AVCaptureDevice.requestAccess(for: .audio)
+    }
 }
 
 // MARK: - AVCapturePhotoCaptureDelegate
 
 extension CameraManager: AVCapturePhotoCaptureDelegate {
     
+    private static let processingQueue = DispatchQueue(
+        label: "com.proveit.camera.processing",
+        qos: .userInitiated
+    )
+    
     nonisolated func photoOutput(
         _ output: AVCapturePhotoOutput,
         didFinishProcessingPhoto photo: AVCapturePhoto,
         error: Error?
     ) {
+        if error != nil {
+            Task { @MainActor in
+                self.photoContinuation?.resume(throwing: CameraError.captureFailed)
+                self.photoContinuation = nil
+            }
+            return
+        }
+        
+        guard let imageData = photo.fileDataRepresentation() else {
+            Task { @MainActor in
+                self.photoContinuation?.resume(throwing: CameraError.captureFailed)
+                self.photoContinuation = nil
+            }
+            return
+        }
+        
+        CameraManager.processingQueue.async {
+            guard let image = UIImage(data: imageData) else {
+                Task { @MainActor [weak self] in
+                    self?.photoContinuation?.resume(throwing: CameraError.captureFailed)
+                    self?.photoContinuation = nil
+                }
+                return
+            }
+            
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                
+                let finalImage: UIImage
+                if self.cameraPosition == .front, let cgImage = image.cgImage {
+                    finalImage = UIImage(
+                        cgImage: cgImage,
+                        scale: image.scale,
+                        orientation: .leftMirrored
+                    )
+                } else {
+                    finalImage = image
+                }
+                
+                self.capturedImage = finalImage
+                self.photoContinuation?.resume(returning: finalImage)
+                self.photoContinuation = nil
+            }
+        }
+    }
+}
+
+// MARK: - AVCaptureFileOutputRecordingDelegate
+
+extension CameraManager: AVCaptureFileOutputRecordingDelegate {
+    
+    nonisolated func fileOutput(
+        _ output: AVCaptureFileOutput,
+        didFinishRecordingTo outputFileURL: URL,
+        from connections: [AVCaptureConnection],
+        error: Error?
+    ) {
         Task { @MainActor in
+            self.stopRecordingTimer()
+            self.isRecording = false
+            
+            if let device = self.videoDeviceInput?.device, device.hasTorch {
+                do {
+                    try device.lockForConfiguration()
+                    device.torchMode = .off
+                    device.unlockForConfiguration()
+                } catch {
+                    print("Could not turn off torch: \(error)")
+                }
+            }
+            
             if let error = error {
-                self.photoContinuation?.resume(throwing: CameraError.captureFailed)
-                self.photoContinuation = nil
+                print("Recording error: \(error)")
+                self.videoContinuation?.resume(throwing: CameraError.recordingFailed)
+                self.videoContinuation = nil
                 return
             }
             
-            guard let imageData = photo.fileDataRepresentation(),
-                  let image = UIImage(data: imageData) else {
-                self.photoContinuation?.resume(throwing: CameraError.captureFailed)
-                self.photoContinuation = nil
-                return
-            }
-            
-            // Mirror image for front camera
-            let finalImage: UIImage
-            if self.cameraPosition == .front {
-                finalImage = UIImage(
-                    cgImage: image.cgImage!,
-                    scale: image.scale,
-                    orientation: .leftMirrored
-                )
-            } else {
-                finalImage = image
-            }
-            
-            self.capturedImage = finalImage
-            self.photoContinuation?.resume(returning: finalImage)
-            self.photoContinuation = nil
+            let duration = self.recordingDuration
+            self.recordedVideoURL = outputFileURL
+            self.videoContinuation?.resume(returning: (outputFileURL, duration))
+            self.videoContinuation = nil
         }
     }
 }
@@ -251,6 +654,9 @@ enum CameraError: LocalizedError {
     case cannotAddOutput
     case setupFailed
     case captureFailed
+    case notRecording
+    case recordingFailed
+    case microphonePermissionDenied
     
     var errorDescription: String? {
         switch self {
@@ -266,7 +672,12 @@ enum CameraError: LocalizedError {
             return "Camera setup failed"
         case .captureFailed:
             return "Failed to capture photo"
+        case .notRecording:
+            return "Not currently recording"
+        case .recordingFailed:
+            return "Video recording failed"
+        case .microphonePermissionDenied:
+            return "Microphone access denied. Please enable in Settings."
         }
     }
 }
-

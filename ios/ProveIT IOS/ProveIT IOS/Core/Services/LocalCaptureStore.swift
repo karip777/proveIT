@@ -45,22 +45,23 @@ final class LocalCaptureStore: ObservableObject {
     
     // MARK: - Public Methods
     
-    /// Save a new photo capture locally - instant, no network
+    private static let ioQueue = DispatchQueue(
+        label: "com.proveit.capturestore.io",
+        qos: .userInitiated
+    )
+    
+    /// Save a new photo capture locally — returns immediately, file I/O runs in background
     @discardableResult
     func saveCapture(image: UIImage, metadata: CaptureMetadataInfo? = nil) -> LocalCapture {
         let id = UUID().uuidString
         let imagePath = capturesDirectory.appendingPathComponent("\(id).jpg")
+        let capturedAt = metadata?.timestamp ?? Date()
         
-        // Save image with high quality (full resolution for verification later)
-        let imageData = image.jpegData(compressionQuality: 0.95) ?? Data()
-        try? imageData.write(to: imagePath)
-        
-        // Create capture record
         let capture = LocalCapture(
             id: id,
             localPath: imagePath,
-            fileSize: imageData.count,
-            capturedAt: metadata?.timestamp ?? Date(),
+            fileSize: 0,
+            capturedAt: capturedAt,
             latitude: metadata?.latitude,
             longitude: metadata?.longitude,
             status: .local,
@@ -68,11 +69,51 @@ final class LocalCaptureStore: ObservableObject {
             mediaType: .photo
         )
         
-        // Add to array (newest first)
+        captures.insert(capture, at: 0)
+        
+        LocalCaptureStore.ioQueue.async { [weak self] in
+            let imageData = image.jpegData(compressionQuality: 0.95) ?? Data()
+            try? imageData.write(to: imagePath, options: .atomic)
+            
+            Task { @MainActor [weak self] in
+                guard let self = self,
+                      let index = self.captures.firstIndex(where: { $0.id == id }) else { return }
+                self.captures[index].fileSize = imageData.count
+                self.saveMetadata()
+            }
+        }
+        
+        return capture
+    }
+    
+    /// Save pre-compressed photo data directly (skips UIImage→JPEG re-encoding)
+    @discardableResult
+    func saveCaptureData(_ fileData: Data, thumbnail: UIImage, metadata: CaptureMetadataInfo? = nil) -> LocalCapture {
+        let id = UUID().uuidString
+        let imagePath = capturesDirectory.appendingPathComponent("\(id).jpg")
+        let capturedAt = metadata?.timestamp ?? Date()
+        
+        let capture = LocalCapture(
+            id: id,
+            localPath: imagePath,
+            fileSize: fileData.count,
+            capturedAt: capturedAt,
+            latitude: metadata?.latitude,
+            longitude: metadata?.longitude,
+            status: .local,
+            createdAt: Date(),
+            mediaType: .photo
+        )
+        
+        // Write file synchronously on the IO queue to ensure it's on disk
+        // before the user can tap "Verify"
+        LocalCaptureStore.ioQueue.sync {
+            try? fileData.write(to: imagePath, options: .atomic)
+        }
+        
         captures.insert(capture, at: 0)
         saveMetadata()
         
-        print("📸 Saved photo locally: \(id) (\(imageData.count / 1024)KB)")
         return capture
     }
     
@@ -143,14 +184,18 @@ final class LocalCaptureStore: ObservableObject {
     
     /// Delete a capture
     func deleteCapture(_ capture: LocalCapture) {
-        // Remove file
         try? fileManager.removeItem(at: capture.localPath)
-        
-        // Remove from array
         captures.removeAll { $0.id == capture.id }
         saveMetadata()
-        
-        print("🗑️ Deleted capture: \(capture.id)")
+    }
+    
+    /// Remove all local captures (used when switching from anonymous to fresh account)
+    func clearAllCaptures() {
+        for capture in captures {
+            try? fileManager.removeItem(at: capture.localPath)
+        }
+        captures.removeAll()
+        saveMetadata()
     }
     
     /// Update capture status (called by VerificationService)
@@ -249,7 +294,7 @@ enum MediaType: String, Codable {
 struct LocalCapture: Identifiable, Codable, Equatable {
     let id: String
     let localPath: URL
-    let fileSize: Int
+    var fileSize: Int
     let capturedAt: Date
     let latitude: Double?
     let longitude: Double?

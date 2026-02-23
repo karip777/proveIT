@@ -71,6 +71,12 @@ verifyPageRouter.get('/:id', async (req, res) => {
         c2paClaimGenerator: true,
         c2paCertIssuer: true,
         c2paTimestamp: true,
+        profile: {
+          select: {
+            displayName: true,
+            isAnonymous: true,
+          },
+        },
         verificationLog: {
           orderBy: { checkedAt: 'desc' },
           take: 10,
@@ -93,6 +99,10 @@ verifyPageRouter.get('/:id', async (req, res) => {
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED';
 
+    const capturedBy = capture.profile.isAnonymous
+      ? undefined
+      : (capture.profile.displayName || undefined);
+
     res.send(renderVerificationPage({
       id: capture.id,
       wordCode,
@@ -106,6 +116,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
       uploadedAt: capture.uploadedAt,
       latitude: capture.latitude,
       longitude: capture.longitude,
+      capturedBy,
       checks: capture.verificationLog,
       c2pa: capture.c2paEnabled ? {
         enabled: true,
@@ -216,6 +227,7 @@ interface VerificationPageData {
   uploadedAt: Date;
   latitude: number | null;
   longitude: number | null;
+  capturedBy?: string;
   checks: { checkName: string; passed: boolean; checkedAt: Date }[];
   c2pa?: {
     enabled: boolean;
@@ -444,6 +456,11 @@ function renderVerificationPage(data: VerificationPageData): string {
         <div class="subtitle">Cryptographically verified ${mediaType.toLowerCase()}</div>
 
         <div class="details">
+          ${data.capturedBy ? `
+          <div class="detail-row">
+            <span class="detail-label">Captured by</span>
+            <span class="detail-value">${escapeHtml(data.capturedBy)}</span>
+          </div>` : ''}
           <div class="detail-row">
             <span class="detail-label">Captured</span>
             <span class="detail-value">${escapeHtml(formatDate(data.capturedAt))}</span>

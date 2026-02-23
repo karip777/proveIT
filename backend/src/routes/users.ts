@@ -35,11 +35,12 @@ usersRouter.get('/me', async (req, res, next) => {
     });
     
     if (!profile) {
-      // Create profile if doesn't exist
+      const hasEmail = !!req.user!.email;
       profile = await prisma.profile.create({
         data: {
           id: userId,
-          displayName: req.user!.email?.split('@')[0] || 'User',
+          displayName: hasEmail ? (req.user!.email!.split('@')[0] || 'User') : null,
+          isAnonymous: !hasEmail,
         },
       });
     }
@@ -53,9 +54,10 @@ usersRouter.get('/me', async (req, res, next) => {
     res.json({
       user: {
         id: profile.id,
-        email: req.user!.email,
+        email: req.user!.email || null,
         display_name: profile.displayName,
         avatar_url: profile.avatarUrl,
+        is_anonymous: profile.isAnonymous,
         created_at: profile.createdAt.toISOString(),
         updated_at: profile.updatedAt.toISOString(),
       },

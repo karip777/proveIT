@@ -4,7 +4,7 @@ import Foundation
 enum APIEndpoint {
     
     // MARK: - Auth (Supabase handles signup/login, backend handles device/profile sync)
-    case syncProfile(displayName: String?)
+    case syncProfile(displayName: String?, isAnonymous: Bool = false)
     case registerDevice(deviceInfo: DeviceInfo)
     case getDevices
     case deleteDevice(deviceId: String)
@@ -99,8 +99,8 @@ enum APIEndpoint {
     
     var body: Encodable? {
         switch self {
-        case .syncProfile(let displayName):
-            return SyncProfileRequest(displayName: displayName)
+        case .syncProfile(let displayName, let isAnonymous):
+            return SyncProfileRequest(displayName: displayName, isAnonymous: isAnonymous)
         case .registerDevice(let deviceInfo):
             return deviceInfo
         case .updateProfile(let displayName, let avatarURL):
@@ -125,6 +125,7 @@ enum HTTPMethod: String {
 
 struct SyncProfileRequest: Encodable {
     let displayName: String?
+    let isAnonymous: Bool
 }
 
 struct UpdateProfileRequest: Encodable {
