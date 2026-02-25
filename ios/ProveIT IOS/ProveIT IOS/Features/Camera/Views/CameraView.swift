@@ -7,6 +7,7 @@ struct CameraView: View {
     @StateObject private var locationService = LocationService.shared
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @EnvironmentObject var appState: AppState
+    @AppStorage("includeLocation") private var includeLocation = true
     
     @State private var showingPermissionAlert = false
     @State private var captureScale: CGFloat = 1.0
@@ -16,10 +17,7 @@ struct CameraView: View {
     @State private var isPinching = false
     @State private var showExposureSlider = false
     @State private var exposureDragOffset: CGFloat = 0
-    
-    private let captureFeedback = UIImpactFeedbackGenerator(style: .medium)
-    private let successFeedback = UINotificationFeedbackGenerator()
-    private let focusFeedback = UIImpactFeedbackGenerator(style: .light)
+    @State private var galleryThumbnail: UIImage?
     
     var body: some View {
         GeometryReader { geometry in
@@ -37,7 +35,7 @@ struct CameraView: View {
                         CameraPreviewView(
                             session: cameraManager.captureSession,
                             onTapFocus: { devicePoint, viewPoint in
-                                focusFeedback.impactOccurred()
+                                Self.focusFeedback.impactOccurred()
                                 cameraManager.focus(at: devicePoint, viewPoint: viewPoint)
                                 showExposureSlider = true
                                 exposureDragOffset = 0
@@ -121,10 +119,11 @@ struct CameraView: View {
             .background(Color.black)
         }
         .onAppear {
-            captureFeedback.prepare()
-            successFeedback.prepare()
-            focusFeedback.prepare()
             checkPermissionsAndSetup()
+            loadGalleryThumbnail()
+        }
+        .onChange(of: captureStore.captures.first?.id) { _, _ in
+            loadGalleryThumbnail()
         }
         .onDisappear {
             cameraManager.stopSession()
@@ -352,16 +351,11 @@ struct CameraView: View {
     
     /// Get the thumbnail image - either just captured or most recent from store
     private var thumbnailImage: UIImage? {
-        // Prefer the just-captured image if it exists and is still in the store
         if let lastImage = lastCapturedImage,
            captureStore.captures.first != nil {
             return lastImage
         }
-        // Otherwise show the most recent from store
-        if let lastCapture = captureStore.captures.first, !lastCapture.isVideo {
-            return captureStore.getImage(for: lastCapture)
-        }
-        return nil
+        return galleryThumbnail
     }
     
     private var bottomControlBar: some View {
@@ -504,6 +498,20 @@ struct CameraView: View {
         }
     }
     
+    private func loadGalleryThumbnail() {
+        guard let lastCapture = captureStore.captures.first, !lastCapture.isVideo else {
+            galleryThumbnail = nil
+            return
+        }
+        if let cached = captureStore.getThumbnail(for: lastCapture) {
+            galleryThumbnail = cached
+        } else {
+            Task {
+                galleryThumbnail = await captureStore.loadThumbnail(for: lastCapture)
+            }
+        }
+    }
+    
     private func setupCamera() {
         cameraManager.setupSession()
         cameraManager.startSession()
@@ -528,14 +536,17 @@ struct CameraView: View {
         }
     }
     
+    private static let captureFeedback = UIImpactFeedbackGenerator(style: .medium)
+    private static let successFeedback = UINotificationFeedbackGenerator()
+    private static let focusFeedback = UIImpactFeedbackGenerator(style: .light)
+    
     private func capturePhoto() {
         guard !isCapturing else { return }
         isCapturing = true
         
-        // --- INSTANT feedback (before any async work) ---
-        captureFeedback.impactOccurred()
+        Self.captureFeedback.impactOccurred()
         showFlash = true
-        successFeedback.prepare()
+        Self.successFeedback.prepare()
         
         withAnimation(.easeInOut(duration: 0.08)) {
             captureScale = 0.9
@@ -553,14 +564,14 @@ struct CameraView: View {
             showFlash = false
         }
         
-        let location = locationService.currentLocation
+        let location = includeLocation ? locationService.currentLocation : nil
         
         Task {
             do {
                 let result = try await cameraManager.capturePhoto()
                 
                 lastCapturedImage = result.thumbnail
-                successFeedback.notificationOccurred(.success)
+                Self.successFeedback.notificationOccurred(.success)
                 
                 let metadata = CaptureMetadataInfo(
                     timestamp: Date(),
@@ -589,11 +600,11 @@ struct CameraView: View {
                 do {
                     let (videoURL, duration) = try await cameraManager.stopRecording()
                     
-                    // Save video to local store
+                    let videoLocation = includeLocation ? locationService.currentLocation : nil
                     let metadata = CaptureMetadataInfo(
                         timestamp: Date(),
-                        latitude: locationService.currentLocation?.latitude,
-                        longitude: locationService.currentLocation?.longitude
+                        latitude: videoLocation?.latitude,
+                        longitude: videoLocation?.longitude
                     )
                     
                     _ = captureStore.saveVideoCapture(from: videoURL, duration: duration, metadata: metadata)

@@ -56,16 +56,20 @@ authRouter.post('/sync-profile', authenticate, validateRequest(syncProfileSchema
 
     const isAnonUser = isAnonymous === true;
 
+    const resolvedName = isAnonUser
+      ? null
+      : (displayName || email?.split('@')[0] || 'User');
+
     const profile = await prisma.profile.upsert({
       where: { id: userId },
       create: {
         id: userId,
-        displayName: isAnonUser ? null : (displayName || email?.split('@')[0] || 'User'),
+        displayName: resolvedName,
         isAnonymous: isAnonUser,
       },
       update: {
-        displayName: displayName || undefined,
-        ...(isAnonymous !== undefined ? { isAnonymous } : {}),
+        ...(resolvedName != null ? { displayName: resolvedName } : {}),
+        ...(isAnonymous !== undefined ? { isAnonymous: isAnonUser } : {}),
       },
     });
 

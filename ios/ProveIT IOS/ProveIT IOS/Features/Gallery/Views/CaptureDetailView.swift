@@ -182,6 +182,10 @@ struct CaptureDetailView: View {
     
     // MARK: - Actions Section
     
+    private var isImmutable: Bool {
+        capture.verificationStatus == .verified || capture.verificationStatus == .pending
+    }
+    
     private var actionsSection: some View {
         VStack(spacing: Theme.Spacing.sm) {
             Button {
@@ -192,23 +196,31 @@ struct CaptureDetailView: View {
             }
             .buttonStyle(.bordered)
             
-            Button(role: .destructive) {
-                showingDeleteAlert = true
-            } label: {
-                if isDeleting {
-                    HStack {
-                        ProgressView()
-                            .scaleEffect(0.8)
-                        Text("Deleting...")
-                    }
+            if isImmutable {
+                Label("Verified captures are stored on-chain and cannot be deleted.", systemImage: "lock.shield")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
-                } else {
-                    Label("Delete", systemImage: "trash")
+                    .padding(.vertical, 8)
+            } else {
+                Button(role: .destructive) {
+                    showingDeleteAlert = true
+                } label: {
+                    if isDeleting {
+                        HStack {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                            Text("Deleting...")
+                        }
                         .frame(maxWidth: .infinity)
+                    } else {
+                        Label("Delete", systemImage: "trash")
+                            .frame(maxWidth: .infinity)
+                    }
                 }
+                .buttonStyle(.bordered)
+                .disabled(isDeleting)
             }
-            .buttonStyle(.bordered)
-            .disabled(isDeleting)
         }
     }
     

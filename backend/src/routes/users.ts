@@ -16,6 +16,7 @@ const updateProfileSchema = z.object({
   body: z.object({
     displayName: z.string().min(1).max(100).optional(),
     avatarUrl: z.string().url().optional().nullable(),
+    attributionDefault: z.boolean().optional(),
   }),
 });
 
@@ -58,6 +59,7 @@ usersRouter.get('/me', async (req, res, next) => {
         display_name: profile.displayName,
         avatar_url: profile.avatarUrl,
         is_anonymous: profile.isAnonymous,
+        attribution_default: profile.attributionDefault,
         created_at: profile.createdAt.toISOString(),
         updated_at: profile.updatedAt.toISOString(),
       },
@@ -78,7 +80,7 @@ usersRouter.get('/me', async (req, res, next) => {
 usersRouter.patch('/me', validateRequest(updateProfileSchema), async (req, res, next) => {
   try {
     const userId = req.user!.id;
-    const { displayName, avatarUrl } = req.body;
+    const { displayName, avatarUrl, attributionDefault } = req.body;
     
     // Ensure profile exists
     const existingProfile = await prisma.profile.findUnique({
@@ -95,6 +97,7 @@ usersRouter.patch('/me', validateRequest(updateProfileSchema), async (req, res, 
       data: {
         ...(displayName !== undefined && { displayName }),
         ...(avatarUrl !== undefined && { avatarUrl }),
+        ...(attributionDefault !== undefined && { attributionDefault }),
       },
     });
     
@@ -110,6 +113,7 @@ usersRouter.patch('/me', validateRequest(updateProfileSchema), async (req, res, 
         email: req.user!.email,
         display_name: profile.displayName,
         avatar_url: profile.avatarUrl,
+        attribution_default: profile.attributionDefault,
         created_at: profile.createdAt.toISOString(),
         updated_at: profile.updatedAt.toISOString(),
       },

@@ -34,7 +34,7 @@ final class DeviceService {
     
     // MARK: - Device Info
     
-    /// Get device information for registration
+    /// Get device information for registration (includes signing key for HMAC verification)
     func getDeviceInfo() -> DeviceInfo {
         DeviceInfo(
             deviceId: deviceId,
@@ -43,7 +43,8 @@ final class DeviceService {
             deviceModel: getDeviceModel(),
             osVersion: UIDevice.current.systemVersion,
             appVersion: AppConfiguration.appVersion,
-            buildNumber: AppConfiguration.buildNumber
+            buildNumber: AppConfiguration.buildNumber,
+            publicKey: CaptureSigningService.shared.getPublicKeyForRegistration()
         )
     }
     
@@ -87,6 +88,7 @@ struct DeviceInfo: Codable {
     let osVersion: String
     let appVersion: String
     let buildNumber: String
+    let publicKey: String?
 }
 
 // MARK: - Errors

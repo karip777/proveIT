@@ -5,6 +5,7 @@ import AVKit
 struct GalleryView: View {
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @EnvironmentObject var appState: AppState
+    @EnvironmentObject var authManager: AuthManager
     @State private var selectedCaptureId: String?
     @State private var sortNewestFirst = true
     
@@ -60,6 +61,7 @@ struct GalleryView: View {
                     initialCaptureId: captureId,
                     captures: sortedCaptures
                 )
+                .environmentObject(authManager)
             }
         }
     }
@@ -109,13 +111,12 @@ extension String: @retroactive Identifiable {
 struct LocalCaptureGridItem: View {
     let capture: LocalCapture
     @ObservedObject private var captureStore = LocalCaptureStore.shared
+    @State private var thumbnail: UIImage?
     
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                // Thumbnail
                 if capture.isVideo {
-                    // Video thumbnail - show placeholder with play icon
                     Rectangle()
                         .fill(Color(.systemGray4))
                         .overlay {
@@ -123,8 +124,8 @@ struct LocalCaptureGridItem: View {
                                 .font(.title2)
                                 .foregroundColor(.white.opacity(0.7))
                         }
-                } else if let image = captureStore.getImage(for: capture) {
-                    Image(uiImage: image)
+                } else if let thumb = thumbnail {
+                    Image(uiImage: thumb)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                         .frame(width: geometry.size.width, height: geometry.size.width)
@@ -133,8 +134,13 @@ struct LocalCaptureGridItem: View {
                     Rectangle()
                         .fill(Color(.systemGray5))
                         .overlay {
-                            Image(systemName: "photo")
-                                .foregroundColor(.gray)
+                            ProgressView()
+                        }
+                        .task {
+                            thumbnail = captureStore.getThumbnail(for: capture)
+                            if thumbnail == nil {
+                                thumbnail = await captureStore.loadThumbnail(for: capture)
+                            }
                         }
                 }
             }
@@ -216,6 +222,7 @@ struct LocalCaptureDetailView: View {
     
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @ObservedObject private var verificationService = VerificationService.shared
+    @EnvironmentObject private var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
     
     @State private var currentCaptureId: String
@@ -226,6 +233,7 @@ struct LocalCaptureDetailView: View {
     @State private var verificationError: String?
     @State private var showingError = false
     @State private var showSuccessToast = false
+    @State private var showAttribution = false
     
     init(initialCaptureId: String, captures: [LocalCapture]) {
         self.initialCaptureId = initialCaptureId
@@ -305,6 +313,9 @@ struct LocalCaptureDetailView: View {
                         .zIndex(1)
                 }
             }
+            .onAppear {
+                showAttribution = authManager.currentUser?.attributionDefault ?? false
+            }
         }
     }
     
@@ -312,27 +323,23 @@ struct LocalCaptureDetailView: View {
     
     @ViewBuilder
     private func singleCaptureMedia(_ capture: LocalCapture) -> some View {
+        if capture.isVideo {
+            VideoMediaPage(capture: capture, captureStore: captureStore)
+        } else {
+            PhotoMediaPage(capture: capture, captureStore: captureStore)
+        }
+    }
+}
+
+/// Async photo page that loads the full-resolution image off the main thread
+private struct PhotoMediaPage: View {
+    let capture: LocalCapture
+    let captureStore: LocalCaptureStore
+    @State private var image: UIImage?
+    
+    var body: some View {
         GeometryReader { geometry in
-            if capture.isVideo {
-                if let videoURL = captureStore.getVideoURL(for: capture) {
-                    VideoPlayer(player: AVPlayer(url: videoURL))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                } else {
-                    Rectangle()
-                        .fill(Color(.systemGray5))
-                        .overlay {
-                            VStack(spacing: 8) {
-                                Image(systemName: "video.slash")
-                                    .font(.largeTitle)
-                                Text("Video unavailable")
-                                    .font(.caption)
-                            }
-                            .foregroundColor(.gray)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-            } else if let image = captureStore.getImage(for: capture) {
+            if let image {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
@@ -342,19 +349,63 @@ struct LocalCaptureDetailView: View {
             } else {
                 Rectangle()
                     .fill(Color(.systemGray5))
-                    .overlay {
-                        Image(systemName: "photo")
-                            .font(.largeTitle)
-                            .foregroundColor(.gray)
+                    .overlay { ProgressView() }
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .task {
+                        image = await captureStore.loadFullImage(for: capture)
                     }
             }
         }
         .padding(.horizontal, 4)
     }
+}
+
+/// Video page -- player is created once and reused across re-renders
+private struct VideoMediaPage: View {
+    let capture: LocalCapture
+    let captureStore: LocalCaptureStore
+    @State private var player: AVPlayer?
+    
+    var body: some View {
+        GeometryReader { geometry in
+            if let player {
+                VideoPlayer(player: player)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+            } else {
+                Rectangle()
+                    .fill(Color(.systemGray5))
+                    .overlay {
+                        VStack(spacing: 8) {
+                            Image(systemName: "video.slash")
+                                .font(.largeTitle)
+                            Text("Video unavailable")
+                                .font(.caption)
+                        }
+                        .foregroundColor(.gray)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .padding(.horizontal, 4)
+        .onAppear {
+            if player == nil, let url = captureStore.getVideoURL(for: capture) {
+                player = AVPlayer(url: url)
+            }
+        }
+        .onDisappear {
+            player?.pause()
+            player = nil
+        }
+    }
+}
+
+// MARK: - LocalCaptureDetailView helpers
+extension LocalCaptureDetailView {
     
     // MARK: - Delete with navigation to next/previous
     
-    private func deleteCurrent() {
+    func deleteCurrent() {
         guard let capture = currentCapture else { return }
         let idx = currentIndex
         
@@ -374,7 +425,7 @@ struct LocalCaptureDetailView: View {
     
     // MARK: - Success Toast
     
-    private var successToast: some View {
+    var successToast: some View {
         HStack(spacing: 12) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.title2)
@@ -408,7 +459,7 @@ struct LocalCaptureDetailView: View {
     
     // MARK: - Verified Banner
     
-    private var verifiedBanner: some View {
+    var verifiedBanner: some View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.seal.fill")
                 .foregroundColor(.white)
@@ -438,7 +489,7 @@ struct LocalCaptureDetailView: View {
     
     // MARK: - Compact Metadata Row
     
-    private func metadataRow(for capture: LocalCapture) -> some View {
+    func metadataRow(for capture: LocalCapture) -> some View {
         HStack(spacing: 12) {
             if capture.isVideo {
                 Label("Video", systemImage: "video.fill")
@@ -464,7 +515,7 @@ struct LocalCaptureDetailView: View {
         .foregroundColor(.secondary)
     }
     
-    private func statusColor(for capture: LocalCapture) -> Color {
+    func statusColor(for capture: LocalCapture) -> Color {
         switch capture.status {
         case .local: return .gray
         case .verifying: return .orange
@@ -475,10 +526,18 @@ struct LocalCaptureDetailView: View {
     // MARK: - Action Buttons
     
     @ViewBuilder
-    private func actionButtons(for capture: LocalCapture) -> some View {
+    func actionButtons(for capture: LocalCapture) -> some View {
         VStack(spacing: 10) {
             switch capture.status {
             case .local:
+                if !authManager.isAnonymous {
+                    Toggle(isOn: $showAttribution) {
+                        Label("Show my name as author", systemImage: "person.text.rectangle")
+                            .font(.subheadline)
+                    }
+                    .tint(.accentColor)
+                }
+                
                 Button {
                     verifyCapture(capture)
                 } label: {
@@ -522,23 +581,30 @@ struct LocalCaptureDetailView: View {
                 .disabled(isPreparingShare)
             }
             
-            Button(role: .destructive) {
-                showingDeleteConfirm = true
-            } label: {
-                Label("Delete", systemImage: "trash")
+            if capture.status == .local {
+                Button(role: .destructive) {
+                    showingDeleteConfirm = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+            } else if capture.status == .verified {
+                Label("Verified captures are stored on-chain and cannot be deleted.", systemImage: "lock.shield")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 8)
             }
-            .buttonStyle(.bordered)
-            .disabled(capture.status == .verifying)
         }
     }
     
     // MARK: - Actions
     
-    private static let maxUploadBytes = 50 * 1024 * 1024
+    static let maxUploadBytes = 50 * 1024 * 1024
     
-    private func prepareAndShare(_ capture: LocalCapture) {
+    func prepareAndShare(_ capture: LocalCapture) {
         guard !isPreparingShare else { return }
         isPreparingShare = true
         
@@ -573,7 +639,7 @@ struct LocalCaptureDetailView: View {
         }
     }
     
-    private func verifyCapture(_ capture: LocalCapture) {
+    func verifyCapture(_ capture: LocalCapture) {
         if capture.fileSize > Self.maxUploadBytes {
             let sizeMB = capture.fileSize / 1024 / 1024
             verificationError = "File is too large (\(sizeMB)MB). Maximum upload size is 50MB."
@@ -583,7 +649,7 @@ struct LocalCaptureDetailView: View {
         
         Task {
             do {
-                _ = try await verificationService.verifyCapture(capture)
+                _ = try await verificationService.verifyCapture(capture, showAttribution: showAttribution)
                 NotificationCenter.default.post(name: .captureVerified, object: capture.id)
                 
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {

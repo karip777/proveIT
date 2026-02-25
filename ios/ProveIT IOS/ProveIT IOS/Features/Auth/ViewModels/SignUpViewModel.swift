@@ -1,11 +1,9 @@
 import Foundation
 import Combine
+import Supabase
 
-/// View model for sign up screen
 @MainActor
 final class SignUpViewModel: ObservableObject {
-    
-    // MARK: - Published Properties
     
     @Published var displayName: String = ""
     @Published var email: String = ""
@@ -13,8 +11,7 @@ final class SignUpViewModel: ObservableObject {
     @Published var confirmPassword: String = ""
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
-    
-    // MARK: - Computed Properties
+    @Published var showConfirmationAlert: Bool = false
     
     var isValid: Bool {
         !email.isEmpty &&
@@ -26,8 +23,6 @@ final class SignUpViewModel: ObservableObject {
     var passwordsMatch: Bool {
         password == confirmPassword
     }
-    
-    // MARK: - Methods
     
     func signUp() async {
         guard isValid else {
@@ -41,18 +36,22 @@ final class SignUpViewModel: ObservableObject {
         errorMessage = nil
         
         do {
-            try await AuthManager.shared.signUp(
+            let needsConfirmation = try await AuthManager.shared.signUp(
                 email: email,
                 password: password,
                 displayName: displayName.isEmpty ? nil : displayName
             )
+            if needsConfirmation {
+                showConfirmationAlert = true
+            }
+        } catch let error as AuthError {
+            errorMessage = error.friendlyMessage
         } catch let error as APIError {
             errorMessage = error.localizedDescription
         } catch {
-            errorMessage = "An unexpected error occurred"
+            errorMessage = error.localizedDescription
         }
         
         isLoading = false
     }
 }
-

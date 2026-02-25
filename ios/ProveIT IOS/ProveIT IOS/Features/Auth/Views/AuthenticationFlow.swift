@@ -264,6 +264,13 @@ struct SignUpView: View {
                 }
             }
         }
+        .alert("Check Your Email", isPresented: $viewModel.showConfirmationAlert) {
+            Button("OK") {
+                showingSignUp = false
+            }
+        } message: {
+            Text("We sent a confirmation link to \(viewModel.email). Please confirm your email to sign in.")
+        }
     }
 }
 

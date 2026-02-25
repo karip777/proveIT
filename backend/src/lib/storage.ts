@@ -55,14 +55,16 @@ export function getPublicUrl(path: string): string {
 
 /**
  * Generate a signed URL for private file access.
+ * Pass `download` to set Content-Disposition: attachment (string = custom filename).
  */
 export async function getSignedUrl(
   path: string,
-  expiresIn = 3600
+  expiresIn = 3600,
+  options?: { download?: string | boolean },
 ): Promise<string> {
   const { data, error } = await supabaseAdmin.storage
     .from(BUCKET)
-    .createSignedUrl(path, expiresIn);
+    .createSignedUrl(path, expiresIn, options);
 
   if (error) {
     throw new Error(`Failed to create signed URL: ${error.message}`);

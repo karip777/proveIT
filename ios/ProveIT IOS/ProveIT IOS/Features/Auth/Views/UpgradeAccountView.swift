@@ -1,4 +1,5 @@
 import SwiftUI
+import Supabase
 
 /// Shown when an anonymous user wants to create an account.
 /// Offers the choice to link existing captures or start fresh.
@@ -13,6 +14,7 @@ struct UpgradeAccountView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var showLinkChoice = false
+    @State private var showConfirmationAlert = false
     
     @FocusState private var focusedField: Field?
     
@@ -121,6 +123,11 @@ struct UpgradeAccountView: View {
                     }
                 }
             }
+            .alert("Check Your Email", isPresented: $showConfirmationAlert) {
+                Button("OK") { dismiss() }
+            } message: {
+                Text("We sent a confirmation link to \(email). Please confirm your email to sign in.")
+            }
         }
     }
     
@@ -164,6 +171,8 @@ struct UpgradeAccountView: View {
                     displayName: displayName.isEmpty ? nil : displayName
                 )
                 dismiss()
+            } catch let error as AuthError {
+                errorMessage = error.friendlyMessage
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -177,12 +186,18 @@ struct UpgradeAccountView: View {
         
         Task {
             do {
-                try await authManager.startFreshAccount(
+                let needsConfirmation = try await authManager.startFreshAccount(
                     email: email,
                     password: password,
                     displayName: displayName.isEmpty ? nil : displayName
                 )
-                dismiss()
+                if needsConfirmation {
+                    showConfirmationAlert = true
+                } else {
+                    dismiss()
+                }
+            } catch let error as AuthError {
+                errorMessage = error.friendlyMessage
             } catch {
                 errorMessage = error.localizedDescription
             }

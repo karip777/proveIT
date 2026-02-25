@@ -35,18 +35,22 @@ downloadRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    if (capture.verificationStatus !== 'VERIFIED') {
+    if (capture.verificationStatus === 'FAILED') {
       res.status(403).send('Only verified captures can be downloaded');
       return;
     }
 
-    // Generate a time-limited signed URL (expires in 5 minutes)
-    // This avoids loading the entire file into server memory
-    const signedUrl = await getSignedUrl(capture.filePath, 300);
+    const wordCode = threeWordCode(capture.fileHash);
+    const ext = capture.mimeType.startsWith('video/') ? 'mov' : 'jpg';
+    const filename = `ProveIT-${wordCode.replace(/\u00B7/g, '-')}.${ext}`;
 
-    // Redirect to the signed Supabase Storage URL
+    const signedUrl = await getSignedUrl(capture.filePath, 300, {
+      download: filename,
+    });
+
     res.redirect(302, signedUrl);
   } catch (error) {
+    console.error('Download error:', error);
     res.status(500).send('Failed to generate download link');
   }
 });
@@ -65,6 +69,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
         uploadedAt: true,
         verified: true,
         verificationStatus: true,
+        showAttribution: true,
         latitude: true,
         longitude: true,
         c2paEnabled: true,
@@ -74,7 +79,6 @@ verifyPageRouter.get('/:id', async (req, res) => {
         profile: {
           select: {
             displayName: true,
-            isAnonymous: true,
           },
         },
         verificationLog: {
@@ -97,11 +101,11 @@ verifyPageRouter.get('/:id', async (req, res) => {
     const wordCode = threeWordCode(capture.fileHash);
     const fileUrl = getPublicUrl(capture.filePath);
     const isVideo = capture.mimeType.startsWith('video/');
-    const isVerified = capture.verificationStatus === 'VERIFIED';
+    const isVerified = capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING';
 
-    const capturedBy = capture.profile.isAnonymous
-      ? undefined
-      : (capture.profile.displayName || undefined);
+    const capturedBy = capture.showAttribution
+      ? (capture.profile.displayName || undefined)
+      : undefined;
 
     res.send(renderVerificationPage({
       id: capture.id,

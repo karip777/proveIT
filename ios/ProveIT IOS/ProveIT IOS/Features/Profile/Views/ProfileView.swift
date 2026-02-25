@@ -334,8 +334,10 @@ struct NotificationSettingsView: View {
 }
 
 struct PrivacySettingsView: View {
+    @EnvironmentObject var authManager: AuthManager
     @AppStorage("includeLocation") private var includeLocation = true
-    @AppStorage("analyticsEnabled") private var analyticsEnabled = true
+    @State private var attributionDefault: Bool = true
+    @State private var isSaving = false
     
     var body: some View {
         List {
@@ -345,13 +347,39 @@ struct PrivacySettingsView: View {
                 Text("When enabled, your captures will include GPS coordinates for verification.")
             }
             
-            Section {
-                Toggle("Analytics", isOn: $analyticsEnabled)
-            } footer: {
-                Text("Help improve ProveIT by sharing anonymous usage data.")
+            if !authManager.isAnonymous {
+                Section {
+                    Toggle("Show Name on Verified Captures", isOn: $attributionDefault)
+                        .disabled(isSaving)
+                        .onChange(of: attributionDefault) { _, newValue in
+                            saveAttributionDefault(newValue)
+                        }
+                } footer: {
+                    Text("When enabled, your display name will appear as the author on the public verification page. You can override this per capture.")
+                }
             }
         }
         .navigationTitle("Privacy")
+        .onAppear {
+            attributionDefault = authManager.currentUser?.attributionDefault ?? true
+        }
+    }
+    
+    private func saveAttributionDefault(_ value: Bool) {
+        isSaving = true
+        Task {
+            do {
+                _ = try await APIClient.shared.request(
+                    .updateProfile(displayName: nil, avatarURL: nil, attributionDefault: value),
+                    responseType: UserProfileResponse.self
+                )
+            } catch {
+                await MainActor.run {
+                    attributionDefault = !value
+                }
+            }
+            isSaving = false
+        }
     }
 }
 

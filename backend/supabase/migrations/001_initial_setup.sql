@@ -167,14 +167,10 @@ CREATE POLICY "Service role can manage all verification logs" ON public.verifica
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
-  INSERT INTO public.profiles (id, display_name, is_anonymous, created_at, updated_at)
+  INSERT INTO public.profiles (id, display_name, created_at, updated_at)
   VALUES (
     NEW.id,
-    CASE
-      WHEN NEW.email IS NULL OR NEW.email = '' THEN NULL
-      ELSE COALESCE(NEW.raw_user_meta_data->>'display_name', split_part(NEW.email, '@', 1))
-    END,
-    CASE WHEN NEW.email IS NULL OR NEW.email = '' THEN TRUE ELSE FALSE END,
+    COALESCE(NEW.raw_user_meta_data->>'display_name', split_part(NEW.email, '@', 1)),
     NOW(),
     NOW()
   );

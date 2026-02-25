@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Combine
 import CryptoKit
+import ImageIO
 
 /// Central service for managing locally-stored captures
 /// Photos are stored on device and only uploaded when user chooses to verify & share
@@ -21,11 +22,19 @@ final class LocalCaptureStore: ObservableObject {
     private let fileManager = FileManager.default
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
+    private let thumbnailCache = NSCache<NSString, UIImage>()
+    private let fullImageCache = NSCache<NSString, UIImage>()
     
     /// Root directory for all capture data
     private var capturesDirectory: URL {
         let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let dir = docs.appendingPathComponent("local_captures", isDirectory: true)
+        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+    
+    private var thumbnailsDirectory: URL {
+        let dir = capturesDirectory.appendingPathComponent("thumbnails", isDirectory: true)
         try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -40,6 +49,10 @@ final class LocalCaptureStore: ObservableObject {
     private init() {
         encoder.dateEncodingStrategy = .iso8601
         decoder.dateDecodingStrategy = .iso8601
+        thumbnailCache.countLimit = 200
+        thumbnailCache.totalCostLimit = 30 * 1024 * 1024 // 30 MB
+        fullImageCache.countLimit = 5
+        fullImageCache.totalCostLimit = 40 * 1024 * 1024 // 40 MB
         loadCaptures()
     }
     
@@ -54,12 +67,13 @@ final class LocalCaptureStore: ObservableObject {
     @discardableResult
     func saveCapture(image: UIImage, metadata: CaptureMetadataInfo? = nil) -> LocalCapture {
         let id = UUID().uuidString
-        let imagePath = capturesDirectory.appendingPathComponent("\(id).jpg")
+        let fileName = "\(id).jpg"
+        let imagePath = capturesDirectory.appendingPathComponent(fileName)
         let capturedAt = metadata?.timestamp ?? Date()
         
         let capture = LocalCapture(
             id: id,
-            localPath: imagePath,
+            fileName: fileName,
             fileSize: 0,
             capturedAt: capturedAt,
             latitude: metadata?.latitude,
@@ -90,12 +104,13 @@ final class LocalCaptureStore: ObservableObject {
     @discardableResult
     func saveCaptureData(_ fileData: Data, thumbnail: UIImage, metadata: CaptureMetadataInfo? = nil) -> LocalCapture {
         let id = UUID().uuidString
-        let imagePath = capturesDirectory.appendingPathComponent("\(id).jpg")
+        let fileName = "\(id).jpg"
+        let imagePath = capturesDirectory.appendingPathComponent(fileName)
         let capturedAt = metadata?.timestamp ?? Date()
         
         let capture = LocalCapture(
             id: id,
-            localPath: imagePath,
+            fileName: fileName,
             fileSize: fileData.count,
             capturedAt: capturedAt,
             latitude: metadata?.latitude,
@@ -105,14 +120,24 @@ final class LocalCaptureStore: ObservableObject {
             mediaType: .photo
         )
         
-        // Write file synchronously on the IO queue to ensure it's on disk
-        // before the user can tap "Verify"
-        LocalCaptureStore.ioQueue.sync {
-            try? fileData.write(to: imagePath, options: .atomic)
-        }
+        // Cache the thumbnail immediately for instant grid display
+        thumbnailCache.setObject(thumbnail, forKey: id as NSString)
         
+        // Insert into array and mark as write-pending
         captures.insert(capture, at: 0)
+        captures[0].isWritePending = true
         saveMetadata()
+        
+        // Write the full-res file and thumbnail to disk on a background queue
+        LocalCaptureStore.ioQueue.async { [weak self] in
+            try? fileData.write(to: imagePath, options: .atomic)
+            self?.saveThumbnailToDisk(id: id, image: thumbnail)
+            Task { @MainActor [weak self] in
+                if let idx = self?.captures.firstIndex(where: { $0.id == id }) {
+                    self?.captures[idx].isWritePending = false
+                }
+            }
+        }
         
         return capture
     }
@@ -121,7 +146,8 @@ final class LocalCaptureStore: ObservableObject {
     @discardableResult
     func saveVideoCapture(from sourceURL: URL, duration: TimeInterval, metadata: CaptureMetadataInfo? = nil) -> LocalCapture? {
         let id = UUID().uuidString
-        let videoPath = capturesDirectory.appendingPathComponent("\(id).mov")
+        let fileName = "\(id).mov"
+        let videoPath = capturesDirectory.appendingPathComponent(fileName)
         
         do {
             // Move video file to captures directory
@@ -137,7 +163,7 @@ final class LocalCaptureStore: ObservableObject {
             // Create capture record
             let capture = LocalCapture(
                 id: id,
-                localPath: videoPath,
+                fileName: fileName,
                 fileSize: fileSize,
                 capturedAt: metadata?.timestamp ?? Date(),
                 latitude: metadata?.latitude,
@@ -228,6 +254,104 @@ final class LocalCaptureStore: ObservableObject {
         return hash.compactMap { String(format: "%02x", $0) }.joined()
     }
     
+    // MARK: - Thumbnail Support
+    
+    private static let thumbnailMaxPixels = 300
+    
+    /// Get a small thumbnail for the grid (fast, cached)
+    func getThumbnail(for capture: LocalCapture) -> UIImage? {
+        let key = capture.id as NSString
+        if let cached = thumbnailCache.object(forKey: key) {
+            return cached
+        }
+        // Check disk cache
+        let thumbPath = thumbnailsDirectory.appendingPathComponent("\(capture.id).jpg")
+        if let data = try? Data(contentsOf: thumbPath), let img = UIImage(data: data) {
+            thumbnailCache.setObject(img, forKey: key)
+            return img
+        }
+        return nil
+    }
+    
+    /// Load thumbnail asynchronously — generates it from the full image if not cached
+    func loadThumbnail(for capture: LocalCapture) async -> UIImage? {
+        if let cached = getThumbnail(for: capture) { return cached }
+        
+        let captureId = capture.id
+        let localPath = capture.localPath
+        let thumbDir = thumbnailsDirectory
+        let maxPx = Self.thumbnailMaxPixels
+        
+        return await withCheckedContinuation { continuation in
+            LocalCaptureStore.ioQueue.async { [weak self] in
+                let thumb = Self.generateThumbnail(from: localPath, maxPixels: maxPx)
+                if let thumb {
+                    let thumbPath = thumbDir.appendingPathComponent("\(captureId).jpg")
+                    try? thumb.jpegData(compressionQuality: 0.7)?.write(to: thumbPath, options: .atomic)
+                }
+                Task { @MainActor [weak self] in
+                    if let thumb {
+                        self?.thumbnailCache.setObject(thumb, forKey: captureId as NSString)
+                    }
+                    continuation.resume(returning: thumb)
+                }
+            }
+        }
+    }
+    
+    /// Load a full-resolution image asynchronously
+    func loadFullImage(for capture: LocalCapture) async -> UIImage? {
+        let key = capture.id as NSString
+        if let cached = fullImageCache.object(forKey: key) { return cached }
+        
+        let localPath = capture.localPath
+        return await withCheckedContinuation { continuation in
+            LocalCaptureStore.ioQueue.async { [weak self] in
+                guard let data = try? Data(contentsOf: localPath),
+                      let image = UIImage(data: data) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                Task { @MainActor [weak self] in
+                    self?.fullImageCache.setObject(image, forKey: key)
+                    continuation.resume(returning: image)
+                }
+            }
+        }
+    }
+    
+    /// Wait for any pending write to complete before allowing verification
+    func waitForWriteCompletion(captureId: String) async {
+        while captures.first(where: { $0.id == captureId })?.isWritePending == true {
+            try? await Task.sleep(nanoseconds: 50_000_000) // 50ms
+        }
+    }
+    
+    private func saveThumbnailToDisk(id: String, image: UIImage) {
+        let thumbPath = thumbnailsDirectory.appendingPathComponent("\(id).jpg")
+        let size = CGSize(width: Self.thumbnailMaxPixels, height: Self.thumbnailMaxPixels)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let thumb = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        try? thumb.jpegData(compressionQuality: 0.7)?.write(to: thumbPath, options: .atomic)
+    }
+    
+    /// Generate a thumbnail from a file URL using ImageIO (memory-efficient, no full decode)
+    private static func generateThumbnail(from url: URL, maxPixels: Int) -> UIImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
+    }
+    
     /// Get captures filtered by status
     func captures(withStatus status: CaptureStatus) -> [LocalCapture] {
         captures.filter { $0.status == status }
@@ -293,7 +417,9 @@ enum MediaType: String, Codable {
 
 struct LocalCapture: Identifiable, Codable, Equatable {
     let id: String
-    let localPath: URL
+    /// Relative filename within the captures directory (e.g. "ABC123.jpg").
+    /// Stored as relative so the path survives sandbox UUID changes between launches.
+    let fileName: String
     var fileSize: Int
     let capturedAt: Date
     let latitude: Double?
@@ -311,10 +437,25 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     var fileHash: String?
     var remoteUrl: String?
     
-    // Default to photo for backwards compatibility
+    // Transient (not persisted) — true while file is being written to disk
+    var isWritePending: Bool = false
+    
+    /// Full path reconstructed at runtime from the current Documents directory.
+    var localPath: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("local_captures").appendingPathComponent(fileName)
+    }
+    
+    private enum CodingKeys: String, CodingKey {
+        case id, fileName, fileSize, capturedAt, latitude, longitude, status
+        case createdAt, mediaType, duration, verifiedAt, verificationId, fileHash, remoteUrl
+        // Legacy key for backwards compatibility with existing metadata.json
+        case localPath
+    }
+    
     init(
         id: String,
-        localPath: URL,
+        fileName: String,
         fileSize: Int,
         capturedAt: Date,
         latitude: Double?,
@@ -325,7 +466,7 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         duration: TimeInterval? = nil
     ) {
         self.id = id
-        self.localPath = localPath
+        self.fileName = fileName
         self.fileSize = fileSize
         self.capturedAt = capturedAt
         self.latitude = latitude
@@ -334,6 +475,50 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         self.createdAt = createdAt
         self.mediaType = mediaType
         self.duration = duration
+    }
+    
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        fileSize = try container.decode(Int.self, forKey: .fileSize)
+        capturedAt = try container.decode(Date.self, forKey: .capturedAt)
+        latitude = try container.decodeIfPresent(Double.self, forKey: .latitude)
+        longitude = try container.decodeIfPresent(Double.self, forKey: .longitude)
+        status = try container.decode(CaptureStatus.self, forKey: .status)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        mediaType = try container.decodeIfPresent(MediaType.self, forKey: .mediaType) ?? .photo
+        duration = try container.decodeIfPresent(TimeInterval.self, forKey: .duration)
+        verifiedAt = try container.decodeIfPresent(Date.self, forKey: .verifiedAt)
+        verificationId = try container.decodeIfPresent(String.self, forKey: .verificationId)
+        fileHash = try container.decodeIfPresent(String.self, forKey: .fileHash)
+        remoteUrl = try container.decodeIfPresent(String.self, forKey: .remoteUrl)
+        
+        // Migration: read new key first, fall back to extracting filename from legacy absolute URL
+        if let name = try container.decodeIfPresent(String.self, forKey: .fileName) {
+            fileName = name
+        } else if let legacyURL = try container.decodeIfPresent(URL.self, forKey: .localPath) {
+            fileName = legacyURL.lastPathComponent
+        } else {
+            fileName = "\(id).jpg"
+        }
+    }
+    
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(fileName, forKey: .fileName)
+        try container.encode(fileSize, forKey: .fileSize)
+        try container.encode(capturedAt, forKey: .capturedAt)
+        try container.encodeIfPresent(latitude, forKey: .latitude)
+        try container.encodeIfPresent(longitude, forKey: .longitude)
+        try container.encode(status, forKey: .status)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(mediaType, forKey: .mediaType)
+        try container.encodeIfPresent(duration, forKey: .duration)
+        try container.encodeIfPresent(verifiedAt, forKey: .verifiedAt)
+        try container.encodeIfPresent(verificationId, forKey: .verificationId)
+        try container.encodeIfPresent(fileHash, forKey: .fileHash)
+        try container.encodeIfPresent(remoteUrl, forKey: .remoteUrl)
     }
     
     var isVideo: Bool { mediaType == .video }

@@ -2,7 +2,12 @@ import Foundation
 import Combine
 import Supabase
 
-/// Central authentication manager using Supabase
+/// Central authentication manager using Supabase.
+///
+/// Public auth methods (`signUp`, `login`, `signInAnonymously`, etc.) are thin
+/// wrappers around the Supabase SDK. All post-authentication work — persisting
+/// tokens, syncing the backend profile, registering the device — is driven by
+/// the `authStateChanges` listener so the session token is always available.
 @MainActor
 final class AuthManager: ObservableObject {
     
@@ -19,6 +24,10 @@ final class AuthManager: ObservableObject {
     @Published private(set) var currentUser: User?
     @Published private(set) var session: Session?
     @Published private(set) var isAuthenticated: Bool = false
+    
+    /// `true` only during the initial session restore on app launch.
+    /// Never set to `true` by individual auth actions — doing so would swap
+    /// `RootView` to `LaunchScreen` and dismiss any presented sheets.
     @Published private(set) var isLoading: Bool = true
     
     var isAnonymous: Bool {
@@ -32,17 +41,10 @@ final class AuthManager: ObservableObject {
     private var authStateTask: Task<Void, Never>?
     
     var accessToken: String? {
-        // Try session first, then fall back to keychain
-        if let token = session?.accessToken {
-            print("🔑 Token from session")
-            return token
+        if let token = session?.accessToken { return token }
+        if let saved = try? keychain.loadString(forKey: AppConfiguration.StorageKeys.authToken) {
+            return saved
         }
-        // Fallback: try to get from keychain
-        if let savedToken = try? keychain.loadString(forKey: AppConfiguration.StorageKeys.authToken) {
-            print("🔑 Token from keychain (session not ready)")
-            return savedToken
-        }
-        print("⚠️ No token available (session: \(session != nil), isAuthenticated: \(isAuthenticated))")
         return nil
     }
     
@@ -52,13 +54,11 @@ final class AuthManager: ObservableObject {
         self.keychain = KeychainService.shared
         self.apiClient = APIClient.shared
         
-        // Initialize Supabase client
         self.supabase = SupabaseClient(
             supabaseURL: URL(string: AppConfiguration.supabaseURL)!,
             supabaseKey: AppConfiguration.supabaseAnonKey
         )
         
-        // Listen for auth state changes
         setupAuthStateListener()
     }
     
@@ -73,125 +73,103 @@ final class AuthManager: ObservableObject {
     }
     
     private func handleAuthStateChange(event: AuthChangeEvent, session: Session?) async {
-        print("🔐 Auth state changed: \(event)")
-        
         self.session = session
         self.isAuthenticated = session != nil
         
         if let session = session {
-            // Fetch user profile from our backend
-            await fetchUserProfile()
-            
-            // Save to keychain for APIClient
+            // Persist credentials BEFORE any backend calls so APIClient can
+            // read the token from the keychain if needed.
             try? keychain.save(session.accessToken, forKey: AppConfiguration.StorageKeys.authToken)
             try? keychain.save(session.user.id.uuidString, forKey: AppConfiguration.StorageKeys.userId)
             
-            // Register device with backend
-            await registerDevice()
+            switch event {
+            case .signedIn, .initialSession, .userUpdated:
+                let displayName = session.user.userMetadata["display_name"]?.stringValue
+                let isAnon = session.user.isAnonymous
+                await syncProfileWithBackend(displayName: displayName, isAnonymous: isAnon)
+                await fetchUserProfile()
+                await registerDevice()
+            case .tokenRefreshed:
+                break
+            default:
+                break
+            }
         } else {
-            currentUser = nil
-            try? keychain.delete(forKey: AppConfiguration.StorageKeys.authToken)
-            try? keychain.delete(forKey: AppConfiguration.StorageKeys.userId)
+            clearAuthState()
         }
         
         isLoading = false
     }
     
-    // MARK: - Public Methods
+    // MARK: - Public Auth Methods
+    //
+    // These intentionally do NOT touch `isLoading`. Each caller manages its
+    // own loading/spinner state (e.g. `LoginViewModel.isLoading`).
+    // The `handleAuthStateChange` listener drives all post-auth side effects.
     
-    /// Sign up with email and password
-    func signUp(email: String, password: String, displayName: String?) async throws {
-        isLoading = true
-        defer { isLoading = false }
-        
+    /// Sign up with email and password.
+    /// Returns `true` when Supabase requires email confirmation (no session returned).
+    @discardableResult
+    func signUp(email: String, password: String, displayName: String?) async throws -> Bool {
         let response = try await supabase.auth.signUp(
             email: email,
             password: password,
             data: displayName != nil ? ["display_name": .string(displayName!)] : nil
         )
-        
-        if response.session != nil {
-            await syncProfileWithBackend(displayName: displayName, isAnonymous: false)
-        }
+        return response.session == nil
     }
     
-    /// Sign in anonymously (no email/password required)
+    /// Sign in anonymously (no email/password required).
     func signInAnonymously() async throws {
-        isLoading = true
-        defer { isLoading = false }
-        
         try await supabase.auth.signInAnonymously()
-        await syncProfileWithBackend(displayName: nil, isAnonymous: true)
     }
     
-    /// Log in with email and password
+    /// Log in with email and password.
     func login(email: String, password: String) async throws {
-        isLoading = true
-        defer { isLoading = false }
-        
         try await supabase.auth.signIn(email: email, password: password)
     }
     
-    /// Upgrade anonymous account by linking email/password (keeps same userId + captures)
+    /// Upgrade anonymous account by linking email/password (keeps same userId + captures).
     func linkAndUpgrade(email: String, password: String, displayName: String?) async throws {
         guard isAnonymous else { return }
-        isLoading = true
-        defer { isLoading = false }
-        
         try await supabase.auth.update(user: UserAttributes(
             email: email,
             password: password,
             data: displayName != nil ? ["display_name": .string(displayName!)] : nil
         ))
-        
-        await syncProfileWithBackend(displayName: displayName, isAnonymous: false)
     }
     
-    /// Create a fresh account (new userId — old anonymous captures stay anonymous)
-    func startFreshAccount(email: String, password: String, displayName: String?) async throws {
-        isLoading = true
-        defer { isLoading = false }
-        
-        // Sign out of anonymous session
+    /// Create a fresh account (new userId — old anonymous captures stay anonymous).
+    /// Returns `true` when Supabase requires email confirmation.
+    @discardableResult
+    func startFreshAccount(email: String, password: String, displayName: String?) async throws -> Bool {
         try? await supabase.auth.signOut()
         clearAuthState()
         
-        // Clear local captures since they belong to the anonymous identity
-        await MainActor.run {
-            LocalCaptureStore.shared.clearAllCaptures()
-        }
+        LocalCaptureStore.shared.clearAllCaptures()
         
-        // Create a brand new account
         let response = try await supabase.auth.signUp(
             email: email,
             password: password,
             data: displayName != nil ? ["display_name": .string(displayName!)] : nil
         )
-        
-        if response.session != nil {
-            await syncProfileWithBackend(displayName: displayName, isAnonymous: false)
-        }
+        return response.session == nil
     }
     
-    /// Log out
+    /// Log out and clear all local auth state.
     func logout() async {
-        isLoading = true
-        defer { isLoading = false }
-        
         try? await supabase.auth.signOut()
         clearAuthState()
     }
     
-    /// Refresh session
+    /// Force-refresh the current session.
     func refreshSession() async throws {
         _ = try await supabase.auth.refreshSession()
     }
     
-    /// Check current session on app launch
+    /// Explicitly check for an existing session (e.g. manual refresh).
+    /// Normally unnecessary — the auth state listener handles session restore.
     func checkSession() async {
-        isLoading = true
-        defer { isLoading = false }
-        
         do {
             let session = try await supabase.auth.session
             self.session = session
@@ -199,23 +177,20 @@ final class AuthManager: ObservableObject {
             await fetchUserProfile()
             await registerDevice()
         } catch {
-            print("No active session: \(error)")
             clearAuthState()
         }
+        isLoading = false
     }
     
     // MARK: - Private Methods
     
     private func fetchUserProfile() async {
-        guard let token = session?.accessToken else { return }
+        guard session?.accessToken != nil else { return }
         
         do {
-            // Call our backend to get/create profile
             let response = try await apiClient.request(.getProfile, responseType: UserProfileResponse.self)
             currentUser = response.user
         } catch {
-            print("Failed to fetch user profile: \(error)")
-            // Create a basic user from Supabase session
             if let user = session?.user {
                 currentUser = User(
                     id: user.id.uuidString,
@@ -228,14 +203,14 @@ final class AuthManager: ObservableObject {
         }
     }
     
-    private func syncProfileWithBackend(displayName: String?, isAnonymous: Bool = false) async {
+    private func syncProfileWithBackend(displayName: String?, isAnonymous: Bool) async {
         do {
             _ = try await apiClient.request(
                 .syncProfile(displayName: displayName, isAnonymous: isAnonymous),
                 responseType: ProfileSyncResponse.self
             )
         } catch {
-            print("Failed to sync profile: \(error)")
+            // Best-effort; registerDevice() also creates a profile as a fallback.
         }
     }
     
@@ -243,15 +218,12 @@ final class AuthManager: ObservableObject {
         let deviceInfo = DeviceService.shared.getDeviceInfo()
         
         do {
-            let response = try await apiClient.request(
+            _ = try await apiClient.request(
                 .registerDevice(deviceInfo: deviceInfo),
                 responseType: DeviceRegistrationResponse.self
             )
-            print("✅ Device registered: \(response.device.id)")
         } catch {
-            print("Device registration failed: \(error)")
-            // Device registration failure is non-fatal - user can still use the app
-            // but captures won't be linked to a registered device
+            // Non-fatal: captures can still be taken without device registration.
         }
     }
     

@@ -12,7 +12,7 @@ enum APIEndpoint {
     // MARK: - User
     case getProfile
     case getPublicProfile(userId: String)
-    case updateProfile(displayName: String?, avatarURL: String?)
+    case updateProfile(displayName: String?, avatarURL: String?, attributionDefault: Bool? = nil)
     case deleteAccount
     
     // MARK: - Captures (User's own captures)
@@ -103,8 +103,8 @@ enum APIEndpoint {
             return SyncProfileRequest(displayName: displayName, isAnonymous: isAnonymous)
         case .registerDevice(let deviceInfo):
             return deviceInfo
-        case .updateProfile(let displayName, let avatarURL):
-            return UpdateProfileRequest(displayName: displayName, avatarUrl: avatarURL)
+        case .updateProfile(let displayName, let avatarURL, let attributionDefault):
+            return UpdateProfileRequest(displayName: displayName, avatarUrl: avatarURL, attributionDefault: attributionDefault)
         default:
             return nil
         }
@@ -131,4 +131,5 @@ struct SyncProfileRequest: Encodable {
 struct UpdateProfileRequest: Encodable {
     let displayName: String?
     let avatarUrl: String?
+    let attributionDefault: Bool?
 }

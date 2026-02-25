@@ -38,7 +38,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
         select: { id: true },
       });
       if (exists) {
-        res.redirect(`/verify/${exists.id}`);
+        res.redirect(303, `/verify/${exists.id}`);
         return;
       }
     }
@@ -55,7 +55,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
         select: { id: true },
       });
       if (exists) {
-        res.redirect(`/verify/${exists.id}`);
+        res.redirect(303, `/verify/${exists.id}`);
         return;
       }
     }
@@ -68,10 +68,10 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
     const words = normalised.split('\u00B7');
 
     if (words.length === 3 && words.every((w: string) => w.length >= 2)) {
-      // Fetch all verified captures and compute word codes.
-      // This is fine for <10k captures; for scale, add a wordCode column.
+      // Fetch captures that passed at least the hash integrity check.
+      // PENDING = hash matched but HMAC sig didn't; VERIFIED = both passed.
       const captures = await prisma.capture.findMany({
-        where: { verified: true },
+        where: { verificationStatus: { in: ['VERIFIED', 'PENDING'] } },
         select: { id: true, fileHash: true },
       });
 
@@ -81,7 +81,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
       });
 
       if (match) {
-        res.redirect(`/verify/${match.id}`);
+        res.redirect(303, `/verify/${match.id}`);
         return;
       }
     }
@@ -96,7 +96,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
         select: { id: true },
       });
       if (capture) {
-        res.redirect(`/verify/${capture.id}`);
+        res.redirect(303, `/verify/${capture.id}`);
         return;
       }
     }

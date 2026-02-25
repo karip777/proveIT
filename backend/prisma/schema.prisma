@@ -20,12 +20,13 @@ datasource db {
 // Created via database trigger when a new user signs up
 
 model Profile {
-  id          String   @id @db.Uuid // References auth.users.id
-  displayName String?  @map("display_name")
-  avatarUrl   String?  @map("avatar_url")
-  isAnonymous Boolean  @default(false) @map("is_anonymous")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id                 String   @id @db.Uuid // References auth.users.id
+  displayName        String?  @map("display_name")
+  avatarUrl          String?  @map("avatar_url")
+  isAnonymous        Boolean  @default(false) @map("is_anonymous")
+  attributionDefault Boolean  @default(true) @map("attribution_default")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
 
   // Relations
   devices  Device[]
@@ -40,7 +41,7 @@ model Device {
   id           String   @id @default(uuid()) @db.Uuid
   userId       String   @map("user_id") @db.Uuid
   deviceId     String   @map("device_id")
-  platform     String   // 'ios' or 'android'
+  platform     String // 'ios' or 'android'
   deviceName   String?  @map("device_name")
   deviceModel  String?  @map("device_model")
   osVersion    String?  @map("os_version")
@@ -97,6 +98,9 @@ model Capture {
   blockchainTimestamp DateTime?        @map("blockchain_timestamp")
   blockchainNetwork   String?          @map("blockchain_network")
   blockchainStatus    BlockchainStatus @default(PENDING) @map("blockchain_status")
+
+  // Attribution — whether the author's name appears on the public verification page
+  showAttribution Boolean @default(false) @map("show_attribution")
 
   // Optional location
   latitude  Float?

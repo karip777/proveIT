@@ -97,7 +97,14 @@ class BlockchainService {
   private initError: string | null = null;
 
   constructor() {
-    this.initialize();
+    // Lazy initialization: defer connection to first use instead of import time.
+    // Prevents startup failures when the RPC endpoint is unreachable.
+  }
+
+  private ensureInitialized(): void {
+    if (!this.initialized && !this.initError) {
+      this.initialize();
+    }
   }
 
   /**
@@ -145,6 +152,7 @@ class BlockchainService {
    * Check if the service is available and can write
    */
   isWriteEnabled(): boolean {
+    this.ensureInitialized();
     return this.initialized && this.wallet !== null;
   }
 
@@ -152,6 +160,7 @@ class BlockchainService {
    * Check if the service is available for reading
    */
   isReadEnabled(): boolean {
+    this.ensureInitialized();
     return this.initialized && this.contract !== null;
   }
 
@@ -159,6 +168,7 @@ class BlockchainService {
    * Get initialization status
    */
   getStatus(): { enabled: boolean; initialized: boolean; writeEnabled: boolean; error: string | null } {
+    this.ensureInitialized();
     return {
       enabled: config.blockchain.enabled,
       initialized: this.initialized,

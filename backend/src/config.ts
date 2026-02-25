@@ -4,7 +4,7 @@ dotenv.config();
 
 export const config = {
   // Server
-  port: parseInt(process.env.PORT || '3000', 10),
+  port: Math.min(65535, Math.max(1, parseInt(process.env.PORT || '3000', 10) || 3000)),
   nodeEnv: process.env.NODE_ENV || 'development',
   appVersion: process.env.APP_VERSION || '1.0.0',
   appBaseUrl: process.env.APP_BASE_URL || 'https://proveit-app.com',

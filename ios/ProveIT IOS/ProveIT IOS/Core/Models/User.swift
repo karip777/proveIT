@@ -6,6 +6,7 @@ struct User: Codable, Identifiable, Equatable {
     let email: String
     let displayName: String?
     let avatarUrl: String?
+    let attributionDefault: Bool?
     let createdAt: Date
     var updatedAt: Date?
     
@@ -26,12 +27,12 @@ struct User: Codable, Identifiable, Equatable {
         return String(name.prefix(2)).uppercased()
     }
     
-    // Custom initializer for creating from Supabase session
-    init(id: String, email: String, displayName: String?, avatarUrl: String?, createdAt: Date, updatedAt: Date? = nil) {
+    init(id: String, email: String, displayName: String?, avatarUrl: String?, attributionDefault: Bool? = true, createdAt: Date, updatedAt: Date? = nil) {
         self.id = id
         self.email = email
         self.displayName = displayName
         self.avatarUrl = avatarUrl
+        self.attributionDefault = attributionDefault
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -45,6 +46,7 @@ extension User {
         email: "test@proveit.app",
         displayName: "Test User",
         avatarUrl: nil,
+        attributionDefault: true,
         createdAt: Date(),
         updatedAt: Date()
     )

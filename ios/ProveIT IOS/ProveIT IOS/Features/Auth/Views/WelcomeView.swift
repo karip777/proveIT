@@ -1,4 +1,5 @@
 import SwiftUI
+import Supabase
 
 /// First-launch screen — choose anonymous or sign in
 struct WelcomeView: View {
@@ -135,9 +136,10 @@ struct WelcomeView: View {
         Task {
             do {
                 try await authManager.signInAnonymously()
+            } catch let error as AuthError {
+                errorMessage = error.friendlyMessage
             } catch {
-                errorMessage = "Something went wrong. Please try again."
-                print("Anonymous sign-in error: \(error)")
+                errorMessage = "Could not get started: \(error.localizedDescription)"
             }
             isLoadingAnonymous = false
         }

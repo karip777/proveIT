@@ -20,6 +20,7 @@ final class VerificationService: ObservableObject {
     
     private let apiClient = APIClient.shared
     private let captureStore = LocalCaptureStore.shared
+    private let signingService = CaptureSigningService.shared
     
     // MARK: - Initialization
     
@@ -29,10 +30,13 @@ final class VerificationService: ObservableObject {
     
     /// Verify and upload a local capture (photo or video)
     /// This is the main entry point for the "Verify & Share" action
-    func verifyCapture(_ capture: LocalCapture) async throws -> VerifyShareResult {
+    func verifyCapture(_ capture: LocalCapture, showAttribution: Bool = false) async throws -> VerifyShareResult {
         guard capture.status == .local else {
             throw VerificationError.alreadyVerified
         }
+        
+        // Wait for any pending file write to complete before reading
+        await captureStore.waitForWriteCompletion(captureId: capture.id)
         
         // Load file data (works for both photos and videos)
         guard let fileData = captureStore.getFileData(for: capture) else {
@@ -51,16 +55,39 @@ final class VerificationService: ObservableObject {
         captureStore.updateCaptureStatus(id: capture.id, status: .verifying)
         
         do {
-            // 2. Calculate hash locally (for client-side verification)
+            // 2. Calculate hash locally
             let localHash = captureStore.calculateHash(for: capture)
-            print("🔐 Local hash (\(capture.mediaType.rawValue)): \(localHash ?? "nil")")
             
-            // 3. Build metadata
+            // 3. Sign the capture (HMAC-SHA256 over metadata)
+            var location: CaptureLocation?
+            if let lat = capture.latitude, let lng = capture.longitude {
+                location = CaptureLocation(latitude: lat, longitude: lng)
+            }
+            let signedCapture = try signingService.signCapture(
+                imageData: fileData,
+                captureId: capture.id,
+                timestamp: capture.capturedAt,
+                location: location
+            )
+            
+            // 4. Encode the signed metadata JSON (exact bytes the HMAC was computed over)
+            let metaEncoder = JSONEncoder()
+            metaEncoder.dateEncodingStrategy = .iso8601
+            metaEncoder.outputFormatting = .sortedKeys
+            let signedMetadataData = try metaEncoder.encode(signedCapture.metadata)
+            let signedMetadataString = String(data: signedMetadataData, encoding: .utf8) ?? ""
+            
+            // 5. Build upload metadata (includes signature for server verification)
             var metadata: [String: Any] = [
                 "captured_at": ISO8601DateFormatter().string(from: capture.capturedAt),
                 "client_hash": localHash ?? "",
-                "media_type": capture.mediaType.rawValue
+                "media_type": capture.mediaType.rawValue,
+                "device_id": DeviceService.shared.deviceId,
+                "signature": signedCapture.signature,
+                "signature_algorithm": signedCapture.signatureAlgorithm,
+                "signed_metadata": signedMetadataString
             ]
+            metadata["show_attribution"] = showAttribution
             if let lat = capture.latitude { metadata["latitude"] = lat }
             if let lng = capture.longitude { metadata["longitude"] = lng }
             if let duration = capture.duration { metadata["duration"] = duration }

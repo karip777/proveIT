@@ -63,12 +63,32 @@ function validateMagicBytes(buffer: Buffer, claimedMime: string): boolean {
     return ['heic', 'heix', 'mif1', 'hevc', 'hevx'].includes(brand);
   }
 
-  // MP4 / MOV / QuickTime: ftyp box at offset 4
+  // MP4 / MOV / QuickTime container formats
   if (['video/mp4', 'video/quicktime', 'video/mov'].includes(claimedMime)) {
-    if (buffer.toString('ascii', 4, 8) !== 'ftyp') return false;
-    const brand = buffer.toString('ascii', 8, 12).trim();
-    const validBrands = ['isom', 'mp41', 'mp42', 'M4V ', 'MSNV', 'avc1', 'qt  ', 'mp71'];
-    return validBrands.includes(brand) || brand.startsWith('mp4');
+    // Look for ftyp box — it may be at offset 4 directly, or we scan the first 64 bytes
+    // since some files lead with wide/free/skip atoms before ftyp
+    for (let offset = 0; offset + 8 <= Math.min(buffer.length, 64); ) {
+      const boxSize = buffer.readUInt32BE(offset);
+      const boxType = buffer.toString('ascii', offset + 4, offset + 8);
+      if (boxType === 'ftyp') {
+        if (offset + 12 > buffer.length) return false;
+        const brand = buffer.toString('ascii', offset + 8, offset + 12);
+        const validBrands = [
+          'isom', 'mp41', 'mp42', 'M4V ', 'MSNV', 'avc1', 'qt  ', 'mp71',
+          'NDAS', 'NDSC', 'NDSH', 'NDSM', 'NDSP', 'NDSS', 'NDXH', 'NDXM',
+        ];
+        return validBrands.includes(brand) || brand.startsWith('mp4');
+      }
+      // QuickTime atoms that may precede ftyp
+      if (['wide', 'free', 'skip', 'pnot'].includes(boxType)) {
+        offset += (boxSize > 0 && boxSize < buffer.length) ? boxSize : 8;
+        continue;
+      }
+      // moov or mdat as first atom means valid QuickTime (pre-ISO base media format)
+      if (['moov', 'mdat'].includes(boxType)) return true;
+      break;
+    }
+    return false;
   }
 
   return false;
@@ -151,31 +171,64 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     const captureId = uuidv4();
     const isVideo = req.file.mimetype.startsWith('video/');
     
-    // Parse metadata if provided (optional now)
+    // Parse and validate metadata
     let latitude: number | null = null;
     let longitude: number | null = null;
     let capturedAt = new Date();
     let clientHash: string | null = null;
+    let clientSignature: string | null = null;
+    let signatureAlgorithm = 'none';
+    let clientDeviceId: string | null = null;
+    let signedMetadataRaw: string | null = null;
+    let showAttribution = false;
     
     if (req.body.metadata) {
+      let metadata: Record<string, unknown>;
       try {
-        const metadata = JSON.parse(req.body.metadata);
-        latitude = metadata.latitude || null;
-        longitude = metadata.longitude || null;
-        if (metadata.captured_at) {
-          const ts = new Date(metadata.captured_at);
-          const now = Date.now();
-          const toleranceMs = config.captureTimestampToleranceSeconds * 1000;
-          // Reject timestamps too far in the past or future
-          if (ts.getTime() > now + toleranceMs || ts.getTime() < now - toleranceMs) {
-            throw new ApiError(400, 'Capture timestamp is outside acceptable range');
-          }
-          capturedAt = ts;
+        metadata = JSON.parse(req.body.metadata);
+      } catch {
+        throw new ApiError(400, 'Invalid metadata JSON');
+      }
+
+      // Validate latitude/longitude ranges
+      if (metadata.latitude != null) {
+        const lat = Number(metadata.latitude);
+        if (isNaN(lat) || lat < -90 || lat > 90) {
+          throw new ApiError(400, 'Latitude must be between -90 and 90');
         }
-        clientHash = metadata.client_hash || null;
-      } catch (e) {
-        if (e instanceof ApiError) throw e;
-        console.warn('Could not parse metadata, using defaults');
+        latitude = lat;
+      }
+      if (metadata.longitude != null) {
+        const lng = Number(metadata.longitude);
+        if (isNaN(lng) || lng < -180 || lng > 180) {
+          throw new ApiError(400, 'Longitude must be between -180 and 180');
+        }
+        longitude = lng;
+      }
+
+      // Validate timestamp
+      if (metadata.captured_at && typeof metadata.captured_at === 'string') {
+        const ts = new Date(metadata.captured_at);
+        if (isNaN(ts.getTime())) {
+          throw new ApiError(400, 'Invalid captured_at timestamp');
+        }
+        const now = Date.now();
+        const toleranceMs = config.captureTimestampToleranceSeconds * 1000;
+        if (ts.getTime() > now + toleranceMs || ts.getTime() < now - toleranceMs) {
+          throw new ApiError(400, 'Capture timestamp is outside acceptable range');
+        }
+        capturedAt = ts;
+      }
+
+      clientHash = typeof metadata.client_hash === 'string' ? metadata.client_hash : null;
+      clientSignature = typeof metadata.signature === 'string' ? metadata.signature : null;
+      clientDeviceId = typeof metadata.device_id === 'string' ? metadata.device_id : null;
+      signedMetadataRaw = typeof metadata.signed_metadata === 'string' ? metadata.signed_metadata : null;
+      if (typeof metadata.signature_algorithm === 'string') {
+        signatureAlgorithm = metadata.signature_algorithm;
+      }
+      if (metadata.show_attribution === true || metadata.show_attribution === 'true') {
+        showAttribution = true;
       }
     }
     
@@ -185,14 +238,73 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       .update(req.file.buffer)
       .digest('hex');
     
-    // Server-side hash integrity check — BEFORE uploading to storage
+    // ── Verification checks ──────────────────────────────────────
+    const checks: { name: string; passed: boolean; detail?: string }[] = [];
+
+    // Check 1: Hash integrity (client hash vs server hash)
     const hashMatch = !clientHash || clientHash === serverHash;
+    checks.push({
+      name: 'hash_integrity',
+      passed: hashMatch,
+      detail: clientHash ? (hashMatch ? 'Client and server hashes match' : 'Hash mismatch') : 'No client hash provided',
+    });
     if (!hashMatch) {
-      throw new ApiError(422, 'Hash mismatch: file integrity check failed. The file may have been modified during upload.');
+      throw new ApiError(422, 'Hash mismatch: file integrity check failed');
     }
 
-    const verified = true;
-    const verificationStatus = 'VERIFIED';
+    // Check 2: HMAC signature verification (if provided)
+    let signatureValid = false;
+    if (clientSignature && clientDeviceId && signedMetadataRaw) {
+      const device = await prisma.device.findFirst({
+        where: { userId, deviceId: clientDeviceId },
+        select: { publicKey: true },
+      });
+
+      if (device?.publicKey) {
+        try {
+          const keyBuffer = Buffer.from(device.publicKey, 'base64');
+          const hmac = crypto.createHmac('sha256', keyBuffer);
+          hmac.update(signedMetadataRaw);
+          const expectedSig = hmac.digest('base64');
+          signatureValid = crypto.timingSafeEqual(
+            Buffer.from(clientSignature, 'base64'),
+            Buffer.from(expectedSig, 'base64'),
+          );
+
+          // Also verify that the image hash inside the signed metadata matches the server hash
+          if (signatureValid) {
+            try {
+              const signedMeta = JSON.parse(signedMetadataRaw);
+              if (signedMeta.imageHash && signedMeta.imageHash !== serverHash) {
+                signatureValid = false;
+                checks.push({ name: 'signature_hash_bind', passed: false, detail: 'Signed imageHash does not match server file hash' });
+              } else {
+                checks.push({ name: 'signature_hash_bind', passed: true, detail: 'Signed imageHash matches server file hash' });
+              }
+            } catch {
+              signatureValid = false;
+            }
+          }
+        } catch {
+          signatureValid = false;
+        }
+      }
+
+      checks.push({
+        name: 'hmac_signature',
+        passed: signatureValid,
+        detail: signatureValid ? 'HMAC-SHA256 signature verified' : (device?.publicKey ? 'Signature mismatch' : 'No signing key registered for device'),
+      });
+    } else {
+      checks.push({ name: 'hmac_signature', passed: false, detail: 'No signature provided by client' });
+    }
+
+    // Hash integrity is the core verification; HMAC signature adds device-level trust
+    const verified = hashMatch;
+    const verificationStatus = hashMatch
+      ? (signatureValid ? 'VERIFIED' : 'PENDING')
+      : 'FAILED';
+    const storedSignature = clientSignature || 'none';
     
     // Determine file extension from MIME type
     const fileExtension = isVideo ? 'mov' : 'jpg';
@@ -247,8 +359,9 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         capturedAt,
         verified,
         verificationStatus,
-        signature: 'none',
-        signatureAlgorithm: 'none',
+        signature: storedSignature,
+        signatureAlgorithm: signatureValid ? signatureAlgorithm : 'none',
+        showAttribution,
         latitude,
         longitude,
         c2paEnabled,
@@ -261,17 +374,17 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       },
     });
     
-    // Audit trail
-    await prisma.verificationLog.create({
-      data: {
-        captureId,
-        checkName: 'hash_integrity',
-        passed: true,
-        details: clientHash
-          ? { match: true }
-          : { note: 'No client hash provided' },
-      },
-    });
+    // Write all verification checks to the audit log
+    for (const check of checks) {
+      await prisma.verificationLog.create({
+        data: {
+          captureId,
+          checkName: check.name,
+          passed: check.passed,
+          details: { detail: check.detail },
+        },
+      });
+    }
 
     if (!isVideo) {
       await prisma.verificationLog.create({
@@ -290,16 +403,15 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       console.log(`Capture saved: ${capture.id} (${Date.now() - startTime}ms)`);
     }
     
-    const checks = [
-      { name: 'hash_integrity', passed: true },
-      ...(c2paEnabled ? [{ name: 'c2pa_signed', passed: true }] : []),
-    ];
+    if (c2paEnabled) {
+      checks.push({ name: 'c2pa_signed', passed: true });
+    }
 
     res.status(201).json({
       capture: formatCapture(capture as CaptureRecord),
       verification_result: {
-        passed: true,
-        checks,
+        passed: verified,
+        checks: checks.map((c) => ({ name: c.name, passed: c.passed })),
       },
       c2pa: c2paEnabled ? {
         enabled: true,
@@ -307,9 +419,9 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         cert_issuer: c2paCertIssuer,
         signed_at: c2paTimestamp?.toISOString(),
       } : { enabled: false },
-      message: c2paEnabled
-        ? 'Upload, verification, and C2PA signing successful'
-        : 'Upload and verification successful',
+      message: verified
+        ? (c2paEnabled ? 'Upload, verification, and C2PA signing successful' : 'Upload and verification successful')
+        : 'Upload successful, verification pending (no valid signature)',
     });
   } catch (error) {
     if (config.nodeEnv === 'development') {
@@ -393,6 +505,10 @@ capturesRouter.delete('/:id', async (req, res, next) => {
     
     if (!capture) {
       throw new ApiError(404, 'Capture not found');
+    }
+    
+    if (capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING') {
+      throw new ApiError(403, 'Verified captures are immutable and cannot be deleted');
     }
     
     // Delete from storage

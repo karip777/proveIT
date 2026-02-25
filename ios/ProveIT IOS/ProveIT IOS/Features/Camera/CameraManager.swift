@@ -109,7 +109,7 @@ final class CameraManager: NSObject, ObservableObject {
         if !captureSession.outputs.contains(photoOutput) {
             if captureSession.canAddOutput(photoOutput) {
                 captureSession.addOutput(photoOutput)
-                photoOutput.maxPhotoQualityPrioritization = .quality
+                photoOutput.maxPhotoQualityPrioritization = .balanced
                 
                 if let device = videoDeviceInput?.device {
                     let maxDimensions = device.activeFormat.supportedMaxPhotoDimensions
@@ -486,7 +486,7 @@ final class CameraManager: NSObject, ObservableObject {
                 }
                 
                 settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
-                settings.photoQualityPrioritization = .quality
+                settings.photoQualityPrioritization = .balanced
                 
                 self.photoOutput.capturePhoto(with: settings, delegate: self)
             }
@@ -638,18 +638,20 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             return
         }
         
-        CameraManager.processingQueue.async {
-            Task { @MainActor [weak self] in
-                guard let self = self else { return }
-                
-                let isFront = self.cameraPosition == .front
+        Task { @MainActor [weak self] in
+            let isFront = self?.cameraPosition == .front
+            
+            CameraManager.processingQueue.async {
                 let thumbnail = CameraManager.createThumbnail(from: fileData, isFrontCamera: isFront)
                     ?? UIImage(systemName: "photo")!
-                
                 let result = CaptureResult(fileData: fileData, thumbnail: thumbnail)
-                self.capturedImage = thumbnail
-                self.photoContinuation?.resume(returning: result)
-                self.photoContinuation = nil
+                
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.capturedImage = thumbnail
+                    self.photoContinuation?.resume(returning: result)
+                    self.photoContinuation = nil
+                }
             }
         }
     }
