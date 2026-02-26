@@ -7,6 +7,7 @@ enum APIError: LocalizedError {
     case unauthorized
     case forbidden
     case notFound
+    case conflict(String)
     case validationFailed([String: [String]])
     case rateLimited
     case serverError(Int)
@@ -26,6 +27,8 @@ enum APIError: LocalizedError {
             return "You don't have permission to perform this action"
         case .notFound:
             return "Resource not found"
+        case .conflict(let message):
+            return message
         case .validationFailed(let errors):
             let messages = errors.flatMap { $0.value }.joined(separator: ", ")
             return messages.isEmpty ? "Validation failed" : messages
@@ -41,6 +44,11 @@ enum APIError: LocalizedError {
             return "Unknown error (\(code))"
         }
     }
+}
+
+/// Generic error response from server: `{ "error": "message" }`
+struct ErrorResponse: Decodable {
+    let error: String
 }
 
 /// Validation error response from server

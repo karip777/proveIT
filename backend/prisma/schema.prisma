@@ -20,17 +20,25 @@ datasource db {
 // Created via database trigger when a new user signs up
 
 model Profile {
-  id                 String   @id @db.Uuid // References auth.users.id
-  displayName        String?  @map("display_name")
-  avatarUrl          String?  @map("avatar_url")
-  isAnonymous        Boolean  @default(false) @map("is_anonymous")
-  attributionDefault Boolean  @default(true) @map("attribution_default")
-  createdAt          DateTime @default(now()) @map("created_at")
-  updatedAt          DateTime @updatedAt @map("updated_at")
+  id                   String    @id @db.Uuid // References auth.users.id
+  username             String?   @unique
+  displayName          String?   @map("display_name")
+  avatarUrl            String?   @map("avatar_url")
+  role                 String    @default("user") // user | moderator | admin
+  isAnonymous          Boolean   @default(false) @map("is_anonymous")
+  attributionDefault   Boolean   @default(true) @map("attribution_default")
+  suspendedAt          DateTime? @map("suspended_at")
+  usernameChangedAt    DateTime? @map("username_changed_at")
+  displayNameChangedAt DateTime? @map("display_name_changed_at")
+  emailChangedAt       DateTime? @map("email_changed_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
 
   // Relations
-  devices  Device[]
-  captures Capture[]
+  devices          Device[]
+  captures         Capture[]
+  reportsFiled     ModerationItem[] @relation("reporter")
+  reportsReviewed  ModerationItem[] @relation("reviewer")
 
   @@map("profiles")
 }
@@ -102,6 +110,9 @@ model Capture {
   // Attribution — whether the author's name appears on the public verification page
   showAttribution Boolean @default(false) @map("show_attribution")
 
+  // Moderation — set when hidden by admin/moderator
+  hiddenAt DateTime? @map("hidden_at")
+
   // Optional location
   latitude  Float?
   longitude Float?
@@ -136,7 +147,50 @@ model VerificationLog {
   @@map("verification_logs")
 }
 
+// ==================== Moderation ====================
+
+model ModerationItem {
+  id          String               @id @default(uuid()) @db.Uuid
+  targetType  ModerationTargetType @map("target_type")
+  targetId    String               @map("target_id") @db.Uuid
+  reason      ModerationReason
+  details     String?
+  status      ModerationStatus     @default(OPEN)
+  reporterId  String?              @map("reporter_id") @db.Uuid
+  reviewedBy  String?              @map("reviewed_by") @db.Uuid
+  reviewedAt  DateTime?            @map("reviewed_at")
+  actionTaken String?              @map("action_taken")
+  createdAt   DateTime             @default(now()) @map("created_at")
+
+  reporter Profile? @relation("reporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  reviewer Profile? @relation("reviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([targetType, targetId])
+  @@index([reporterId])
+  @@map("moderation_items")
+}
+
 // ==================== Enums ====================
+
+enum ModerationTargetType {
+  CAPTURE
+  PROFILE
+}
+
+enum ModerationReason {
+  INAPPROPRIATE
+  SPAM
+  IMPERSONATION
+  COPYRIGHT
+  OTHER
+}
+
+enum ModerationStatus {
+  OPEN
+  REVIEWED
+  DISMISSED
+}
 
 enum VerificationStatus {
   PENDING

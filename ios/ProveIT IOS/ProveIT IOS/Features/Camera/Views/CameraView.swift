@@ -245,13 +245,13 @@ struct CameraView: View {
     }
     
     private var zoomDisplayText: String {
-        let zoom = cameraManager.currentZoom
-        if zoom < 1.0 {
-            return String(format: "%.1fx", zoom)
-        } else if zoom == floor(zoom) {
-            return String(format: "%.0fx", zoom)
+        let userZoom = cameraManager.currentZoom / cameraManager.wideAngleZoomFactor
+        if userZoom < 1.0 {
+            return String(format: "%.1fx", userZoom)
+        } else if userZoom == floor(userZoom) {
+            return String(format: "%.0fx", userZoom)
         } else {
-            return String(format: "%.1fx", zoom)
+            return String(format: "%.1fx", userZoom)
         }
     }
     
@@ -262,12 +262,12 @@ struct CameraView: View {
             ForEach(cameraManager.availableZoomFactors, id: \.self) { factor in
                 ZoomButton(
                     factor: factor,
+                    wideAngleBase: cameraManager.wideAngleZoomFactor,
                     isSelected: isZoomSelected(factor),
                     action: {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             cameraManager.setZoom(factor)
                         }
-                        // Light haptic feedback
                         let impact = UIImpactFeedbackGenerator(style: .light)
                         impact.impactOccurred()
                     }
@@ -688,8 +688,14 @@ struct RecordButton: View {
 
 struct ZoomButton: View {
     let factor: CGFloat
+    let wideAngleBase: CGFloat
     let isSelected: Bool
     let action: () -> Void
+    
+    /// User-facing zoom value: device factor divided by the wide-angle base
+    private var userZoom: CGFloat {
+        factor / wideAngleBase
+    }
     
     var body: some View {
         Button(action: action) {
@@ -706,12 +712,14 @@ struct ZoomButton: View {
     }
     
     private var displayText: String {
-        if factor < 1.0 {
-            return String(format: "%.1f", factor)
-        } else if factor == floor(factor) {
-            return String(format: "%.0f", factor)
+        let z = userZoom
+        if z < 1.0 {
+            // e.g. "0.5" for ultra-wide
+            return String(format: ".%0.f", z * 10)
+        } else if z == floor(z) {
+            return String(format: "%.0f", z)
         } else {
-            return String(format: "%.1f", factor)
+            return String(format: "%.1f", z)
         }
     }
 }

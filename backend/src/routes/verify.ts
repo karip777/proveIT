@@ -27,11 +27,17 @@ downloadRouter.get('/:id', async (req, res) => {
         fileHash: true,
         verified: true,
         verificationStatus: true,
+        hiddenAt: true,
       },
     });
 
     if (!capture) {
       res.status(404).send('Capture not found');
+      return;
+    }
+
+    if (capture.hiddenAt) {
+      res.status(410).send('This content has been removed');
       return;
     }
 
@@ -70,6 +76,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
         verified: true,
         verificationStatus: true,
         showAttribution: true,
+        hiddenAt: true,
         latitude: true,
         longitude: true,
         c2paEnabled: true,
@@ -78,7 +85,9 @@ verifyPageRouter.get('/:id', async (req, res) => {
         c2paTimestamp: true,
         profile: {
           select: {
+            username: true,
             displayName: true,
+            suspendedAt: true,
           },
         },
         verificationLog: {
@@ -98,13 +107,21 @@ verifyPageRouter.get('/:id', async (req, res) => {
       return;
     }
 
+    if (capture.hiddenAt || capture.profile.suspendedAt) {
+      res.status(410).send(renderRemovedPage());
+      return;
+    }
+
     const wordCode = threeWordCode(capture.fileHash);
     const fileUrl = getPublicUrl(capture.filePath);
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING';
 
     const capturedBy = capture.showAttribution
-      ? (capture.profile.displayName || undefined)
+      ? (capture.profile.username || capture.profile.displayName || undefined)
+      : undefined;
+    const authorUsername = capture.showAttribution
+      ? (capture.profile.username || undefined)
       : undefined;
 
     res.send(renderVerificationPage({
@@ -121,6 +138,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
       latitude: capture.latitude,
       longitude: capture.longitude,
       capturedBy,
+      authorUsername,
       checks: capture.verificationLog,
       c2pa: capture.c2paEnabled ? {
         enabled: true,
@@ -154,12 +172,16 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         uploadedAt: true,
         verified: true,
         verificationStatus: true,
+        hiddenAt: true,
         latitude: true,
         longitude: true,
         c2paEnabled: true,
         c2paClaimGenerator: true,
         c2paCertIssuer: true,
         c2paTimestamp: true,
+        profile: {
+          select: { suspendedAt: true },
+        },
         verificationLog: {
           orderBy: { checkedAt: 'desc' },
           take: 10,
@@ -167,7 +189,6 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
             checkName: true,
             passed: true,
             checkedAt: true,
-            details: true,
           },
         },
       },
@@ -175,6 +196,11 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
 
     if (!capture) {
       res.status(404).json({ error: 'Capture not found' });
+      return;
+    }
+
+    if (capture.hiddenAt || capture.profile.suspendedAt) {
+      res.status(410).json({ error: 'This content has been removed' });
       return;
     }
 
@@ -232,6 +258,7 @@ interface VerificationPageData {
   latitude: number | null;
   longitude: number | null;
   capturedBy?: string;
+  authorUsername?: string;
   checks: { checkName: string; passed: boolean; checkedAt: Date }[];
   c2pa?: {
     enabled: boolean;
@@ -335,6 +362,13 @@ function renderVerificationPage(data: VerificationPageData): string {
       max-width: 60%;
       overflow-wrap: break-word;
     }
+    .author-link {
+      color: #22c55e;
+      font-weight: 600;
+      text-decoration: none;
+      transition: color 0.15s;
+    }
+    .author-link:hover { color: #16a34a; text-decoration: underline; }
     .hash-value {
       font-family: 'SF Mono', 'Fira Code', monospace;
       font-size: 11px;
@@ -346,28 +380,6 @@ function renderVerificationPage(data: VerificationPageData): string {
       margin-top: 12px;
       border: 1px solid #262626;
     }
-    .checks {
-      margin-top: 16px;
-      padding-top: 16px;
-      border-top: 1px solid #262626;
-    }
-    .checks h3 {
-      font-size: 13px;
-      font-weight: 600;
-      color: #a3a3a3;
-      margin-bottom: 8px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    .check-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 0;
-      font-size: 13px;
-    }
-    .check-pass { color: #22c55e; }
-    .check-fail { color: #ef4444; }
     .c2pa-badge {
       margin-top: 16px;
       padding: 14px;
@@ -463,7 +475,11 @@ function renderVerificationPage(data: VerificationPageData): string {
           ${data.capturedBy ? `
           <div class="detail-row">
             <span class="detail-label">Captured by</span>
-            <span class="detail-value">${escapeHtml(data.capturedBy)}</span>
+            <span class="detail-value">${
+              data.authorUsername
+                ? `<a href="/author/${escapeHtml(data.authorUsername)}" class="author-link">${escapeHtml(data.capturedBy)}</a>`
+                : escapeHtml(data.capturedBy)
+            }</span>
           </div>` : ''}
           <div class="detail-row">
             <span class="detail-label">Captured</span>
@@ -514,16 +530,6 @@ function renderVerificationPage(data: VerificationPageData): string {
             </div>` : ''}
           </div>
           <div class="c2pa-note">This image contains an embedded C2PA manifest verifiable by Adobe Content Authenticity tools.</div>
-        </div>` : ''}
-
-        ${data.checks.length > 0 ? `
-        <div class="checks">
-          <h3>Verification Checks</h3>
-          ${data.checks.map((check) => `
-          <div class="check-item">
-            <span class="${check.passed ? 'check-pass' : 'check-fail'}">${check.passed ? '&#x2713;' : '&#x2717;'}</span>
-            <span>${escapeHtml(check.checkName.replace(/_/g, ' '))}</span>
-          </div>`).join('')}
         </div>` : ''}
 
         ${data.isVerified ? `
@@ -624,6 +630,50 @@ function renderErrorPage(): string {
       <h1>Something went wrong</h1>
       <p>Please try again later.</p>
       <a href="/" class="back-link">Go Home</a>
+    </div>
+  </div>
+  ${renderFooter()}
+</body>
+</html>`;
+}
+
+function renderRemovedPage(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Content Removed — ProveIT</title>
+  <style>
+    ${sharedStyles()}
+    .removed {
+      text-align: center;
+      padding: 80px 0;
+    }
+    .removed-icon { font-size: 48px; margin-bottom: 16px; }
+    .removed h1 { font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 8px; }
+    .removed p { font-size: 14px; color: #737373; margin-bottom: 24px; max-width: 400px; margin-left: auto; margin-right: auto; line-height: 1.6; }
+    .back-link {
+      display: inline-block;
+      padding: 10px 24px;
+      background: #22c55e;
+      color: #000;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+    }
+    .back-link:hover { background: #16a34a; text-decoration: none; }
+  </style>
+</head>
+<body>
+  ${renderNav()}
+  <div class="container">
+    <div class="removed">
+      <div class="removed-icon">&#x1F6AB;</div>
+      <h1>Content Removed</h1>
+      <p>This capture has been removed for violating our community guidelines. If you believe this is an error, please contact support.</p>
+      <a href="/" class="back-link">Go to Verification Lookup</a>
     </div>
   </div>
   ${renderFooter()}

@@ -10,6 +10,10 @@ struct ProfileView: View {
     @State private var showingDeleteAccountAlert = false
     @State private var showingUpgradeSheet = false
     @State private var isDeleting = false
+    @State private var deletePassword = ""
+    @State private var usernameInput = ""
+    @State private var isSavingUsername = false
+    @State private var usernameError: String?
     
     var body: some View {
         NavigationStack {
@@ -24,6 +28,13 @@ struct ProfileView: View {
                 // Profile header
                 Section {
                     profileHeader
+                }
+                
+                // Username (registered users only)
+                if !authManager.isAnonymous {
+                    Section("Username") {
+                        usernameSection
+                    }
                 }
                 
                 // Stats
@@ -61,12 +72,15 @@ struct ProfileView: View {
                 Text("Are you sure you want to log out?")
             }
             .alert("Delete Account", isPresented: $showingDeleteAccountAlert) {
-                Button("Cancel", role: .cancel) {}
+                SecureField("Enter your password", text: $deletePassword)
+                Button("Cancel", role: .cancel) {
+                    deletePassword = ""
+                }
                 Button("Delete", role: .destructive) {
                     deleteAccount()
                 }
             } message: {
-                Text("This will permanently delete your account and all captures. This action cannot be undone.")
+                Text("Enter your password to permanently delete your account and all captures. This action cannot be undone.")
             }
             .sheet(isPresented: $showingUpgradeSheet) {
                 UpgradeAccountView()
@@ -142,15 +156,92 @@ struct ProfileView: View {
                 } else {
                     Text(authManager.currentUser?.displayNameOrEmail ?? "User")
                         .font(Theme.Typography.title3)
-                    Text(authManager.currentUser?.email ?? "")
-                        .font(Theme.Typography.subheadline)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                    HStack(spacing: 4) {
+                        Text(authManager.currentUser?.email ?? "")
+                            .font(Theme.Typography.subheadline)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                        if authManager.isEmailConfirmed {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.green)
+                        }
+                    }
                 }
             }
             
             Spacer()
         }
         .padding(.vertical, Theme.Spacing.xs)
+    }
+    
+    // MARK: - Username Section
+    
+    private var usernameSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                TextField("Choose a username", text: $usernameInput)
+                    .textContentType(.username)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .disabled(!(authManager.currentUser?.canChangeUsername ?? true))
+                
+                if isSavingUsername {
+                    ProgressView()
+                        .scaleEffect(0.8)
+                } else if usernameInput != (authManager.currentUser?.username ?? "") && usernameInput.count >= 3
+                            && (authManager.currentUser?.canChangeUsername ?? true) {
+                    Button("Save") {
+                        saveUsername()
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+            }
+            
+            if let user = authManager.currentUser, !user.canChangeUsername {
+                Text("Can be changed again in \(user.daysUntilUsernameChange) day\(user.daysUntilUsernameChange == 1 ? "" : "s")")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if let error = usernameError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            } else {
+                Text("3–30 characters. Letters, numbers, and underscores only. Can be changed once every 30 days.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .onAppear {
+            usernameInput = authManager.currentUser?.username ?? ""
+        }
+    }
+    
+    private func saveUsername() {
+        let trimmed = usernameInput.trimmingCharacters(in: .whitespaces)
+        let pattern = /^[a-zA-Z0-9_]{3,30}$/
+        guard trimmed.wholeMatch(of: pattern) != nil else {
+            usernameError = "Username must be 3–30 characters: letters, numbers, or underscores."
+            return
+        }
+        
+        usernameError = nil
+        isSavingUsername = true
+        
+        Task {
+            do {
+                let response = try await APIClient.shared.request(
+                    .updateProfile(displayName: nil, avatarURL: nil, username: trimmed),
+                    responseType: UserProfileResponse.self
+                )
+                authManager.updateCurrentUser { $0.username = response.user.username }
+                usernameInput = response.user.username ?? trimmed
+            } catch let apiError as APIError {
+                usernameError = apiError.errorDescription ?? "Failed to save username."
+            } catch {
+                usernameError = "Failed to save username."
+            }
+            isSavingUsername = false
+        }
     }
     
     // MARK: - Stats Section
@@ -187,6 +278,15 @@ struct ProfileView: View {
                 NotificationSettingsView()
             } label: {
                 Label("Notifications", systemImage: "bell")
+            }
+            
+            if !authManager.isAnonymous {
+                NavigationLink {
+                    AccountSettingsView()
+                        .environmentObject(authManager)
+                } label: {
+                    Label("Account", systemImage: "person.text.rectangle")
+                }
             }
             
             NavigationLink {
@@ -269,16 +369,29 @@ struct ProfileView: View {
     // MARK: - Methods
     
     private func deleteAccount() {
+        let password = deletePassword
+        deletePassword = ""
+        
+        guard !password.isEmpty else {
+            appState.showError("Password is required to delete your account.")
+            return
+        }
+        
         isDeleting = true
         
         Task {
             do {
                 _ = try await APIClient.shared.request(
-                    .deleteAccount,
+                    .deleteAccount(password: password),
                     responseType: EmptyResponse.self
                 )
                 
                 await authManager.logout()
+            } catch let apiError as APIError {
+                await MainActor.run {
+                    isDeleting = false
+                    appState.showError(apiError.errorDescription ?? "Failed to delete account.")
+                }
             } catch {
                 await MainActor.run {
                     isDeleting = false
@@ -355,7 +468,7 @@ struct PrivacySettingsView: View {
                             saveAttributionDefault(newValue)
                         }
                 } footer: {
-                    Text("When enabled, your display name will appear as the author on the public verification page. You can override this per capture.")
+                    Text("When enabled, your username will appear as the author on the public verification page. You can override this per capture.")
                 }
             }
         }
@@ -469,6 +582,248 @@ struct FAQDetailView: View {
         }
         .navigationTitle("FAQ")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Account Settings View
+
+struct AccountSettingsView: View {
+    @EnvironmentObject var authManager: AuthManager
+    
+    @State private var displayNameInput = ""
+    @State private var emailInput = ""
+    @State private var currentPassword = ""
+    @State private var newPassword = ""
+    @State private var confirmNewPassword = ""
+    
+    @State private var isSavingName = false
+    @State private var isSavingEmail = false
+    @State private var isSavingPassword = false
+    
+    @State private var nameMessage: (String, Bool)?  // (message, isError)
+    @State private var emailMessage: (String, Bool)?
+    @State private var passwordMessage: (String, Bool)?
+    
+    @State private var isResendingConfirmation = false
+    
+    var body: some View {
+        List {
+            // Email verification banner
+            if !authManager.isEmailConfirmed {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text("Email not verified")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        Text("Check your inbox for a confirmation link, or resend it below.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        
+                        Button {
+                            resendConfirmation()
+                        } label: {
+                            if isResendingConfirmation {
+                                ProgressView().scaleEffect(0.8)
+                            } else {
+                                Text("Resend Confirmation Email")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                        }
+                        .disabled(isResendingConfirmation)
+                    }
+                }
+            }
+            
+            // Display Name
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    TextField("Display Name", text: $displayNameInput)
+                        .textContentType(.name)
+                    
+                    if let user = authManager.currentUser, !user.canChangeDisplayName {
+                        Text("Can be changed again in \(user.daysUntilDisplayNameChange) day\(user.daysUntilDisplayNameChange == 1 ? "" : "s")")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    
+                    if let (msg, isErr) = nameMessage {
+                        Text(msg)
+                            .font(.caption)
+                            .foregroundStyle(isErr ? .red : .green)
+                    }
+                }
+                
+                if displayNameInput != (authManager.currentUser?.displayName ?? "") && !displayNameInput.isEmpty {
+                    Button {
+                        saveDisplayName()
+                    } label: {
+                        if isSavingName {
+                            ProgressView().scaleEffect(0.8)
+                        } else {
+                            Text("Save Display Name")
+                        }
+                    }
+                    .disabled(isSavingName || !(authManager.currentUser?.canChangeDisplayName ?? true))
+                }
+            } header: {
+                Text("Display Name")
+            } footer: {
+                Text("Shown on your profile. Can be changed once every 30 days.")
+            }
+            
+            // Email
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    TextField("New email", text: $emailInput)
+                        .textContentType(.emailAddress)
+                        .keyboardType(.emailAddress)
+                        .autocapitalization(.none)
+                        .autocorrectionDisabled()
+                    
+                    if let user = authManager.currentUser, !user.canChangeEmail {
+                        Text("Can be changed again in \(user.daysUntilEmailChange) day\(user.daysUntilEmailChange == 1 ? "" : "s")")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    
+                    if let (msg, isErr) = emailMessage {
+                        Text(msg)
+                            .font(.caption)
+                            .foregroundStyle(isErr ? .red : .green)
+                    }
+                }
+                
+                if emailInput != (authManager.currentUser?.email ?? "") && emailInput.contains("@") {
+                    Button {
+                        saveEmail()
+                    } label: {
+                        if isSavingEmail {
+                            ProgressView().scaleEffect(0.8)
+                        } else {
+                            Text("Update Email")
+                        }
+                    }
+                    .disabled(isSavingEmail || !(authManager.currentUser?.canChangeEmail ?? true))
+                }
+            } header: {
+                Text("Email")
+            } footer: {
+                Text("A confirmation link will be sent to the new email. Can be changed once every 30 days.")
+            }
+            
+            // Change Password
+            Section {
+                SecureField("Current Password", text: $currentPassword)
+                    .textContentType(.password)
+                
+                SecureField("New Password", text: $newPassword)
+                    .textContentType(.newPassword)
+                
+                SecureField("Confirm New Password", text: $confirmNewPassword)
+                    .textContentType(.newPassword)
+                
+                if let (msg, isErr) = passwordMessage {
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundStyle(isErr ? .red : .green)
+                }
+                
+                if !currentPassword.isEmpty && newPassword.count >= 8 && newPassword == confirmNewPassword {
+                    Button {
+                        savePassword()
+                    } label: {
+                        if isSavingPassword {
+                            ProgressView().scaleEffect(0.8)
+                        } else {
+                            Text("Update Password")
+                        }
+                    }
+                    .disabled(isSavingPassword)
+                }
+            } header: {
+                Text("Change Password")
+            } footer: {
+                Text("Enter your current password and a new password (minimum 8 characters).")
+            }
+        }
+        .navigationTitle("Account")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            displayNameInput = authManager.currentUser?.displayName ?? ""
+            emailInput = authManager.currentUser?.email ?? ""
+        }
+    }
+    
+    // MARK: - Actions
+    
+    private func saveDisplayName() {
+        let trimmed = displayNameInput.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        
+        isSavingName = true
+        nameMessage = nil
+        Task {
+            do {
+                let response = try await APIClient.shared.request(
+                    .updateProfile(displayName: trimmed, avatarURL: nil),
+                    responseType: UserProfileResponse.self
+                )
+                authManager.updateCurrentUser { $0 = response.user }
+                nameMessage = ("Display name updated.", false)
+            } catch {
+                nameMessage = (error.localizedDescription, true)
+            }
+            isSavingName = false
+        }
+    }
+    
+    private func saveEmail() {
+        let trimmed = emailInput.trimmingCharacters(in: .whitespaces).lowercased()
+        guard trimmed.contains("@") else { return }
+        
+        isSavingEmail = true
+        emailMessage = nil
+        Task {
+            do {
+                try await authManager.changeEmail(newEmail: trimmed)
+                emailMessage = ("Confirmation link sent to \(trimmed).", false)
+            } catch {
+                emailMessage = (error.localizedDescription, true)
+            }
+            isSavingEmail = false
+        }
+    }
+    
+    private func savePassword() {
+        guard !currentPassword.isEmpty, newPassword.count >= 8, newPassword == confirmNewPassword else { return }
+        
+        isSavingPassword = true
+        passwordMessage = nil
+        Task {
+            do {
+                try await authManager.changePassword(currentPassword: currentPassword, newPassword: newPassword)
+                currentPassword = ""
+                newPassword = ""
+                confirmNewPassword = ""
+                passwordMessage = ("Password updated successfully.", false)
+            } catch {
+                passwordMessage = (error.localizedDescription, true)
+            }
+            isSavingPassword = false
+        }
+    }
+    
+    private func resendConfirmation() {
+        isResendingConfirmation = true
+        Task {
+            do {
+                try await authManager.resendConfirmationEmail()
+            } catch {}
+            isResendingConfirmation = false
+        }
     }
 }
 

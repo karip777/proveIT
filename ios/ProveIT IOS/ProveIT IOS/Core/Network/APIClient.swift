@@ -180,12 +180,18 @@ final class APIClient: Sendable {
             throw APIError.forbidden
         case 404:
             throw APIError.notFound
+        case 409:
+            let message = (try? decoder.decode(ErrorResponse.self, from: data))?.error ?? "Conflict"
+            throw APIError.conflict(message)
         case 422:
             if let error = try? decoder.decode(ValidationError.self, from: data) {
                 throw APIError.validationFailed(error.errors)
             }
             throw APIError.validationFailed([:])
         case 429:
+            if let body = try? decoder.decode(ErrorResponse.self, from: data) {
+                throw APIError.conflict(body.error)
+            }
             throw APIError.rateLimited
         case 500...599:
             throw APIError.serverError(response.statusCode)

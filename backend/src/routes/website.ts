@@ -28,13 +28,15 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
   }
 
   try {
+    const visibleFilter = { hiddenAt: null, profile: { suspendedAt: null } };
+
     // ------------------------------------------------------------------
     // Strategy 1: UUID – direct capture ID
     // ------------------------------------------------------------------
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (uuidRegex.test(rawQuery)) {
-      const exists = await prisma.capture.findUnique({
-        where: { id: rawQuery },
+      const exists = await prisma.capture.findFirst({
+        where: { id: rawQuery, ...visibleFilter },
         select: { id: true },
       });
       if (exists) {
@@ -50,8 +52,8 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
       /verify\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i,
     );
     if (urlMatch) {
-      const exists = await prisma.capture.findUnique({
-        where: { id: urlMatch[1] },
+      const exists = await prisma.capture.findFirst({
+        where: { id: urlMatch[1], ...visibleFilter },
         select: { id: true },
       });
       if (exists) {
@@ -71,7 +73,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
       // Fetch captures that passed at least the hash integrity check.
       // PENDING = hash matched but HMAC sig didn't; VERIFIED = both passed.
       const captures = await prisma.capture.findMany({
-        where: { verificationStatus: { in: ['VERIFIED', 'PENDING'] } },
+        where: { verificationStatus: { in: ['VERIFIED', 'PENDING'] }, ...visibleFilter },
         select: { id: true, fileHash: true },
       });
 
@@ -92,7 +94,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
     const hexRegex = /^[0-9a-f]{12,64}$/i;
     if (hexRegex.test(rawQuery)) {
       const capture = await prisma.capture.findFirst({
-        where: { fileHash: { startsWith: rawQuery.toLowerCase() } },
+        where: { fileHash: { startsWith: rawQuery.toLowerCase() }, ...visibleFilter },
         select: { id: true },
       });
       if (capture) {

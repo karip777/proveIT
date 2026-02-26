@@ -12,8 +12,10 @@ enum APIEndpoint {
     // MARK: - User
     case getProfile
     case getPublicProfile(userId: String)
-    case updateProfile(displayName: String?, avatarURL: String?, attributionDefault: Bool? = nil)
-    case deleteAccount
+    case updateProfile(displayName: String?, avatarURL: String?, username: String? = nil, attributionDefault: Bool? = nil)
+    case deleteAccount(password: String)
+    case emailChanged
+    case changePassword(currentPassword: String, newPassword: String)
     
     // MARK: - Captures (User's own captures)
     case uploadCapture
@@ -26,6 +28,9 @@ enum APIEndpoint {
     case getFeed(page: Int, limit: Int)
     case getFeedCapture(id: String)
     case getUserCaptures(userId: String, page: Int, limit: Int)
+    
+    // MARK: - Moderation
+    case reportContent(targetType: ReportTargetType, targetId: String, reason: ReportReason, details: String?)
     
     // MARK: - Properties
     
@@ -50,6 +55,10 @@ enum APIEndpoint {
             return "/users/me"
         case .deleteAccount:
             return "/users/me"
+        case .emailChanged:
+            return "/users/me/email-changed"
+        case .changePassword:
+            return "/users/me/change-password"
             
         // Captures
         case .uploadCapture:
@@ -70,12 +79,16 @@ enum APIEndpoint {
             return "/feed/\(id)"
         case .getUserCaptures(let userId, let page, let limit):
             return "/users/\(userId)/captures?page=\(page)&limit=\(limit)"
+            
+        // Moderation
+        case .reportContent:
+            return "/report"
         }
     }
     
     var method: HTTPMethod {
         switch self {
-        case .syncProfile, .registerDevice, .uploadCapture:
+        case .syncProfile, .registerDevice, .uploadCapture, .emailChanged, .changePassword, .reportContent:
             return .post
         case .deleteAccount, .deleteCapture, .deleteDevice:
             return .delete
@@ -103,8 +116,14 @@ enum APIEndpoint {
             return SyncProfileRequest(displayName: displayName, isAnonymous: isAnonymous)
         case .registerDevice(let deviceInfo):
             return deviceInfo
-        case .updateProfile(let displayName, let avatarURL, let attributionDefault):
-            return UpdateProfileRequest(displayName: displayName, avatarUrl: avatarURL, attributionDefault: attributionDefault)
+        case .updateProfile(let displayName, let avatarURL, let username, let attributionDefault):
+            return UpdateProfileRequest(displayName: displayName, avatarUrl: avatarURL, username: username, attributionDefault: attributionDefault)
+        case .changePassword(let currentPassword, let newPassword):
+            return ChangePasswordRequest(currentPassword: currentPassword, newPassword: newPassword)
+        case .deleteAccount(let password):
+            return DeleteAccountRequest(password: password)
+        case .reportContent(let targetType, let targetId, let reason, let details):
+            return ReportRequest(targetType: targetType.rawValue, targetId: targetId, reason: reason.rawValue, details: details)
         default:
             return nil
         }
@@ -131,5 +150,47 @@ struct SyncProfileRequest: Encodable {
 struct UpdateProfileRequest: Encodable {
     let displayName: String?
     let avatarUrl: String?
+    let username: String?
     let attributionDefault: Bool?
+}
+
+struct ChangePasswordRequest: Encodable {
+    let currentPassword: String
+    let newPassword: String
+}
+
+struct DeleteAccountRequest: Encodable {
+    let password: String
+}
+
+enum ReportTargetType: String, CaseIterable {
+    case capture = "CAPTURE"
+    case profile = "PROFILE"
+}
+
+enum ReportReason: String, CaseIterable, Identifiable {
+    case inappropriate = "INAPPROPRIATE"
+    case spam = "SPAM"
+    case impersonation = "IMPERSONATION"
+    case copyright = "COPYRIGHT"
+    case other = "OTHER"
+    
+    var id: String { rawValue }
+    
+    var displayName: String {
+        switch self {
+        case .inappropriate: return "Inappropriate Content"
+        case .spam: return "Spam"
+        case .impersonation: return "Impersonation"
+        case .copyright: return "Copyright Violation"
+        case .other: return "Other"
+        }
+    }
+}
+
+struct ReportRequest: Encodable {
+    let targetType: String
+    let targetId: String
+    let reason: String
+    let details: String?
 }

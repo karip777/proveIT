@@ -64,11 +64,15 @@ feedRouter.get('/', async (req, res, next) => {
     const limit = Math.min(parseInt(req.query.limit as string) || 20, 50);
     const skip = (page - 1) * limit;
     
+    const feedWhere = {
+      verified: true,
+      hiddenAt: null,
+      profile: { suspendedAt: null },
+    };
+
     const [captures, total] = await Promise.all([
       prisma.capture.findMany({
-        where: {
-          verified: true,
-        },
+        where: feedWhere,
         include: {
           device: {
             select: { deviceName: true },
@@ -82,7 +86,7 @@ feedRouter.get('/', async (req, res, next) => {
         take: limit,
       }),
       prisma.capture.count({
-        where: { verified: true },
+        where: feedWhere,
       }),
     ]);
     
@@ -111,6 +115,8 @@ feedRouter.get('/:id', async (req, res, next) => {
       where: {
         id: req.params.id,
         verified: true,
+        hiddenAt: null,
+        profile: { suspendedAt: null },
       },
       include: {
         device: {

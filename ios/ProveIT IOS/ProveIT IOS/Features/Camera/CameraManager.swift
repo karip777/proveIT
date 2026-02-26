@@ -44,6 +44,10 @@ final class CameraManager: NSObject, ObservableObject {
     @Published private(set) var maxZoom: CGFloat = 10.0
     @Published private(set) var availableZoomFactors: [CGFloat] = [1.0, 2.0]
     
+    /// The device zoom factor that corresponds to the wide-angle lens ("1x" in user terms).
+    /// On multi-lens phones this is the first switch-over factor; on single-lens it's 1.0.
+    private(set) var wideAngleZoomFactor: CGFloat = 1.0
+    
     // Focus & exposure state for UI
     @Published private(set) var focusPoint: CGPoint?
     @Published private(set) var focusViewPoint: CGPoint?
@@ -326,43 +330,70 @@ final class CameraManager: NSObject, ObservableObject {
         minZoom = device.minAvailableVideoZoomFactor
         maxZoom = min(device.maxAvailableVideoZoomFactor, 15.0)
         
-        var presets: [CGFloat] = []
-        
         let switchOverFactors = device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
         
-        if minZoom < 1.0 {
+        // On triple/dual-wide cameras, device zoom 1.0 = ultra-wide.
+        // The first switch-over is where the wide-angle lens begins, which users call "1x".
+        let hasUltraWide = device.deviceType == .builtInTripleCamera
+                        || device.deviceType == .builtInDualWideCamera
+        
+        if hasUltraWide, let firstSwitch = switchOverFactors.first {
+            wideAngleZoomFactor = firstSwitch
+        } else {
+            wideAngleZoomFactor = 1.0
+        }
+        
+        var presets: [CGFloat] = []
+        
+        // Ultra-wide preset (device min zoom → user "0.5x")
+        if hasUltraWide {
             presets.append(minZoom)
         }
         
-        presets.append(1.0)
+        // Wide-angle preset (user "1x")
+        presets.append(wideAngleZoomFactor)
         
-        for factor in switchOverFactors where factor > 1.0 && factor <= maxZoom {
-            if !presets.contains(factor) {
-                presets.append(factor)
+        // Telephoto switch-over points
+        let telephotoFactors = switchOverFactors.filter { $0 > wideAngleZoomFactor && $0 <= maxZoom }
+        
+        // If the gap between wide and the first telephoto is large (> 2x user),
+        // insert a "2x" digital zoom preset — matching the native Camera app behavior.
+        if let firstTelephoto = telephotoFactors.first {
+            let telephotoUserZoom = firstTelephoto / wideAngleZoomFactor
+            if telephotoUserZoom > 2.5 {
+                let twoXDevice = wideAngleZoomFactor * 2.0
+                presets.append(twoXDevice)
             }
+            presets.append(firstTelephoto)
         }
         
-        if !presets.contains(2.0) && maxZoom >= 2.0 {
-            presets.append(2.0)
-        }
-        
-        if maxZoom >= 5.0 && !presets.contains(5.0) {
-            presets.append(5.0)
+        // Single-lens fallback: add a 2x digital zoom
+        if presets.count < 2 && maxZoom >= wideAngleZoomFactor * 2.0 {
+            presets.append(wideAngleZoomFactor * 2.0)
         }
         
         presets.sort()
-        if presets.count > 5 { presets = Array(presets.prefix(5)) }
-        
         availableZoomFactors = presets
-        currentZoom = 1.0
-        lastZoomFactor = 1.0
+        currentZoom = wideAngleZoomFactor
+        lastZoomFactor = wideAngleZoomFactor
     }
     
-    /// Sets device zoom to 1x immediately during session configuration (called on sessionQueue)
+    /// Sets device zoom to the wide-angle lens during session configuration (called on sessionQueue)
     private func applyInitialZoom(to device: AVCaptureDevice) {
+        let hasUltraWide = device.deviceType == .builtInTripleCamera
+                        || device.deviceType == .builtInDualWideCamera
+        let switchOvers = device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+        
+        let initialZoom: CGFloat
+        if hasUltraWide, let firstSwitch = switchOvers.first {
+            initialZoom = firstSwitch
+        } else {
+            initialZoom = 1.0
+        }
+        
         do {
             try device.lockForConfiguration()
-            device.videoZoomFactor = 1.0
+            device.videoZoomFactor = initialZoom
             device.unlockForConfiguration()
         } catch {
             print("Initial zoom error: \(error)")

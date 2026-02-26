@@ -3,7 +3,6 @@ import { User } from '@supabase/supabase-js';
 import { verifySupabaseToken, getUserProfile } from '../lib/supabase';
 import { ApiError } from '../lib/errors';
 
-// Extend Express Request type
 declare global {
   namespace Express {
     interface Request {
@@ -12,13 +11,29 @@ declare global {
         id: string;
         displayName: string | null;
         avatarUrl: string | null;
+        role: string;
+        suspendedAt: Date | null;
       };
     }
   }
 }
 
+async function loadProfile(req: Request): Promise<void> {
+  const profile = await getUserProfile(req.user!.id);
+  if (profile) {
+    req.userProfile = {
+      id: profile.id,
+      displayName: profile.display_name,
+      avatarUrl: profile.avatar_url,
+      role: profile.role ?? 'user',
+      suspendedAt: profile.suspended_at ? new Date(profile.suspended_at) : null,
+    };
+  }
+}
+
 /**
  * Authentication middleware using Supabase.
+ * Blocks suspended users from all authenticated actions.
  */
 export async function authenticate(
   req: Request,
@@ -40,14 +55,10 @@ export async function authenticate(
     }
 
     req.user = user;
+    await loadProfile(req);
 
-    const profile = await getUserProfile(user.id);
-    if (profile) {
-      req.userProfile = {
-        id: profile.id,
-        displayName: profile.display_name,
-        avatarUrl: profile.avatar_url,
-      };
+    if (req.userProfile?.suspendedAt) {
+      throw new ApiError(403, 'Account suspended');
     }
 
     next();
@@ -78,15 +89,7 @@ export async function optionalAuth(
 
       if (user) {
         req.user = user;
-
-        const profile = await getUserProfile(user.id);
-        if (profile) {
-          req.userProfile = {
-            id: profile.id,
-            displayName: profile.display_name,
-            avatarUrl: profile.avatar_url,
-          };
-        }
+        await loadProfile(req);
       }
     } catch {
       // Token invalid, okay for optional auth
@@ -96,4 +99,18 @@ export async function optionalAuth(
   } catch (error) {
     next(error);
   }
+}
+
+/**
+ * Role-gating middleware. Must come after `authenticate`.
+ * Returns 403 if the user's role is not in the allowed set.
+ */
+export function requireRole(...roles: string[]) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const userRole = req.userProfile?.role;
+    if (!userRole || !roles.includes(userRole)) {
+      return next(new ApiError(403, 'Insufficient permissions'));
+    }
+    next();
+  };
 }

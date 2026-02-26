@@ -5,13 +5,18 @@ import CryptoKit
 import ImageIO
 
 /// Central service for managing locally-stored captures
-/// Photos are stored on device and only uploaded when user chooses to verify & share
+/// Photos are stored on device and only uploaded when user chooses to verify & share.
+/// Storage is scoped per user — each user ID gets its own directory under `local_captures/`.
 @MainActor
 final class LocalCaptureStore: ObservableObject {
     
     // MARK: - Singleton
     
     static let shared = LocalCaptureStore()
+    
+    /// Exposed so `LocalCapture.localPath` can resolve the correct user directory
+    /// without needing an actor hop. Only mutated on the main thread.
+    nonisolated(unsafe) static var _currentUserId: String?
     
     // MARK: - Published State
     
@@ -25,10 +30,15 @@ final class LocalCaptureStore: ObservableObject {
     private let thumbnailCache = NSCache<NSString, UIImage>()
     private let fullImageCache = NSCache<NSString, UIImage>()
     
-    /// Root directory for all capture data
+    private static let rootDirectoryName = "local_captures"
+    
+    /// User-scoped directory: `Documents/local_captures/{userId}/`
     private var capturesDirectory: URL {
         let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let dir = docs.appendingPathComponent("local_captures", isDirectory: true)
+        var dir = docs.appendingPathComponent(Self.rootDirectoryName, isDirectory: true)
+        if let userId = Self._currentUserId {
+            dir = dir.appendingPathComponent(userId, isDirectory: true)
+        }
         try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -53,6 +63,29 @@ final class LocalCaptureStore: ObservableObject {
         thumbnailCache.totalCostLimit = 30 * 1024 * 1024 // 30 MB
         fullImageCache.countLimit = 5
         fullImageCache.totalCostLimit = 40 * 1024 * 1024 // 40 MB
+        // Don't load captures yet — wait for switchUser() after auth resolves
+    }
+    
+    // MARK: - User Switching
+    
+    /// Switch to a different user's capture directory.
+    /// Call when auth state changes (sign-in, sign-out, user switch).
+    func switchUser(_ userId: String?) {
+        // Save current user's metadata before switching
+        if !captures.isEmpty {
+            saveMetadata()
+        }
+        
+        // Flush caches
+        thumbnailCache.removeAllObjects()
+        fullImageCache.removeAllObjects()
+        
+        // Migrate any legacy unscoped captures into this user's directory on first run
+        if let userId {
+            migrateUnscopedCaptures(to: userId)
+        }
+        
+        Self._currentUserId = userId
         loadCaptures()
     }
     
@@ -392,6 +425,57 @@ final class LocalCaptureStore: ObservableObject {
         guard let data = try? encoder.encode(captures) else { return }
         try? data.write(to: metadataPath, options: .atomic)
     }
+    
+    // MARK: - Migration
+    
+    /// Moves captures from the legacy unscoped `local_captures/` directory
+    /// into the user-scoped `local_captures/{userId}/` directory.
+    /// Runs once per user — skips if the user's directory already has metadata.
+    private func migrateUnscopedCaptures(to userId: String) {
+        let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let legacyDir = docs.appendingPathComponent(Self.rootDirectoryName, isDirectory: true)
+        let legacyMetadata = legacyDir.appendingPathComponent("metadata.json")
+        let userDir = legacyDir.appendingPathComponent(userId, isDirectory: true)
+        let userMetadata = userDir.appendingPathComponent("metadata.json")
+        
+        guard fileManager.fileExists(atPath: legacyMetadata.path),
+              !fileManager.fileExists(atPath: userMetadata.path) else {
+            return
+        }
+        
+        try? fileManager.createDirectory(at: userDir, withIntermediateDirectories: true)
+        
+        guard let data = try? Data(contentsOf: legacyMetadata),
+              let legacyCaptures = try? decoder.decode([LocalCapture].self, from: data) else {
+            return
+        }
+        
+        for capture in legacyCaptures {
+            let src = legacyDir.appendingPathComponent(capture.fileName)
+            let dst = userDir.appendingPathComponent(capture.fileName)
+            try? fileManager.moveItem(at: src, to: dst)
+        }
+        
+        // Move thumbnails
+        let legacyThumbs = legacyDir.appendingPathComponent("thumbnails", isDirectory: true)
+        let userThumbs = userDir.appendingPathComponent("thumbnails", isDirectory: true)
+        if fileManager.fileExists(atPath: legacyThumbs.path) {
+            try? fileManager.createDirectory(at: userThumbs, withIntermediateDirectories: true)
+            if let thumbFiles = try? fileManager.contentsOfDirectory(atPath: legacyThumbs.path) {
+                for file in thumbFiles {
+                    let src = legacyThumbs.appendingPathComponent(file)
+                    let dst = userThumbs.appendingPathComponent(file)
+                    try? fileManager.moveItem(at: src, to: dst)
+                }
+            }
+        }
+        
+        // Copy metadata to user directory, then remove legacy metadata
+        try? fileManager.copyItem(at: legacyMetadata, to: userMetadata)
+        try? fileManager.removeItem(at: legacyMetadata)
+        
+        print("📂 Migrated \(legacyCaptures.count) captures to user-scoped directory")
+    }
 }
 
 // MARK: - Models
@@ -440,10 +524,14 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     // Transient (not persisted) — true while file is being written to disk
     var isWritePending: Bool = false
     
-    /// Full path reconstructed at runtime from the current Documents directory.
+    /// Full path reconstructed at runtime from the current user's captures directory.
     var localPath: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return docs.appendingPathComponent("local_captures").appendingPathComponent(fileName)
+        var base = docs.appendingPathComponent("local_captures", isDirectory: true)
+        if let userId = LocalCaptureStore._currentUserId {
+            base = base.appendingPathComponent(userId, isDirectory: true)
+        }
+        return base.appendingPathComponent(fileName)
     }
     
     private enum CodingKeys: String, CodingKey {

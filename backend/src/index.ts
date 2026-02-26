@@ -1,4 +1,5 @@
 import express from 'express';
+import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -9,17 +10,20 @@ import { usersRouter } from './routes/users';
 import { capturesRouter } from './routes/captures';
 import { feedRouter } from './routes/feed';
 import { verifyPageRouter, verifyApiRouter, downloadRouter } from './routes/verify';
+import { authorPageRouter } from './routes/author';
 import { websiteRouter } from './routes/website';
+import { reportRouter } from './routes/report';
+import { adminRouter } from './routes/admin';
+import { adminDashboardRouter } from './routes/adminDashboard';
 import { errorHandler } from './middleware/errorHandler';
 import { requestLogger } from './middleware/requestLogger';
 
 const app = express();
 const isDev = config.nodeEnv === 'development';
 
-// Trust proxy when behind ALB / CloudFront (required for rate-limiter IP detection)
-if (!isDev) {
-  app.set('trust proxy', 1);
-}
+// Trust proxy when behind ALB / CloudFront / Cloudflare Tunnel
+// Required for express-rate-limit to correctly identify client IPs via X-Forwarded-For
+app.set('trust proxy', 1);
 
 // Derive the Supabase storage hostname for CSP
 const supabaseHost = config.supabase.url
@@ -102,6 +106,7 @@ const lookupLimiter = rateLimit({
 // Body parsing — keep JSON small; uploads use multipart, not JSON
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+app.use(cookieParser());
 
 // Request logging
 app.use(requestLogger);
@@ -130,18 +135,26 @@ app.get('/health', async (_req, res) => {
 // API routes with per-route rate limiting
 const apiRouter = express.Router();
 apiRouter.use('/auth', authLimiter, authRouter);
-apiRouter.use('/users', usersRouter);
+apiRouter.use('/users', authLimiter, usersRouter);
 apiRouter.use('/captures', uploadLimiter, capturesRouter);
 apiRouter.use('/feed', feedRouter);
 apiRouter.use('/verify', verifyApiRouter);
+apiRouter.use('/report', authLimiter, reportRouter);
+apiRouter.use('/admin', authLimiter, adminRouter);
 
 app.use('/api/v1', apiRouter);
 
-// Public verification page (HTML, no auth required)
-app.use('/verify', verifyPageRouter);
+// Public verification page (rate-limited, no auth required)
+app.use('/verify', lookupLimiter, verifyPageRouter);
 
 // Public file download (rate-limited, no auth required)
 app.use('/download', downloadLimiter, downloadRouter);
+
+// Public author profile page (rate-limited, no auth required)
+app.use('/author', lookupLimiter, authorPageRouter);
+
+// Admin dashboard (server-rendered, auth via cookie)
+app.use('/admin', authLimiter, adminDashboardRouter);
 
 // Public website (landing page, lookup form with rate limiting)
 app.use('/lookup', lookupLimiter);

@@ -20,6 +20,7 @@ struct LoginView: View {
     @Binding var showingSignUp: Bool
     @StateObject private var viewModel = LoginViewModel()
     @FocusState private var focusedField: Field?
+    @State private var showForgotPassword = false
     
     enum Field {
         case email, password
@@ -76,7 +77,15 @@ struct LoginView: View {
                             .cornerRadius(12)
                     }
                     
-                    // Error message
+                    HStack {
+                        Spacer()
+                        Button("Forgot Password?") {
+                            showForgotPassword = true
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Color.accentColor)
+                    }
+                    
                     if let error = viewModel.errorMessage {
                         Text(error)
                             .font(.caption)
@@ -131,6 +140,119 @@ struct LoginView: View {
             case .none:
                 break
             }
+        }
+        .sheet(isPresented: $showForgotPassword) {
+            ForgotPasswordView(prefillEmail: viewModel.email)
+        }
+    }
+}
+
+// MARK: - Forgot Password View
+
+struct ForgotPasswordView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var email: String
+    @State private var isSending = false
+    @State private var sent = false
+    @State private var errorMessage: String?
+    
+    init(prefillEmail: String = "") {
+        _email = State(initialValue: prefillEmail)
+    }
+    
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 24) {
+                if sent {
+                    VStack(spacing: 16) {
+                        Image(systemName: "envelope.badge.shield.half.filled")
+                            .font(.system(size: 56))
+                            .foregroundStyle(Color.accentColor)
+                        
+                        Text("Check Your Email")
+                            .font(.title2.bold())
+                        
+                        Text("We sent a password reset link to **\(email)**. Follow the link to set a new password.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        
+                        Button("Done") { dismiss() }
+                            .buttonStyle(.borderedProminent)
+                            .padding(.top, 8)
+                    }
+                    .padding(32)
+                } else {
+                    VStack(spacing: 16) {
+                        Text("Reset Password")
+                            .font(.title2.bold())
+                        
+                        Text("Enter your email and we'll send you a link to reset your password.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 32)
+                    
+                    VStack(spacing: 16) {
+                        TextField("you@example.com", text: $email)
+                            .textContentType(.emailAddress)
+                            .keyboardType(.emailAddress)
+                            .autocapitalization(.none)
+                            .autocorrectionDisabled()
+                            .padding()
+                            .background(Color(.systemGray6))
+                            .cornerRadius(12)
+                        
+                        if let error = errorMessage {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                        
+                        Button {
+                            sendReset()
+                        } label: {
+                            HStack {
+                                if isSending {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Text("Send Reset Link")
+                                        .fontWeight(.semibold)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(email.contains("@") ? Color.accentColor : Color.gray)
+                            .foregroundColor(.white)
+                            .cornerRadius(12)
+                        }
+                        .disabled(!email.contains("@") || isSending)
+                    }
+                    .padding(.horizontal)
+                    
+                    Spacer()
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+    
+    private func sendReset() {
+        isSending = true
+        errorMessage = nil
+        Task {
+            do {
+                try await AuthManager.shared.resetPassword(email: email)
+                sent = true
+            } catch {
+                errorMessage = "Failed to send reset email. Please try again."
+            }
+            isSending = false
         }
     }
 }

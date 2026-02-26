@@ -82,6 +82,9 @@ final class AuthManager: ObservableObject {
             try? keychain.save(session.accessToken, forKey: AppConfiguration.StorageKeys.authToken)
             try? keychain.save(session.user.id.uuidString, forKey: AppConfiguration.StorageKeys.userId)
             
+            // Scope local capture storage to this user
+            LocalCaptureStore.shared.switchUser(session.user.id.uuidString)
+            
             switch event {
             case .signedIn, .initialSession, .userUpdated:
                 let displayName = session.user.userMetadata["display_name"]?.stringValue
@@ -156,6 +159,39 @@ final class AuthManager: ObservableObject {
         return response.session == nil
     }
     
+    /// Send a password reset email via Supabase.
+    func resetPassword(email: String) async throws {
+        try await supabase.auth.resetPasswordForEmail(email)
+    }
+    
+    /// Change password for the currently authenticated user.
+    /// Routes through the backend which verifies the current password before updating.
+    func changePassword(currentPassword: String, newPassword: String) async throws {
+        _ = try await apiClient.request(
+            .changePassword(currentPassword: currentPassword, newPassword: newPassword),
+            responseType: GenericOKResponse.self
+        )
+    }
+    
+    /// Change email for the currently authenticated user.
+    /// Calls the backend first to enforce the 30-day cooldown, then Supabase
+    /// sends a confirmation link to the new email.
+    func changeEmail(newEmail: String) async throws {
+        _ = try await apiClient.request(.emailChanged, responseType: GenericOKResponse.self)
+        try await supabase.auth.update(user: UserAttributes(email: newEmail))
+    }
+    
+    /// Resend the email confirmation link.
+    func resendConfirmationEmail() async throws {
+        guard let email = session?.user.email else { return }
+        try await supabase.auth.resend(email: email, type: .signup)
+    }
+    
+    /// Whether the current user's email is confirmed.
+    var isEmailConfirmed: Bool {
+        session?.user.emailConfirmedAt != nil
+    }
+    
     /// Log out and clear all local auth state.
     func logout() async {
         try? await supabase.auth.signOut()
@@ -227,10 +263,20 @@ final class AuthManager: ObservableObject {
         }
     }
     
+    /// Update a single field on the in-memory user without a full profile refetch.
+    func updateCurrentUser(_ mutate: (inout User) -> Void) {
+        guard var user = currentUser else { return }
+        mutate(&user)
+        currentUser = user
+    }
+    
     private func clearAuthState() {
         currentUser = nil
         session = nil
         isAuthenticated = false
+        
+        // Deactivate user-scoped local storage
+        LocalCaptureStore.shared.switchUser(nil)
         
         try? keychain.delete(forKey: AppConfiguration.StorageKeys.authToken)
         try? keychain.delete(forKey: AppConfiguration.StorageKeys.refreshToken)
@@ -241,6 +287,7 @@ final class AuthManager: ObservableObject {
 // MARK: - Response Types
 
 struct EmptyResponse: Codable {}
+struct GenericOKResponse: Codable { let ok: Bool? }
 
 struct DeviceRegistrationResponse: Codable {
     let device: RegisteredDevice
