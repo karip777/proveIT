@@ -10,10 +10,14 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
+import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
 import { authenticate } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
 import { upsertUserProfile } from '../lib/supabase';
+import { verifyAttestation } from '../services/appAttest';
+import { config } from '../config';
+import { ApiError } from '../lib/errors';
 
 export const authRouter = Router();
 
@@ -29,14 +33,26 @@ const registerDeviceSchema = z.object({
     app_version: z.string().max(32).optional(),
     build_number: z.string().max(32).optional(),
     public_key: z.string().max(4096).optional(),
+    attest_key_id: z.string().max(256).optional(),
+  }),
+});
+
+const submitAttestationSchema = z.object({
+  body: z.object({
+    device_id: z.string().min(1).max(256),
+    attestation: z.string().min(1).max(65536),
+    key_id: z.string().min(1).max(256),
   }),
 });
 
 const syncProfileSchema = z.object({
   body: z.object({
-    displayName: z.string().max(100).optional(),
-    isAnonymous: z.boolean().optional(),
-  }),
+    display_name: z.string().max(100).optional(),
+    is_anonymous: z.boolean().optional(),
+  }).transform((data) => ({
+    displayName: data.display_name,
+    isAnonymous: data.is_anonymous,
+  })),
 });
 
 // ==================== Routes ====================
@@ -154,6 +170,20 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
       },
     });
 
+    // If App Attest is enabled and device is not yet attested, issue a challenge nonce
+    let attestChallenge: string | null = null;
+    if (config.appAttest.enabled && !device.attested && req.body.attest_key_id) {
+      attestChallenge = crypto.randomBytes(32).toString('base64');
+      await prisma.device.update({
+        where: { id: device.id },
+        data: {
+          attestKeyId: req.body.attest_key_id,
+          // Temporarily store challenge in attestPublicKey field (overwritten on attestation success)
+          attestPublicKey: attestChallenge,
+        },
+      });
+    }
+
     res.json({
       device: {
         id: device.id,
@@ -162,7 +192,69 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
         device_name: device.deviceName,
         registered_at: device.registeredAt.toISOString(),
       },
+      attest_challenge: attestChallenge,
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Submit App Attest attestation
+ * POST /auth/attest
+ *
+ * After receiving an attest_challenge from device registration,
+ * the client calls DCAppAttestService.attestKey() with the challenge
+ * and sends the resulting CBOR attestation object here.
+ */
+authRouter.post('/attest', authenticate, validateRequest(submitAttestationSchema), async (req, res, next) => {
+  try {
+    if (!config.appAttest.enabled) {
+      throw new ApiError(404, 'App Attest is not enabled');
+    }
+
+    const { device_id: deviceId, attestation, key_id: keyId } = req.body;
+    const userId = req.user!.id;
+
+    const device = await prisma.device.findUnique({
+      where: { userId_deviceId: { userId, deviceId } },
+    });
+
+    if (!device) {
+      throw new ApiError(404, 'Device not found');
+    }
+
+    if (device.attested) {
+      res.json({ ok: true });
+      return;
+    }
+
+    if (device.attestKeyId !== keyId) {
+      throw new ApiError(400, 'Key ID mismatch');
+    }
+
+    // Retrieve the stored challenge nonce (temporarily stored in attestPublicKey)
+    const storedChallenge = device.attestPublicKey;
+    if (!storedChallenge) {
+      throw new ApiError(400, 'No attestation challenge found — re-register the device first');
+    }
+
+    const result = verifyAttestation(
+      attestation,
+      storedChallenge,
+      config.appAttest.appId,
+    );
+
+    await prisma.device.update({
+      where: { id: device.id },
+      data: {
+        attested: true,
+        attestPublicKey: result.publicKey,
+        attestCounter: result.counter,
+      },
+    });
+
+    res.json({ ok: true });
   } catch (error) {
     next(error);
   }
@@ -201,6 +293,10 @@ authRouter.get('/devices', authenticate, async (req, res, next) => {
  * DELETE /auth/devices/:deviceId
  */
 authRouter.delete('/devices/:deviceId', authenticate, async (req, res, next) => {
+  if (req.params.deviceId.length > 256) {
+    res.status(400).json({ error: 'Invalid device ID' });
+    return;
+  }
   try {
     await prisma.device.deleteMany({
       where: {

@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
-import { getPublicUrl } from '../lib/storage';
+import { getDisplayUrls } from '../lib/storage';
 import { threeWordCode } from '../lib/hashWordMapper';
-import { sharedStyles, renderNav, renderFooter, escapeHtml, formatDate } from '../lib/htmlShared';
+import { sharedStyles, renderNav, renderFooter, escapeHtml, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
 
 export const authorPageRouter = Router();
 
@@ -51,15 +51,17 @@ authorPageRouter.get('/:username', async (req, res) => {
       take: 100,
     });
 
-    const items = captures.map((c) => ({
+    const thumbUrls = await getDisplayUrls(captures.map((c) => c.filePath));
+    const items = captures.map((c, i) => ({
       id: c.id,
       wordCode: threeWordCode(c.fileHash),
-      thumbUrl: getPublicUrl(c.filePath),
+      thumbUrl: thumbUrls[i],
       isVideo: c.mimeType.startsWith('video/'),
       capturedAt: c.capturedAt,
     }));
 
     res.send(renderAuthorPage({
+      profileId: profile.id,
       username: profile.username,
       displayName: profile.displayName,
       memberSince: profile.createdAt,
@@ -75,6 +77,7 @@ authorPageRouter.get('/:username', async (req, res) => {
 // ==================== HTML Renderers ====================
 
 interface AuthorPageData {
+  profileId: string;
   username: string;
   displayName: string | null;
   memberSince: Date;
@@ -206,6 +209,7 @@ function renderAuthorPage(data: AuthorPageData): string {
       color: #525252;
     }
     .empty-state p { font-size: 14px; }
+    ${reportStyles()}
   </style>
 </head>
 <body>
@@ -225,6 +229,8 @@ function renderAuthorPage(data: AuthorPageData): string {
       ? `<div class="grid">${captureCards}</div>`
       : `<div class="empty-state"><p>No public captures yet.</p></div>`
     }
+
+    ${renderReportWidget('PROFILE', data.profileId, 'Report this user')}
   </div>
 
   ${renderFooter()}

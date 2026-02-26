@@ -30,9 +30,14 @@ export function errorHandler(
     const prismaError = error as unknown as { code: string; meta?: { target?: string[] } };
     
     if (prismaError.code === 'P2002') {
-      const field = prismaError.meta?.target?.[0] || 'field';
+      const FIELD_LABELS: Record<string, string> = {
+        username: 'username',
+        email: 'email',
+      };
+      const rawField = prismaError.meta?.target?.[0] || '';
+      const label = FIELD_LABELS[rawField] || 'value';
       res.status(409).json({
-        error: `A record with this ${field} already exists`,
+        error: `This ${label} is already in use`,
       });
       return;
     }
@@ -43,6 +48,14 @@ export function errorHandler(
       });
       return;
     }
+  }
+
+  // Handle Prisma validation errors (e.g. invalid UUID format)
+  if (error.name === 'PrismaClientValidationError') {
+    res.status(400).json({
+      error: 'Invalid request parameters',
+    });
+    return;
   }
   
   // Handle multer errors

@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
-import { getPublicUrl, getSignedUrl } from '../lib/storage';
+import { getDisplayUrl, getSignedUrl } from '../lib/storage';
 import { threeWordCode } from '../lib/hashWordMapper';
-import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate } from '../lib/htmlShared';
+import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
+import { isValidUuid } from '../lib/errors';
 
 // ==================== HTML Verification Page ====================
 // Mounted at /verify/:id (app-level, serves HTML)
@@ -17,6 +18,11 @@ export const verifyPageRouter = Router();
 export const downloadRouter = Router();
 
 downloadRouter.get('/:id', async (req, res) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(400).send('Invalid capture ID');
+    return;
+  }
+
   try {
     const capture = await prisma.capture.findUnique({
       where: { id: req.params.id },
@@ -62,6 +68,11 @@ downloadRouter.get('/:id', async (req, res) => {
 });
 
 verifyPageRouter.get('/:id', async (req, res) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(404).send(renderNotFoundPage());
+    return;
+  }
+
   try {
     const capture = await prisma.capture.findUnique({
       where: { id: req.params.id },
@@ -113,7 +124,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
     }
 
     const wordCode = threeWordCode(capture.fileHash);
-    const fileUrl = getPublicUrl(capture.filePath);
+    const fileUrl = await getDisplayUrl(capture.filePath);
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING';
 
@@ -159,6 +170,11 @@ verifyPageRouter.get('/:id', async (req, res) => {
 export const verifyApiRouter = Router();
 
 verifyApiRouter.get('/:id', async (req, res, next) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(400).json({ error: 'Invalid capture ID' });
+    return;
+  }
+
   try {
     const capture = await prisma.capture.findUnique({
       where: { id: req.params.id },
@@ -205,7 +221,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
     }
 
     const wordCode = threeWordCode(capture.fileHash);
-    const fileUrl = getPublicUrl(capture.filePath);
+    const fileUrl = await getDisplayUrl(capture.filePath);
 
     // Reduce GPS precision on public endpoint (~1km, 2 decimal places)
     const lat = capture.latitude !== null ? Math.round(capture.latitude * 100) / 100 : null;
@@ -448,6 +464,7 @@ function renderVerificationPage(data: VerificationPageData): string {
       text-align: center;
       line-height: 1.4;
     }
+    ${reportStyles()}
   </style>
 </head>
 <body>
@@ -542,6 +559,8 @@ function renderVerificationPage(data: VerificationPageData): string {
             Download the original, uncompressed file to independently verify its SHA-256 hash.
           </div>
         </div>` : ''}
+
+      ${renderReportWidget('CAPTURE', data.id, 'Report this content')}
       </div>
     </div>
   </div>

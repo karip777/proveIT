@@ -43,14 +43,34 @@ export async function deleteFile(path: string): Promise<void> {
 }
 
 /**
- * Get public URL for a file.
+ * Generate a short-lived signed URL for displaying a file (2 hour default).
+ * Use this instead of public URLs so the bucket can remain private.
  */
-export function getPublicUrl(path: string): string {
-  const { data } = supabaseAdmin.storage
+export async function getDisplayUrl(path: string, expiresIn = 7200): Promise<string> {
+  const { data, error } = await supabaseAdmin.storage
     .from(BUCKET)
-    .getPublicUrl(path);
+    .createSignedUrl(path, expiresIn);
 
-  return data.publicUrl;
+  if (error) {
+    throw new Error(`Failed to create display URL: ${error.message}`);
+  }
+  return data.signedUrl;
+}
+
+/**
+ * Batch-generate signed display URLs for multiple files in a single request.
+ * Returns URLs in the same order as the input paths.
+ */
+export async function getDisplayUrls(paths: string[], expiresIn = 7200): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const { data, error } = await supabaseAdmin.storage
+    .from(BUCKET)
+    .createSignedUrls(paths, expiresIn);
+
+  if (error) {
+    throw new Error(`Failed to create display URLs: ${error.message}`);
+  }
+  return data.map((d) => d.signedUrl ?? '');
 }
 
 /**

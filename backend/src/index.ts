@@ -12,7 +12,7 @@ import { feedRouter } from './routes/feed';
 import { verifyPageRouter, verifyApiRouter, downloadRouter } from './routes/verify';
 import { authorPageRouter } from './routes/author';
 import { websiteRouter } from './routes/website';
-import { reportRouter } from './routes/report';
+import { reportRouter, webReportRouter } from './routes/report';
 import { adminRouter } from './routes/admin';
 import { adminDashboardRouter } from './routes/adminDashboard';
 import { errorHandler } from './middleware/errorHandler';
@@ -38,20 +38,29 @@ app.use(
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'", 'https:'],
+        styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', ...(supabaseOrigin ? [supabaseOrigin] : [])],
         mediaSrc: ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : [])],
         connectSrc: ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : [])],
-        fontSrc: ["'self'", 'https:', 'data:'],
+        fontSrc: ["'self'"],
         formAction: ["'self'"],
         frameAncestors: ["'self'"],
+        baseUri: ["'self'"],
         objectSrc: ["'none'"],
         ...(isDev ? { upgradeInsecureRequests: null } : {}),
       },
     },
     crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginOpenerPolicy: { policy: 'same-origin' },
   })
 );
+
+// Permissions-Policy: restrict access to sensitive browser APIs
+app.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  next();
+});
 
 // CORS — explicit origins in production
 app.use(cors({
@@ -103,6 +112,30 @@ const lookupLimiter = rateLimit({
   message: { error: 'Lookup rate limit exceeded. Try again shortly.' },
 });
 
+const reportLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many reports. Try again shortly.' },
+});
+
+const adminLoginLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts. Try again in 15 minutes.' },
+});
+
+const healthLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Health endpoint rate limit exceeded.' },
+});
+
 // Body parsing — keep JSON small; uploads use multipart, not JSON
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
@@ -111,8 +144,8 @@ app.use(cookieParser());
 // Request logging
 app.use(requestLogger);
 
-// Health check (no rate limit) — used by ALB and ECS
-app.get('/health', async (_req, res) => {
+// Health check — used by ALB and ECS (dedicated limiter: 60/min)
+app.get('/health', healthLimiter, async (_req, res) => {
   let dbStatus = 'ok';
   try {
     await prisma.$queryRaw`SELECT 1`;
@@ -123,13 +156,13 @@ app.get('/health', async (_req, res) => {
   const status = dbStatus === 'ok' ? 'ok' : 'degraded';
   const statusCode = dbStatus === 'ok' ? 200 : 503;
 
-  res.status(statusCode).json({
-    status,
-    version: config.appVersion,
-    uptime: Math.floor(process.uptime()),
-    database: dbStatus,
-    timestamp: new Date().toISOString(),
-  });
+  const body: Record<string, unknown> = { status, timestamp: new Date().toISOString() };
+  if (isDev) {
+    body.version = config.appVersion;
+    body.uptime = Math.floor(process.uptime());
+    body.database = dbStatus;
+  }
+  res.status(statusCode).json(body);
 });
 
 // API routes with per-route rate limiting
@@ -137,8 +170,8 @@ const apiRouter = express.Router();
 apiRouter.use('/auth', authLimiter, authRouter);
 apiRouter.use('/users', authLimiter, usersRouter);
 apiRouter.use('/captures', uploadLimiter, capturesRouter);
-apiRouter.use('/feed', feedRouter);
-apiRouter.use('/verify', verifyApiRouter);
+apiRouter.use('/feed', lookupLimiter, feedRouter);
+apiRouter.use('/verify', lookupLimiter, verifyApiRouter);
 apiRouter.use('/report', authLimiter, reportRouter);
 apiRouter.use('/admin', authLimiter, adminRouter);
 
@@ -153,8 +186,11 @@ app.use('/download', downloadLimiter, downloadRouter);
 // Public author profile page (rate-limited, no auth required)
 app.use('/author', lookupLimiter, authorPageRouter);
 
+// Public web report endpoint (heavily rate-limited)
+app.use('/report-content', reportLimiter, webReportRouter);
+
 // Admin dashboard (server-rendered, auth via cookie)
-app.use('/admin', authLimiter, adminDashboardRouter);
+app.use('/admin', adminLoginLimiter, adminDashboardRouter);
 
 // Public website (landing page, lookup form with rate limiting)
 app.use('/lookup', lookupLimiter);
@@ -164,8 +200,28 @@ app.use('/', websiteRouter);
 app.use(errorHandler);
 
 // Start server
-const server = app.listen(config.port, '0.0.0.0', () => {
+const server = app.listen(config.port, '0.0.0.0', async () => {
   console.log(`ProveIT API running on port ${config.port} [${config.nodeEnv}]`);
+
+  // Backfill wordCode for captures that pre-date the column
+  try {
+    const { threeWordCode } = await import('./lib/hashWordMapper');
+    const missing = await prisma.capture.findMany({
+      where: { wordCode: null },
+      select: { id: true, fileHash: true },
+    });
+    if (missing.length > 0) {
+      for (const c of missing) {
+        await prisma.capture.update({
+          where: { id: c.id },
+          data: { wordCode: threeWordCode(c.fileHash) },
+        });
+      }
+      console.log(`Backfilled wordCode for ${missing.length} capture(s)`);
+    }
+  } catch (e) {
+    console.warn('wordCode backfill skipped:', e);
+  }
 });
 
 // Graceful shutdown — close HTTP server and DB connections

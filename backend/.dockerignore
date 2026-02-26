@@ -2,6 +2,8 @@ node_modules
 dist
 .env
 .env.*
+.env.deploy
+.env.deploy.example
 certs/
 *.pem
 *.key
@@ -14,5 +16,7 @@ README.md
 docker-compose*.yml
 Dockerfile
 .dockerignore
+deploy.sh
+ecs-task-definition.json
 prisma/migrations
 prisma/seed.ts

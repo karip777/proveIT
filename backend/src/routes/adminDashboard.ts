@@ -1,49 +1,164 @@
-import { Router, Request, Response, NextFunction } from 'express';
+import express, { Router, Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
 import { supabaseAdmin, supabaseAnon } from '../lib/supabase';
 import { sharedStyles, escapeHtml, formatDate } from '../lib/htmlShared';
-import { getPublicUrl } from '../lib/storage';
+import { getDisplayUrl, getDisplayUrls } from '../lib/storage';
+import { isValidUuid } from '../lib/errors';
 
 interface AdminLocals {
   adminUser: { id: string; email: string | undefined; role: string };
+  csrfToken: string;
 }
 
 export const adminDashboardRouter = Router();
 
-const COOKIE_NAME = 'proveit_admin_token';
+const COOKIE_NAME = 'proveit_admin_sid';
+
+// ==================== Database-backed session store ====================
+// Sessions persist in PostgreSQL via Prisma — survives restarts, works across containers.
+// Session IDs are rotated periodically (not on every request — avoids race conditions
+// when the browser fires concurrent requests for page + assets).
+
+const SESSION_TTL_MS = 60 * 60 * 1000;        // absolute: 1 hour
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000;       // idle: 30 minutes
+const ROTATION_INTERVAL_MS = 15 * 60 * 1000;  // rotate session ID every 15 min
+
+function generateSessionId(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function sessionExpiry(): Date {
+  return new Date(Date.now() + SESSION_TTL_MS);
+}
+
+function setSessionCookie(res: Response, sid: string): void {
+  res.cookie(COOKIE_NAME, sid, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV !== 'development',
+    sameSite: 'strict',
+    maxAge: SESSION_TTL_MS,
+    path: '/admin',
+  });
+}
+
+function clearSessionCookies(res: Response): void {
+  res.clearCookie(COOKIE_NAME, { path: '/admin' });
+}
+
+function csrfTokensMatch(submitted: string, stored: string): boolean {
+  const a = Buffer.from(submitted, 'utf8');
+  const b = Buffer.from(stored, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+// Prune expired sessions every 10 minutes
+setInterval(async () => {
+  try {
+    await prisma.adminSession.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+  } catch { /* non-fatal */ }
+}, 10 * 60_000);
+
+function sendWithCsrf(res: Response, html: string): void {
+  const token = (res.locals as AdminLocals).csrfToken;
+  if (token) {
+    const hiddenInput = `<input type="hidden" name="_csrf" value="${escapeHtml(token)}">`;
+    html = html.replace(/<\/form>/gi, hiddenInput + '</form>');
+  }
+  res.send(html);
+}
 
 // ==================== Session middleware ====================
 
 async function dashboardAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
-  const token = req.cookies?.[COOKIE_NAME];
-  if (!token) {
-    res.redirect('/admin');
-    return;
-  }
+  const sid = req.cookies?.[COOKIE_NAME];
+  if (!sid) { res.redirect('/admin'); return; }
 
   try {
-    const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
-    if (error || !user) {
-      res.clearCookie(COOKIE_NAME);
+    const session = await prisma.adminSession.findUnique({ where: { id: sid } });
+
+    const now = new Date();
+    if (!session || session.expiresAt < now) {
+      if (session) await prisma.adminSession.delete({ where: { id: sid } }).catch(() => {});
+      clearSessionCookies(res);
       res.redirect('/admin');
       return;
     }
 
+    // Idle timeout
+    if (now.getTime() - session.lastActivityAt.getTime() > IDLE_TIMEOUT_MS) {
+      await prisma.adminSession.delete({ where: { id: sid } }).catch(() => {});
+      clearSessionCookies(res);
+      res.redirect('/admin');
+      return;
+    }
+
+    // Verify Supabase token is still valid
+    const { data: { user }, error } = await supabaseAdmin.auth.getUser(session.supabaseToken);
+    if (error || !user) {
+      await prisma.adminSession.delete({ where: { id: sid } }).catch(() => {});
+      clearSessionCookies(res);
+      res.redirect('/admin');
+      return;
+    }
+
+    // Re-check role and suspension in case it changed since login
     const profile = await prisma.profile.findUnique({
       where: { id: user.id },
       select: { role: true, suspendedAt: true },
     });
 
     if (!profile || !['admin', 'moderator'].includes(profile.role) || profile.suspendedAt) {
-      res.clearCookie(COOKIE_NAME);
+      await prisma.adminSession.delete({ where: { id: sid } }).catch(() => {});
+      clearSessionCookies(res);
       res.redirect('/admin');
       return;
     }
 
+    // Rotate session ID periodically (every ROTATION_INTERVAL_MS)
+    const age = now.getTime() - session.lastActivityAt.getTime();
+    if (age > ROTATION_INTERVAL_MS) {
+      const newSid = generateSessionId();
+      await prisma.$transaction([
+        prisma.adminSession.delete({ where: { id: sid } }),
+        prisma.adminSession.create({
+          data: {
+            id: newSid,
+            userId: session.userId,
+            email: user.email,
+            role: profile.role,
+            supabaseToken: session.supabaseToken,
+            csrfToken: session.csrfToken,
+            createdAt: session.createdAt,
+            lastActivityAt: now,
+            expiresAt: session.expiresAt,
+          },
+        }),
+      ]);
+      setSessionCookie(res, newSid);
+    } else {
+      await prisma.adminSession.update({
+        where: { id: sid },
+        data: { lastActivityAt: now, role: profile.role },
+      });
+    }
+
     res.locals.adminUser = { id: user.id, email: user.email, role: profile.role };
+    res.locals.csrfToken = session.csrfToken;
+
+    // CSRF verification on state-changing requests
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) {
+      const submittedToken = req.body?._csrf;
+      if (!submittedToken || !csrfTokensMatch(submittedToken, session.csrfToken)) {
+        res.status(403).send(renderAdminError('Invalid or missing CSRF token. Please try again.'));
+        return;
+      }
+    }
+
     next();
   } catch {
-    res.clearCookie(COOKIE_NAME);
+    clearSessionCookies(res);
     res.redirect('/admin');
   }
 }
@@ -51,22 +166,56 @@ async function dashboardAuth(req: Request, res: Response, next: NextFunction): P
 // ==================== Login ====================
 
 adminDashboardRouter.get('/', (_req, res) => {
-  res.send(renderLoginPage());
+  const loginCsrf = crypto.randomBytes(32).toString('hex');
+  res.cookie('_login_csrf', loginCsrf, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 5 * 60_000,
+  });
+  res.send(renderLoginPage(undefined, loginCsrf));
 });
 
-adminDashboardRouter.post('/login', async (req, res) => {
+adminDashboardRouter.post('/login', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
+  const cookieCsrf = req.cookies?._login_csrf;
+  const formCsrf = req.body._login_csrf;
+  res.clearCookie('_login_csrf');
+  if (!cookieCsrf || !formCsrf || !csrfTokensMatch(formCsrf, cookieCsrf)) {
+    const newToken = crypto.randomBytes(32).toString('hex');
+    res.cookie('_login_csrf', newToken, {
+      httpOnly: true, sameSite: 'strict',
+      secure: process.env.NODE_ENV === 'production', maxAge: 5 * 60_000,
+    });
+    res.send(renderLoginPage('Invalid request. Please try again.', newToken));
+    return;
+  }
+
   const { email, password } = req.body;
 
   if (!email || !password) {
-    res.send(renderLoginPage('Email and password are required'));
+    const newToken = crypto.randomBytes(32).toString('hex');
+    res.cookie('_login_csrf', newToken, {
+      httpOnly: true, sameSite: 'strict',
+      secure: process.env.NODE_ENV === 'production', maxAge: 5 * 60_000,
+    });
+    res.send(renderLoginPage('Email and password are required', newToken));
     return;
   }
+
+  const sendLoginError = (msg: string) => {
+      const t = crypto.randomBytes(32).toString('hex');
+      res.cookie('_login_csrf', t, {
+        httpOnly: true, sameSite: 'strict',
+        secure: process.env.NODE_ENV === 'production', maxAge: 5 * 60_000,
+      });
+      res.send(renderLoginPage(msg, t));
+  };
 
   try {
     const { data, error } = await supabaseAnon.auth.signInWithPassword({ email, password });
 
     if (error || !data.session) {
-      res.send(renderLoginPage('Invalid credentials'));
+      sendLoginError('Invalid credentials');
       return;
     }
 
@@ -76,29 +225,49 @@ adminDashboardRouter.post('/login', async (req, res) => {
     });
 
     if (!profile || !['admin', 'moderator'].includes(profile.role)) {
-      res.send(renderLoginPage('Access denied: admin or moderator role required'));
+      sendLoginError('Access denied: admin or moderator role required');
       return;
     }
 
     if (profile.suspendedAt) {
-      res.send(renderLoginPage('Account suspended'));
+      sendLoginError('Account suspended');
       return;
     }
 
-    res.cookie(COOKIE_NAME, data.session.access_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 1000,
+    // Purge any existing sessions for this user (single-session enforcement)
+    await prisma.adminSession.deleteMany({ where: { userId: data.user.id } });
+
+    const sid = generateSessionId();
+    const csrfToken = crypto.randomBytes(32).toString('hex');
+    const now = new Date();
+
+    await prisma.adminSession.create({
+      data: {
+        id: sid,
+        userId: data.user.id,
+        email: data.user.email ?? null,
+        role: profile.role,
+        supabaseToken: data.session.access_token,
+        csrfToken,
+        createdAt: now,
+        lastActivityAt: now,
+        expiresAt: sessionExpiry(),
+      },
     });
+
+    setSessionCookie(res, sid);
     res.redirect('/admin/dashboard');
   } catch {
-    res.send(renderLoginPage('An error occurred'));
+    sendLoginError('An error occurred');
   }
 });
 
-adminDashboardRouter.get('/logout', (_req, res) => {
-  res.clearCookie(COOKIE_NAME);
+adminDashboardRouter.post('/logout', dashboardAuth, async (req, res) => {
+  const sid = req.cookies?.[COOKIE_NAME];
+  if (sid) {
+    await prisma.adminSession.delete({ where: { id: sid } }).catch(() => {});
+  }
+  clearSessionCookies(res);
   res.redirect('/admin');
 });
 
@@ -125,7 +294,7 @@ adminDashboardRouter.get('/dashboard', dashboardAuth, async (_req, res) => {
       },
     });
 
-    res.send(renderDashboard({
+    sendWithCsrf(res, renderDashboard({
       stats: { openReports, reviewedReports, totalUsers, suspendedUsers, totalCaptures, hiddenCaptures },
       recentItems,
     }));
@@ -139,12 +308,12 @@ adminDashboardRouter.get('/dashboard', dashboardAuth, async (_req, res) => {
 
 adminDashboardRouter.get('/queue', dashboardAuth, async (req, res) => {
   try {
-    const status = (req.query.status as string) || 'OPEN';
-    const page = parseInt(req.query.page as string) || 1;
+    const rawStatus = (req.query.status as string) || 'OPEN';
+    const status = ['OPEN', 'REVIEWED', 'DISMISSED'].includes(rawStatus) ? rawStatus : 'OPEN';
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = 20;
 
-    const where: Record<string, unknown> = {};
-    if (['OPEN', 'REVIEWED', 'DISMISSED'].includes(status)) where.status = status;
+    const where: Record<string, unknown> = { status };
 
     const [items, total] = await Promise.all([
       prisma.moderationItem.findMany({
@@ -160,7 +329,7 @@ adminDashboardRouter.get('/queue', dashboardAuth, async (req, res) => {
       prisma.moderationItem.count({ where }),
     ]);
 
-    res.send(renderQueuePage({ items, total, page, limit, status }));
+    sendWithCsrf(res, renderQueuePage({ items, total, page, limit, status }));
   } catch (error) {
     console.error('Queue error:', error);
     res.status(500).send(renderAdminError('Failed to load queue'));
@@ -168,6 +337,10 @@ adminDashboardRouter.get('/queue', dashboardAuth, async (req, res) => {
 });
 
 adminDashboardRouter.get('/queue/:id', dashboardAuth, async (req, res) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(400).send(renderAdminError('Invalid item ID'));
+    return;
+  }
   try {
     const item = await prisma.moderationItem.findUnique({
       where: { id: req.params.id },
@@ -199,7 +372,15 @@ adminDashboardRouter.get('/queue/:id', dashboardAuth, async (req, res) => {
       });
     }
 
-    res.send(renderQueueDetailPage({ item, target }));
+    let thumbUrl: string | undefined;
+    if (item.targetType === 'CAPTURE' && target) {
+      const filePath = (target as Record<string, unknown>).filePath as string | undefined;
+      if (filePath) {
+        try { thumbUrl = await getDisplayUrl(filePath); } catch { /* non-fatal */ }
+      }
+    }
+
+    sendWithCsrf(res, renderQueueDetailPage({ item, target, thumbUrl }));
   } catch (error) {
     console.error('Queue detail error:', error);
     res.status(500).send(renderAdminError('Failed to load item'));
@@ -207,9 +388,19 @@ adminDashboardRouter.get('/queue/:id', dashboardAuth, async (req, res) => {
 });
 
 adminDashboardRouter.post('/queue/:id/action', dashboardAuth, async (req, res) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(400).send(renderAdminError('Invalid item ID'));
+    return;
+  }
   try {
     const { id } = req.params;
-    const { action, note } = req.body;
+    const { action } = req.body;
+    const note = typeof req.body.note === 'string' ? req.body.note.substring(0, 500) : undefined;
+    const ALLOWED_QUEUE_ACTIONS = ['dismiss', 'hide_capture', 'suspend_user'];
+    if (!action || !ALLOWED_QUEUE_ACTIONS.includes(action)) {
+      res.status(400).send(renderAdminError('Invalid action'));
+      return;
+    }
     const { adminUser } = res.locals as AdminLocals;
 
     const item = await prisma.moderationItem.findUnique({ where: { id } });
@@ -240,6 +431,7 @@ adminDashboardRouter.post('/queue/:id/action', dashboardAuth, async (req, res) =
           : (await prisma.capture.findUnique({ where: { id: item.targetId }, select: { userId: true } }))?.userId;
         if (targetUserId) {
           await prisma.profile.update({ where: { id: targetUserId }, data: { suspendedAt: new Date() } });
+          try { await supabaseAdmin.auth.admin.signOut(targetUserId, 'global'); } catch { /* best effort */ }
         }
         await prisma.moderationItem.update({
           where: { id },
@@ -266,8 +458,8 @@ adminDashboardRouter.get('/users', dashboardAuth, async (req, res) => {
       return;
     }
 
-    const search = (req.query.search as string) || '';
-    const page = parseInt(req.query.page as string) || 1;
+    const search = ((req.query.search as string) || '').substring(0, 256);
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = 20;
 
     const where: Record<string, unknown> = {};
@@ -293,7 +485,7 @@ adminDashboardRouter.get('/users', dashboardAuth, async (req, res) => {
       prisma.profile.count({ where }),
     ]);
 
-    res.send(renderUsersPage({ users, total, page, limit, search }));
+    sendWithCsrf(res, renderUsersPage({ users, total, page, limit, search }));
   } catch (error) {
     console.error('Users page error:', error);
     res.status(500).send(renderAdminError('Failed to load users'));
@@ -306,16 +498,31 @@ adminDashboardRouter.post('/users/:id/action', dashboardAuth, async (req, res) =
     res.status(403).send(renderAdminError('Admin role required'));
     return;
   }
+  if (!isValidUuid(req.params.id)) {
+    res.status(400).send(renderAdminError('Invalid user ID'));
+    return;
+  }
 
   try {
     const { id } = req.params;
     const { action, role } = req.body;
+    const ALLOWED_USER_ACTIONS = ['suspend', 'unsuspend', 'set_role'];
+    if (!action || !ALLOWED_USER_ACTIONS.includes(action)) {
+      res.status(400).send(renderAdminError('Invalid action'));
+      return;
+    }
 
     if (action === 'suspend') {
       await prisma.profile.update({ where: { id }, data: { suspendedAt: new Date() } });
+      try { await supabaseAdmin.auth.admin.signOut(id, 'global'); } catch { /* user may not have active sessions */ }
     } else if (action === 'unsuspend') {
       await prisma.profile.update({ where: { id }, data: { suspendedAt: null } });
     } else if (action === 'set_role' && role) {
+      const ALLOWED_ROLES = ['user', 'moderator', 'admin'];
+      if (!ALLOWED_ROLES.includes(role)) {
+        res.status(400).send(renderAdminError('Invalid role'));
+        return;
+      }
       if (id === adminUser.id) {
         res.redirect('/admin/users?error=cannot_change_own_role');
         return;
@@ -335,7 +542,7 @@ adminDashboardRouter.post('/users/:id/action', dashboardAuth, async (req, res) =
 adminDashboardRouter.get('/captures', dashboardAuth, async (req, res) => {
   try {
     const hidden = req.query.hidden as string;
-    const page = parseInt(req.query.page as string) || 1;
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = 20;
 
     const where: Record<string, unknown> = {};
@@ -357,7 +564,10 @@ adminDashboardRouter.get('/captures', dashboardAuth, async (req, res) => {
       prisma.capture.count({ where }),
     ]);
 
-    res.send(renderCapturesPage({ captures, total, page, limit, hidden }));
+    const thumbUrls = await getDisplayUrls(captures.map((c) => c.filePath));
+    const capturesWithThumbs = captures.map((c, i) => ({ ...c, thumbUrl: thumbUrls[i] }));
+
+    sendWithCsrf(res, renderCapturesPage({ captures: capturesWithThumbs, total, page, limit, hidden }));
   } catch (error) {
     console.error('Captures page error:', error);
     res.status(500).send(renderAdminError('Failed to load captures'));
@@ -365,9 +575,18 @@ adminDashboardRouter.get('/captures', dashboardAuth, async (req, res) => {
 });
 
 adminDashboardRouter.post('/captures/:id/action', dashboardAuth, async (req, res) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(400).send(renderAdminError('Invalid capture ID'));
+    return;
+  }
   try {
     const { id } = req.params;
     const { action } = req.body;
+    const ALLOWED_CAPTURE_ACTIONS = ['hide', 'unhide'];
+    if (!action || !ALLOWED_CAPTURE_ACTIONS.includes(action)) {
+      res.status(400).send(renderAdminError('Invalid action'));
+      return;
+    }
 
     if (action === 'hide') {
       await prisma.capture.update({ where: { id }, data: { hiddenAt: new Date() } });
@@ -640,7 +859,7 @@ function renderAdminNav(active: string): string {
   return `<div class="admin-nav">
     ${links.map((l) => `<a href="${l.href}" class="${l.key === active ? 'active' : ''}">${l.label}</a>`).join('')}
     <span class="spacer"></span>
-    <a href="/admin/logout" class="logout">Logout</a>
+    <form method="POST" action="/admin/logout" style="display:inline;"><button type="submit" class="logout" style="background:none;border:none;cursor:pointer;font:inherit;">Logout</button></form>
   </div>`;
 }
 
@@ -670,7 +889,7 @@ function adminPage(title: string, activeNav: string, body: string): string {
 </html>`;
 }
 
-function renderLoginPage(error?: string): string {
+function renderLoginPage(error?: string, csrfToken?: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -690,6 +909,7 @@ function renderLoginPage(error?: string): string {
       <div class="login-title">Admin Login</div>
       ${error ? `<div class="error-msg">${escapeHtml(error)}</div>` : ''}
       <form method="POST" action="/admin/login">
+        ${csrfToken ? `<input type="hidden" name="_login_csrf" value="${escapeHtml(csrfToken)}">` : ''}
         <div class="form-group">
           <label class="form-label">Email</label>
           <input type="email" name="email" class="form-input" required autocomplete="email" />
@@ -817,10 +1037,11 @@ function renderQueuePage(data: QueuePageData): string {
     `<a href="/admin/queue?status=${s}" class="btn btn-sm ${s === data.status ? 'btn-success' : ''}">${s}</a>`
   ).join(' ');
 
+  const safeStatus = encodeURIComponent(data.status);
   const paginationHtml = pages > 1 ? `<div class="pagination">
-    ${data.page > 1 ? `<a href="/admin/queue?status=${data.status}&page=${data.page - 1}" class="btn btn-sm">&laquo; Prev</a>` : ''}
+    ${data.page > 1 ? `<a href="/admin/queue?status=${safeStatus}&page=${data.page - 1}" class="btn btn-sm">&laquo; Prev</a>` : ''}
     <span style="color:#737373;font-size:12px;line-height:28px;">Page ${data.page} of ${pages}</span>
-    ${data.page < pages ? `<a href="/admin/queue?status=${data.status}&page=${data.page + 1}" class="btn btn-sm">Next &raquo;</a>` : ''}
+    ${data.page < pages ? `<a href="/admin/queue?status=${safeStatus}&page=${data.page + 1}" class="btn btn-sm">Next &raquo;</a>` : ''}
   </div>` : '';
 
   return adminPage('Queue', 'queue', `
@@ -835,7 +1056,7 @@ function renderQueuePage(data: QueuePageData): string {
   `);
 }
 
-function renderQueueDetailPage(data: { item: Record<string, unknown>; target: Record<string, unknown> | null }): string {
+function renderQueueDetailPage(data: { item: Record<string, unknown>; target: Record<string, unknown> | null; thumbUrl?: string }): string {
   const item = data.item as {
     id: string; targetType: string; targetId: string; reason: string;
     details: string | null; status: string; createdAt: Date;
@@ -849,9 +1070,8 @@ function renderQueueDetailPage(data: { item: Record<string, unknown>; target: Re
   let targetHtml = '';
   if (targetInfo) {
     if (item.targetType === 'CAPTURE') {
-      const filePath = targetInfo.filePath as string;
       const mimeType = targetInfo.mimeType as string;
-      const thumbUrl = getPublicUrl(filePath);
+      const thumbUrl = data.thumbUrl || '';
       const isVideo = mimeType?.startsWith('video/');
       const captureProfile = targetInfo.profile as { id: string; username: string | null; displayName: string | null } | null;
       targetHtml = `
@@ -989,6 +1209,7 @@ interface CapturesPageData {
   captures: Array<{
     id: string; filePath: string; mimeType: string;
     verificationStatus: string; hiddenAt: Date | null; uploadedAt: Date;
+    thumbUrl: string;
     profile: { id: string; username: string | null; displayName: string | null };
   }>;
   total: number;
@@ -1001,7 +1222,7 @@ function renderCapturesPage(data: CapturesPageData): string {
   const pages = Math.ceil(data.total / data.limit);
 
   const rows = data.captures.map((c) => {
-    const thumbUrl = getPublicUrl(c.filePath);
+    const thumbUrl = c.thumbUrl;
     const isVideo = c.mimeType.startsWith('video/');
 
     return `
@@ -1033,10 +1254,11 @@ function renderCapturesPage(data: CapturesPageData): string {
     `<a href="/admin/captures${f.val ? '?hidden=' + f.val : ''}" class="btn btn-sm ${(data.hidden || '') === f.val ? 'btn-success' : ''}">${f.label}</a>`
   ).join(' ');
 
+  const safeHidden = encodeURIComponent(data.hidden || '');
   const paginationHtml = pages > 1 ? `<div class="pagination">
-    ${data.page > 1 ? `<a href="/admin/captures?hidden=${data.hidden || ''}&page=${data.page - 1}" class="btn btn-sm">&laquo; Prev</a>` : ''}
+    ${data.page > 1 ? `<a href="/admin/captures?hidden=${safeHidden}&page=${data.page - 1}" class="btn btn-sm">&laquo; Prev</a>` : ''}
     <span style="color:#737373;font-size:12px;line-height:28px;">Page ${data.page} of ${pages}</span>
-    ${data.page < pages ? `<a href="/admin/captures?hidden=${data.hidden || ''}&page=${data.page + 1}" class="btn btn-sm">Next &raquo;</a>` : ''}
+    ${data.page < pages ? `<a href="/admin/captures?hidden=${safeHidden}&page=${data.page + 1}" class="btn btn-sm">Next &raquo;</a>` : ''}
   </div>` : '';
 
   return adminPage('Captures', 'captures', `

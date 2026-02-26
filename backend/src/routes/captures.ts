@@ -1,18 +1,35 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { authenticate } from '../middleware/auth';
-import { uploadFile, deleteFile, getPublicUrl, getCaptureFilePath } from '../lib/storage';
-import { ApiError } from '../lib/errors';
+import { uploadFile, deleteFile, getDisplayUrl, getDisplayUrls, getCaptureFilePath } from '../lib/storage';
+import { ApiError, isValidUuid } from '../lib/errors';
+import { Prisma } from '@prisma/client';
 import crypto from 'crypto';
 import { signImage, isC2PAEnabled } from '../services/c2pa';
+import { verifyAssertion } from '../services/appAttest';
+import { threeWordCode } from '../lib/hashWordMapper';
 
 export const capturesRouter = Router();
 
 // All routes require authentication
 capturesRouter.use(authenticate);
+
+const captureMetadataSchema = z.object({
+  latitude: z.coerce.number().min(-90).max(90).nullable().optional(),
+  longitude: z.coerce.number().min(-180).max(180).nullable().optional(),
+  captured_at: z.string().datetime({ offset: true }).optional(),
+  client_hash: z.string().max(128).optional(),
+  signature: z.string().max(4096).optional(),
+  signature_algorithm: z.string().max(32).optional(),
+  device_id: z.string().max(256).optional(),
+  signed_metadata: z.string().max(8192).optional(),
+  show_attribution: z.union([z.boolean(), z.literal('true'), z.literal('false')]).optional(),
+  app_attest_assertion: z.string().max(16384).optional(),
+}).strict();
 
 // Explicit MIME type allowlist — SVG and other dangerous types are excluded
 const ALLOWED_MIME_TYPES = new Set([
@@ -129,11 +146,11 @@ interface CaptureRecord {
   device?: { deviceName: string | null } | null;
 }
 
-function formatCapture(capture: CaptureRecord) {
+async function formatCapture(capture: CaptureRecord, displayUrl?: string) {
   return {
     id: capture.id,
     user_id: capture.userId,
-    file_url: getPublicUrl(capture.filePath),
+    file_url: displayUrl ?? await getDisplayUrl(capture.filePath),
     file_hash: capture.fileHash,
     file_size: capture.fileSize,
     mime_type: capture.mimeType,
@@ -170,8 +187,12 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     const userId = req.user!.id;
     const captureId = uuidv4();
     const isVideo = req.file.mimetype.startsWith('video/');
+
+    if (isVideo && !config.videoUploadEnabled) {
+      throw new ApiError(403, 'Video uploads are not currently enabled');
+    }
     
-    // Parse and validate metadata
+    // Parse and validate metadata via Zod schema
     let latitude: number | null = null;
     let longitude: number | null = null;
     let capturedAt = new Date();
@@ -181,37 +202,29 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     let clientDeviceId: string | null = null;
     let signedMetadataRaw: string | null = null;
     let showAttribution = false;
+    let appAttestAssertion: string | null = null;
     
     if (req.body.metadata) {
-      let metadata: Record<string, unknown>;
+      let rawMetadata: unknown;
       try {
-        metadata = JSON.parse(req.body.metadata);
+        rawMetadata = JSON.parse(req.body.metadata);
       } catch {
         throw new ApiError(400, 'Invalid metadata JSON');
       }
 
-      // Validate latitude/longitude ranges
-      if (metadata.latitude != null) {
-        const lat = Number(metadata.latitude);
-        if (isNaN(lat) || lat < -90 || lat > 90) {
-          throw new ApiError(400, 'Latitude must be between -90 and 90');
-        }
-        latitude = lat;
-      }
-      if (metadata.longitude != null) {
-        const lng = Number(metadata.longitude);
-        if (isNaN(lng) || lng < -180 || lng > 180) {
-          throw new ApiError(400, 'Longitude must be between -180 and 180');
-        }
-        longitude = lng;
+      const parseResult = captureMetadataSchema.safeParse(rawMetadata);
+      if (!parseResult.success) {
+        const firstError = parseResult.error.errors[0];
+        throw new ApiError(400, `Metadata validation failed: ${firstError.path.join('.')} ${firstError.message}`);
       }
 
-      // Validate timestamp
-      if (metadata.captured_at && typeof metadata.captured_at === 'string') {
+      const metadata = parseResult.data;
+
+      latitude = metadata.latitude ?? null;
+      longitude = metadata.longitude ?? null;
+
+      if (metadata.captured_at) {
         const ts = new Date(metadata.captured_at);
-        if (isNaN(ts.getTime())) {
-          throw new ApiError(400, 'Invalid captured_at timestamp');
-        }
         const now = Date.now();
         const toleranceMs = config.captureTimestampToleranceSeconds * 1000;
         if (ts.getTime() > now + toleranceMs || ts.getTime() < now - toleranceMs) {
@@ -220,16 +233,13 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         capturedAt = ts;
       }
 
-      clientHash = typeof metadata.client_hash === 'string' ? metadata.client_hash : null;
-      clientSignature = typeof metadata.signature === 'string' ? metadata.signature : null;
-      clientDeviceId = typeof metadata.device_id === 'string' ? metadata.device_id : null;
-      signedMetadataRaw = typeof metadata.signed_metadata === 'string' ? metadata.signed_metadata : null;
-      if (typeof metadata.signature_algorithm === 'string') {
-        signatureAlgorithm = metadata.signature_algorithm;
-      }
-      if (metadata.show_attribution === true || metadata.show_attribution === 'true') {
-        showAttribution = true;
-      }
+      clientHash = metadata.client_hash ?? null;
+      clientSignature = metadata.signature ?? null;
+      clientDeviceId = metadata.device_id ?? null;
+      signedMetadataRaw = metadata.signed_metadata ?? null;
+      signatureAlgorithm = metadata.signature_algorithm ?? 'none';
+      showAttribution = metadata.show_attribution === true || metadata.show_attribution === 'true';
+      appAttestAssertion = metadata.app_attest_assertion ?? null;
     }
     
     // Calculate SHA-256 hash of the file
@@ -242,36 +252,63 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     const checks: { name: string; passed: boolean; detail?: string }[] = [];
 
     // Check 1: Hash integrity (client hash vs server hash)
-    const hashMatch = !clientHash || clientHash === serverHash;
+    // The client_hash is an unsigned advisory check — the real tamper proof is the
+    // ECDSA-signed imageHash inside the signed_metadata (verified in Check 2).
+    const hasClientHash = !!clientHash && clientHash.length > 0;
+    const hashMatch = !hasClientHash || clientHash === serverHash;
     checks.push({
       name: 'hash_integrity',
       passed: hashMatch,
-      detail: clientHash ? (hashMatch ? 'Client and server hashes match' : 'Hash mismatch') : 'No client hash provided',
+      detail: hasClientHash
+        ? (hashMatch ? 'Client and server hashes match' : 'Hash mismatch — file may have been tampered with in transit')
+        : 'No client hash provided',
     });
     if (!hashMatch) {
       throw new ApiError(422, 'Hash mismatch: file integrity check failed');
     }
 
-    // Check 2: HMAC signature verification (if provided)
+    // Look up device once for both signature verification and App Attest
+    const deviceRecord = (clientDeviceId)
+      ? await prisma.device.findFirst({
+          where: { userId, deviceId: clientDeviceId },
+          select: { id: true, publicKey: true, attested: true, attestPublicKey: true, attestCounter: true },
+        })
+      : null;
+
+    // Check 2: Signature verification (ECDSA P-256 preferred, HMAC-SHA256 legacy fallback)
     let signatureValid = false;
     if (clientSignature && clientDeviceId && signedMetadataRaw) {
-      const device = await prisma.device.findFirst({
-        where: { userId, deviceId: clientDeviceId },
-        select: { publicKey: true },
-      });
-
-      if (device?.publicKey) {
+      if (deviceRecord?.publicKey) {
         try {
-          const keyBuffer = Buffer.from(device.publicKey, 'base64');
-          const hmac = crypto.createHmac('sha256', keyBuffer);
-          hmac.update(signedMetadataRaw);
-          const expectedSig = hmac.digest('base64');
-          signatureValid = crypto.timingSafeEqual(
-            Buffer.from(clientSignature, 'base64'),
-            Buffer.from(expectedSig, 'base64'),
-          );
+          const isEcdsa = signatureAlgorithm === 'ECDSA-P256';
+          const keyBuffer = Buffer.from(deviceRecord.publicKey, 'base64');
+          const sigBuffer = Buffer.from(clientSignature, 'base64');
+          const metadataBuffer = Buffer.from(signedMetadataRaw, 'utf8');
 
-          // Also verify that the image hash inside the signed metadata matches the server hash
+          if (isEcdsa) {
+            // ECDSA P-256 verification using the device's DER-encoded public key
+            const publicKey = crypto.createPublicKey({
+              key: keyBuffer,
+              format: 'der',
+              type: 'spki',
+            });
+            signatureValid = crypto.verify(
+              'sha256',
+              metadataBuffer,
+              publicKey,
+              sigBuffer,
+            );
+          } else {
+            // Legacy HMAC-SHA256 fallback for existing devices
+            const hmac = crypto.createHmac('sha256', keyBuffer);
+            hmac.update(signedMetadataRaw);
+            const expectedSig = hmac.digest();
+            if (expectedSig.length === sigBuffer.length) {
+              signatureValid = crypto.timingSafeEqual(sigBuffer, expectedSig);
+            }
+          }
+
+          // Verify that the image hash inside the signed metadata matches the server hash
           if (signatureValid) {
             try {
               const signedMeta = JSON.parse(signedMetadataRaw);
@@ -290,20 +327,73 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         }
       }
 
+      const checkName = signatureAlgorithm === 'ECDSA-P256' ? 'ecdsa_signature' : 'hmac_signature';
       checks.push({
-        name: 'hmac_signature',
+        name: checkName,
         passed: signatureValid,
-        detail: signatureValid ? 'HMAC-SHA256 signature verified' : (device?.publicKey ? 'Signature mismatch' : 'No signing key registered for device'),
+        detail: signatureValid
+          ? `${signatureAlgorithm} signature verified`
+          : (deviceRecord?.publicKey ? 'Signature mismatch' : 'No signing key registered for device'),
       });
     } else {
-      checks.push({ name: 'hmac_signature', passed: false, detail: 'No signature provided by client' });
+      checks.push({ name: 'device_signature', passed: false, detail: 'No signature provided by client' });
     }
 
-    // Hash integrity is the core verification; HMAC signature adds device-level trust
-    const verified = hashMatch;
-    const verificationStatus = hashMatch
-      ? (signatureValid ? 'VERIFIED' : 'PENDING')
-      : 'FAILED';
+    // Check 3: App Attest assertion (proves request came from genuine app on real device)
+    let attestAssertionValid = false;
+    if (config.appAttest.enabled && appAttestAssertion && clientDeviceId) {
+      if (deviceRecord?.attested && deviceRecord.attestPublicKey) {
+        try {
+          const clientData = Buffer.from(req.body.metadata || '', 'utf8');
+          const result = verifyAssertion(
+            appAttestAssertion,
+            clientData,
+            deviceRecord.attestPublicKey,
+            config.appAttest.appId,
+            deviceRecord.attestCounter,
+          );
+          attestAssertionValid = result.valid;
+          if (result.valid) {
+            await prisma.device.update({
+              where: { id: deviceRecord.id },
+              data: { attestCounter: result.newCounter },
+            });
+          }
+        } catch {
+          attestAssertionValid = false;
+        }
+      }
+
+      checks.push({
+        name: 'app_attest',
+        passed: attestAssertionValid,
+        detail: attestAssertionValid
+          ? 'App Attest assertion verified — request from genuine device'
+          : 'App Attest assertion failed or device not attested',
+      });
+    } else if (config.appAttest.enabled) {
+      checks.push({
+        name: 'app_attest',
+        passed: false,
+        detail: 'No App Attest assertion provided',
+      });
+    }
+
+    // Determine verification status:
+    //  VERIFIED — file hash matches AND device signature is cryptographically valid
+    //             (the ECDSA-signed imageHash binds the device to this exact file)
+    //  PENDING  — file hash matches but no valid device signature (device not registered,
+    //             or signature missing); awaits further trust signals (e.g. C2PA)
+    //  FAILED   — file was tampered with in transit (client_hash mismatch), OR a signature
+    //             was provided but the signed imageHash doesn't match the received file
+    const signatureAttempted = !!(clientSignature && clientDeviceId && signedMetadataRaw);
+    const hashBindingFailed = signatureAttempted && !signatureValid
+      && checks.some((c) => c.name === 'signature_hash_bind' && !c.passed);
+
+    const verified = hashMatch && !hashBindingFailed;
+    const verificationStatus = !hashMatch || hashBindingFailed
+      ? 'FAILED'
+      : (signatureValid ? 'VERIFIED' : 'PENDING');
     const storedSignature = clientSignature || 'none';
     
     // Determine file extension from MIME type
@@ -364,6 +454,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         showAttribution,
         latitude,
         longitude,
+        wordCode: threeWordCode(serverHash),
         c2paEnabled,
         c2paManifestHash,
         c2paClaimGenerator,
@@ -374,30 +465,27 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       },
     });
     
-    // Write all verification checks to the audit log
-    for (const check of checks) {
-      await prisma.verificationLog.create({
-        data: {
-          captureId,
-          checkName: check.name,
-          passed: check.passed,
-          details: { detail: check.detail },
-        },
+    // Write all verification checks to the audit log in a single batch
+    const logEntries: Prisma.VerificationLogCreateManyInput[] =
+      checks.map((check) => ({
+        captureId,
+        checkName: check.name,
+        passed: check.passed,
+        details: { detail: check.detail },
+      }));
+
+    if (!isVideo) {
+      logEntries.push({
+        captureId,
+        checkName: 'c2pa_signing',
+        passed: c2paEnabled,
+        details: c2paEnabled
+          ? { claimGenerator: c2paClaimGenerator, certIssuer: c2paCertIssuer }
+          : { note: isC2PAEnabled() ? 'C2PA signing failed' : 'C2PA not configured' },
       });
     }
 
-    if (!isVideo) {
-      await prisma.verificationLog.create({
-        data: {
-          captureId,
-          checkName: 'c2pa_signing',
-          passed: c2paEnabled,
-          details: c2paEnabled
-            ? { claimGenerator: c2paClaimGenerator, certIssuer: c2paCertIssuer }
-            : { note: isC2PAEnabled() ? 'C2PA signing failed' : 'C2PA not configured' },
-        },
-      });
-    }
+    await prisma.verificationLog.createMany({ data: logEntries });
     
     if (config.nodeEnv === 'development') {
       console.log(`Capture saved: ${capture.id} (${Date.now() - startTime}ms)`);
@@ -408,7 +496,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     }
 
     res.status(201).json({
-      capture: formatCapture(capture as CaptureRecord),
+      capture: await formatCapture(capture as CaptureRecord),
       verification_result: {
         passed: verified,
         checks: checks.map((c) => ({ name: c.name, passed: c.passed })),
@@ -437,8 +525,8 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
  */
 capturesRouter.get('/', async (req, res, next) => {
   try {
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = Math.min(parseInt(req.query.limit as string) || 30, 100);
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 30), 100);
     const skip = (page - 1) * limit;
     
     const [captures, total] = await Promise.all([
@@ -454,8 +542,13 @@ capturesRouter.get('/', async (req, res, next) => {
       }),
     ]);
     
+    const displayUrls = await getDisplayUrls(captures.map((c) => c.filePath));
+    const formatted = await Promise.all(
+      captures.map((c, i) => formatCapture(c as CaptureRecord, displayUrls[i])),
+    );
+
     res.json({
-      captures: captures.map((c) => formatCapture(c as CaptureRecord)),
+      captures: formatted,
       total,
       page,
       limit,
@@ -471,6 +564,10 @@ capturesRouter.get('/', async (req, res, next) => {
  * GET /captures/:id
  */
 capturesRouter.get('/:id', async (req, res, next) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(400).json({ error: 'Invalid capture ID' });
+    return;
+  }
   try {
     const capture = await prisma.capture.findFirst({
       where: {
@@ -484,7 +581,7 @@ capturesRouter.get('/:id', async (req, res, next) => {
       throw new ApiError(404, 'Capture not found');
     }
     
-    res.json({ capture: formatCapture(capture as CaptureRecord) });
+    res.json({ capture: await formatCapture(capture as CaptureRecord) });
   } catch (error) {
     next(error);
   }
@@ -495,6 +592,10 @@ capturesRouter.get('/:id', async (req, res, next) => {
  * DELETE /captures/:id
  */
 capturesRouter.delete('/:id', async (req, res, next) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(400).json({ error: 'Invalid capture ID' });
+    return;
+  }
   try {
     const capture = await prisma.capture.findFirst({
       where: {

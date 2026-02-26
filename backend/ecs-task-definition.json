@@ -1,0 +1,52 @@
+{
+  "family": "proveit-backend",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "${EXECUTION_ROLE_ARN}",
+  "taskRoleArn": "${TASK_ROLE_ARN}",
+  "containerDefinitions": [
+    {
+      "name": "proveit-backend",
+      "image": "${ECR_IMAGE}",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 3000,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        { "name": "NODE_ENV", "value": "production" },
+        { "name": "PORT", "value": "3000" },
+        { "name": "RUN_MIGRATIONS", "value": "true" }
+      ],
+      "secrets": [
+        { "name": "DATABASE_URL", "valueFrom": "${SSM_PREFIX}/DATABASE_URL" },
+        { "name": "SUPABASE_URL", "valueFrom": "${SSM_PREFIX}/SUPABASE_URL" },
+        { "name": "SUPABASE_ANON_KEY", "valueFrom": "${SSM_PREFIX}/SUPABASE_ANON_KEY" },
+        { "name": "SUPABASE_SERVICE_ROLE_KEY", "valueFrom": "${SSM_PREFIX}/SUPABASE_SERVICE_ROLE_KEY" },
+        { "name": "CORS_ORIGINS", "valueFrom": "${SSM_PREFIX}/CORS_ORIGINS" },
+        { "name": "APP_BASE_URL", "valueFrom": "${SSM_PREFIX}/APP_BASE_URL" },
+        { "name": "BLOCKCHAIN_PRIVATE_KEY", "valueFrom": "${SSM_PREFIX}/BLOCKCHAIN_PRIVATE_KEY" },
+        { "name": "BLOCKCHAIN_CONTRACT_ADDRESS", "valueFrom": "${SSM_PREFIX}/BLOCKCHAIN_CONTRACT_ADDRESS" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/proveit-backend",
+          "awslogs-region": "${AWS_REGION}",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "healthCheck": {
+        "command": ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/health').then(r=>{if(!r.ok)throw 1}).catch(()=>process.exit(1))\""],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 15
+      }
+    }
+  ]
+}

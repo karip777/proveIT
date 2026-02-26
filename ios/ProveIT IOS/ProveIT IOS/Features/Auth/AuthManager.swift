@@ -251,15 +251,57 @@ final class AuthManager: ObservableObject {
     }
     
     private func registerDevice() async {
-        let deviceInfo = DeviceService.shared.getDeviceInfo()
+        let deviceService = DeviceService.shared
+        
+        // Set up App Attest key if supported (generates Secure Enclave key)
+        if #available(iOS 14.0, *), AppAttestService.shared.isSupported {
+            do {
+                _ = try await deviceService.setupAppAttest()
+            } catch {
+                #if DEBUG
+                print("App Attest setup skipped: \(error.localizedDescription)")
+                #endif
+            }
+        }
+        
+        let deviceInfo = deviceService.getDeviceInfo()
         
         do {
-            _ = try await apiClient.request(
+            let response = try await apiClient.request(
                 .registerDevice(deviceInfo: deviceInfo),
                 responseType: DeviceRegistrationResponse.self
             )
+            
+            // If the server returns an attestation challenge, complete attestation
+            if #available(iOS 14.0, *),
+               let challenge = response.attestChallenge,
+               AppAttestService.shared.isSupported,
+               !AppAttestService.shared.isAttested {
+                await completeAttestation(challenge: challenge, deviceId: deviceInfo.deviceId)
+            }
         } catch {
-            // Non-fatal: captures can still be taken without device registration.
+            #if DEBUG
+            print("Device registration failed (non-fatal): \(error.localizedDescription)")
+            #endif
+        }
+    }
+    
+    @available(iOS 14.0, *)
+    private func completeAttestation(challenge: String, deviceId: String) async {
+        do {
+            let attestation = try await DeviceService.shared.performAttestation(challenge: challenge)
+            _ = try await apiClient.request(
+                .submitAttestation(
+                    deviceId: deviceId,
+                    attestation: attestation.base64EncodedString(),
+                    keyId: AppAttestService.shared.keyId ?? ""
+                ),
+                responseType: AttestationResponse.self
+            )
+        } catch {
+            #if DEBUG
+            print("Attestation failed (non-fatal): \(error.localizedDescription)")
+            #endif
         }
     }
     
@@ -291,6 +333,7 @@ struct GenericOKResponse: Codable { let ok: Bool? }
 
 struct DeviceRegistrationResponse: Codable {
     let device: RegisteredDevice
+    let attestChallenge: String?
 }
 
 struct RegisteredDevice: Codable {
@@ -299,6 +342,10 @@ struct RegisteredDevice: Codable {
     let platform: String
     let deviceName: String?
     let registeredAt: Date
+}
+
+struct AttestationResponse: Codable {
+    let ok: Bool
 }
 
 struct UserProfileResponse: Codable {

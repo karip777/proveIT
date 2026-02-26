@@ -29,6 +29,9 @@ enum APIEndpoint {
     case getFeedCapture(id: String)
     case getUserCaptures(userId: String, page: Int, limit: Int)
     
+    // MARK: - Attestation
+    case submitAttestation(deviceId: String, attestation: String, keyId: String)
+    
     // MARK: - Moderation
     case reportContent(targetType: ReportTargetType, targetId: String, reason: ReportReason, details: String?)
     
@@ -80,6 +83,10 @@ enum APIEndpoint {
         case .getUserCaptures(let userId, let page, let limit):
             return "/users/\(userId)/captures?page=\(page)&limit=\(limit)"
             
+        // Attestation
+        case .submitAttestation:
+            return "/auth/attest"
+            
         // Moderation
         case .reportContent:
             return "/report"
@@ -88,7 +95,7 @@ enum APIEndpoint {
     
     var method: HTTPMethod {
         switch self {
-        case .syncProfile, .registerDevice, .uploadCapture, .emailChanged, .changePassword, .reportContent:
+        case .syncProfile, .registerDevice, .uploadCapture, .emailChanged, .changePassword, .reportContent, .submitAttestation:
             return .post
         case .deleteAccount, .deleteCapture, .deleteDevice:
             return .delete
@@ -124,6 +131,8 @@ enum APIEndpoint {
             return DeleteAccountRequest(password: password)
         case .reportContent(let targetType, let targetId, let reason, let details):
             return ReportRequest(targetType: targetType.rawValue, targetId: targetId, reason: reason.rawValue, details: details)
+        case .submitAttestation(let deviceId, let attestation, let keyId):
+            return AttestationRequest(deviceId: deviceId, attestation: attestation, keyId: keyId)
         default:
             return nil
         }
@@ -194,3 +203,11 @@ struct ReportRequest: Encodable {
     let reason: String
     let details: String?
 }
+
+struct AttestationRequest: Encodable {
+    let deviceId: String
+    let attestation: String
+    let keyId: String
+}
+
+// DeviceRegistrationResponse and AttestationResponse are defined in AuthManager.swift

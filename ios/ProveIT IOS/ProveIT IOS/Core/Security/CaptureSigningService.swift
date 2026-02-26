@@ -1,7 +1,8 @@
 import Foundation
 import CryptoKit
 
-/// Service responsible for cryptographically signing captures
+/// Service responsible for cryptographically signing captures using ECDSA P-256.
+/// The private key never leaves the device; only the public key is shared with the server.
 final class CaptureSigningService {
     
     // MARK: - Singleton
@@ -11,7 +12,7 @@ final class CaptureSigningService {
     // MARK: - Properties
     
     private let keychain: KeychainService
-    private var signingKey: SymmetricKey?
+    private var signingKey: P256.Signing.PrivateKey?
     
     // MARK: - Initialization
     
@@ -22,7 +23,7 @@ final class CaptureSigningService {
     
     // MARK: - Public Methods
     
-    /// Signs a capture with metadata
+    /// Signs a capture with metadata using ECDSA P-256
     func signCapture(
         imageData: Data,
         captureId: String,
@@ -33,11 +34,9 @@ final class CaptureSigningService {
             throw SigningError.keyNotAvailable
         }
         
-        // 1. Compute image hash
         let imageHash = SHA256.hash(data: imageData)
         let imageHashString = imageHash.compactMap { String(format: "%02x", $0) }.joined()
         
-        // 2. Create metadata
         let metadata = CaptureMetadata(
             captureId: captureId,
             timestamp: timestamp,
@@ -48,15 +47,13 @@ final class CaptureSigningService {
             longitude: location?.longitude
         )
         
-        // 3. Encode metadata to JSON
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = .sortedKeys  // Deterministic output
+        encoder.outputFormatting = .sortedKeys
         let metadataData = try encoder.encode(metadata)
         
-        // 4. Create HMAC signature
-        let signature = HMAC<SHA256>.authenticationCode(for: metadataData, using: key)
-        let signatureString = Data(signature).base64EncodedString()
+        let signature = try key.signature(for: metadataData)
+        let signatureString = signature.derRepresentation.base64EncodedString()
         
         return SignedCapture(
             imageData: imageData,
@@ -80,30 +77,26 @@ final class CaptureSigningService {
                 return false
             }
             
-            return HMAC<SHA256>.isValidAuthenticationCode(
-                signatureData,
-                authenticating: metadataData,
-                using: key
-            )
+            let ecdsaSignature = try P256.Signing.ECDSASignature(derRepresentation: signatureData)
+            return key.publicKey.isValidSignature(ecdsaSignature, for: metadataData)
         } catch {
             return false
         }
     }
     
-    /// Gets the public key for server registration
+    /// Returns the DER-encoded public key (base64) for server registration.
+    /// Only the public key leaves the device; the private key stays in the Keychain.
     func getPublicKeyForRegistration() -> String? {
-        // For HMAC, we share the key securely during device registration
-        // In production, use asymmetric keys (ECDSA) for better security
         guard let key = signingKey else { return nil }
-        return key.withUnsafeBytes { Data($0).base64EncodedString() }
+        return key.publicKey.derRepresentation.base64EncodedString()
     }
     
-    /// Regenerates the signing key (use with caution)
+    /// Regenerates the signing key pair (use with caution — invalidates existing signatures)
     func regenerateKey() {
-        let newKey = SymmetricKey(size: .bits256)
+        let newKey = P256.Signing.PrivateKey()
         signingKey = newKey
         try? keychain.save(
-            Data(newKey.withUnsafeBytes { Array($0) }),
+            newKey.rawRepresentation,
             forKey: AppConfiguration.StorageKeys.signingKey
         )
     }
@@ -111,19 +104,20 @@ final class CaptureSigningService {
     // MARK: - Private Methods
     
     private func loadOrGenerateKey() {
-        // Try to load existing key
         if let keyData = try? keychain.load(forKey: AppConfiguration.StorageKeys.signingKey) {
-            signingKey = SymmetricKey(data: keyData)
-            return
+            // Try loading as ECDSA P-256 private key first
+            if let key = try? P256.Signing.PrivateKey(rawRepresentation: keyData) {
+                signingKey = key
+                return
+            }
+            // Key data exists but is not valid ECDSA (leftover HMAC key) — regenerate
         }
         
-        // Generate new key
-        let newKey = SymmetricKey(size: .bits256)
+        let newKey = P256.Signing.PrivateKey()
         signingKey = newKey
         
-        // Save to keychain
         try? keychain.save(
-            Data(newKey.withUnsafeBytes { Array($0) }),
+            newKey.rawRepresentation,
             forKey: AppConfiguration.StorageKeys.signingKey
         )
     }
@@ -169,4 +163,3 @@ enum SigningError: LocalizedError {
         }
     }
 }
-

@@ -14,10 +14,17 @@ export const supabaseAdmin = createClient(
   }
 );
 
-// Supabase client with anon key (for operations that should respect RLS)
+// Supabase client with anon key (for server-side password verification only).
+// persistSession disabled to prevent session accumulation on the server.
 export const supabaseAnon = createClient(
   config.supabase.url,
-  config.supabase.anonKey
+  config.supabase.anonKey,
+  {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  }
 );
 
 /**

@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+#
+# deploy.sh — Build, push, and deploy the ProveIT backend to AWS ECS/Fargate.
+#
+# Prerequisites:
+#   - AWS CLI configured with proper credentials
+#   - Docker installed and running
+#   - ECR repository created
+#   - ECS cluster + service already provisioned
+#
+# Usage:
+#   ./deploy.sh                  # Deploy with defaults
+#   ./deploy.sh --skip-build     # Redeploy current image (force new task)
+#
+# Environment overrides (or set in .env.deploy):
+#   AWS_REGION, AWS_ACCOUNT_ID, ECR_REPO, ECS_CLUSTER, ECS_SERVICE
+#
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
+
+# ── Load optional .env.deploy ───────────────────────────────────────
+if [ -f .env.deploy ]; then
+  set -a; source .env.deploy; set +a
+fi
+
+# ── Configuration (override via env vars or .env.deploy) ────────────
+AWS_REGION="${AWS_REGION:-us-east-1}"
+AWS_ACCOUNT_ID="${AWS_ACCOUNT_ID:?Set AWS_ACCOUNT_ID in env or .env.deploy}"
+ECR_REPO="${ECR_REPO:-proveit-backend}"
+ECS_CLUSTER="${ECS_CLUSTER:-proveit}"
+ECS_SERVICE="${ECS_SERVICE:-proveit-backend}"
+IMAGE_TAG="${IMAGE_TAG:-$(git rev-parse --short HEAD 2>/dev/null || echo latest)}"
+
+ECR_URI="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO}"
+FULL_IMAGE="${ECR_URI}:${IMAGE_TAG}"
+
+SKIP_BUILD=false
+for arg in "$@"; do
+  case "$arg" in
+    --skip-build) SKIP_BUILD=true ;;
+  esac
+done
+
+echo "╔══════════════════════════════════════════════╗"
+echo "║  ProveIT Backend Deploy                      ║"
+echo "╠══════════════════════════════════════════════╣"
+echo "║  Region:   ${AWS_REGION}"
+echo "║  ECR:      ${ECR_URI}"
+echo "║  Tag:      ${IMAGE_TAG}"
+echo "║  Cluster:  ${ECS_CLUSTER}"
+echo "║  Service:  ${ECS_SERVICE}"
+echo "╚══════════════════════════════════════════════╝"
+echo ""
+
+# ── Step 1: Authenticate Docker with ECR ────────────────────────────
+echo "→ Logging into ECR..."
+aws ecr get-login-password --region "$AWS_REGION" \
+  | docker login --username AWS --password-stdin "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+# ── Step 2: Build and push Docker image ─────────────────────────────
+if [ "$SKIP_BUILD" = false ]; then
+  echo ""
+  echo "→ Building Docker image..."
+  docker build \
+    --platform linux/amd64 \
+    -t "${ECR_REPO}:${IMAGE_TAG}" \
+    -t "${ECR_REPO}:latest" \
+    .
+
+  echo ""
+  echo "→ Tagging image..."
+  docker tag "${ECR_REPO}:${IMAGE_TAG}" "${FULL_IMAGE}"
+  docker tag "${ECR_REPO}:latest" "${ECR_URI}:latest"
+
+  echo ""
+  echo "→ Pushing image to ECR..."
+  docker push "${FULL_IMAGE}"
+  docker push "${ECR_URI}:latest"
+
+  echo "✓ Image pushed: ${FULL_IMAGE}"
+else
+  echo "→ Skipping build (--skip-build)"
+fi
+
+# ── Step 3: Force new ECS deployment ────────────────────────────────
+echo ""
+echo "→ Updating ECS service (forcing new deployment)..."
+aws ecs update-service \
+  --region "$AWS_REGION" \
+  --cluster "$ECS_CLUSTER" \
+  --service "$ECS_SERVICE" \
+  --force-new-deployment \
+  --query 'service.deployments[0].{status:status,desired:desiredCount,running:runningCount}' \
+  --output table
+
+echo ""
+echo "✓ Deployment triggered. Monitoring..."
+
+# ── Step 4: Wait for deployment to stabilize ────────────────────────
+echo "→ Waiting for service to stabilize (this may take 2-5 minutes)..."
+aws ecs wait services-stable \
+  --region "$AWS_REGION" \
+  --cluster "$ECS_CLUSTER" \
+  --services "$ECS_SERVICE" \
+  2>/dev/null && echo "✓ Service is stable and healthy." \
+  || echo "⚠ Timed out waiting for stabilization. Check AWS Console."
+
+echo ""
+echo "╔══════════════════════════════════════════════╗"
+echo "║  Deploy complete                             ║"
+echo "║                                              ║"
+echo "║  Routes now live:                            ║"
+echo "║    /           Landing page                  ║"
+echo "║    /privacy    Privacy Policy                ║"
+echo "║    /terms      Terms of Service              ║"
+echo "║    /verify/*   Verification pages            ║"
+echo "║    /author/*   Author profiles               ║"
+echo "║    /admin      Moderator dashboard           ║"
+echo "║    /api/v1/*   API endpoints                 ║"
+echo "╚══════════════════════════════════════════════╝"

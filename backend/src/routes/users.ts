@@ -41,17 +41,30 @@ const updateProfileSchema = z.object({
       .max(30, 'Username must be at most 30 characters')
       .regex(usernameRegex, 'Username may only contain letters, numbers, and underscores')
       .optional(),
-    displayName: z.string().min(1).max(100).optional(),
-    avatarUrl: z.string().url().optional().nullable(),
-    attributionDefault: z.boolean().optional(),
-  }),
+    display_name: z.string().min(1).max(100).optional(),
+    avatar_url: z.string().url().optional().nullable(),
+    attribution_default: z.boolean().optional(),
+  }).transform((data) => ({
+    username: data.username,
+    displayName: data.display_name,
+    avatarUrl: data.avatar_url,
+    attributionDefault: data.attribution_default,
+  })),
 });
 
 const changePasswordSchema = z.object({
   body: z.object({
-    currentPassword: z.string().min(1, 'Current password is required'),
-    newPassword: z.string().min(8, 'New password must be at least 8 characters'),
-  }),
+    current_password: z.string().min(1, 'Current password is required'),
+    new_password: z.string()
+      .min(8, 'New password must be at least 8 characters')
+      .max(128, 'Password must be at most 128 characters')
+      .regex(/[a-z]/, 'Password must contain a lowercase letter')
+      .regex(/[A-Z]/, 'Password must contain an uppercase letter')
+      .regex(/[0-9]/, 'Password must contain a digit'),
+  }).transform((data) => ({
+    currentPassword: data.current_password,
+    newPassword: data.new_password,
+  })),
 });
 
 const deleteAccountSchema = z.object({
@@ -248,7 +261,11 @@ usersRouter.post('/me/change-password', validateRequest(changePasswordSchema), a
       throw new ApiError(400, 'No email associated with this account');
     }
 
-    const { error: signInError } = await supabaseAnon.auth.signInWithPassword({
+    if (currentPassword === newPassword) {
+      throw new ApiError(400, 'New password must be different from current password');
+    }
+
+    const { data: signInData, error: signInError } = await supabaseAnon.auth.signInWithPassword({
       email,
       password: currentPassword,
     });
@@ -257,12 +274,24 @@ usersRouter.post('/me/change-password', validateRequest(changePasswordSchema), a
       throw new ApiError(401, 'Current password is incorrect');
     }
 
+    // Clean up the verification session to avoid orphaned tokens
+    if (signInData?.session) {
+      await supabaseAnon.auth.signOut().catch(() => {});
+    }
+
     const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
       password: newPassword,
     });
 
     if (updateError) {
       throw new ApiError(500, 'Failed to update password');
+    }
+
+    // Revoke all existing sessions so the user must re-authenticate.
+    // This is security-critical — if it fails, stale sessions remain valid.
+    const { error: signOutError } = await supabaseAdmin.auth.admin.signOut(userId, 'global');
+    if (signOutError) {
+      console.error(`[SECURITY] Failed to revoke sessions for user ${userId} after password change:`, signOutError.message);
     }
 
     res.json({ ok: true });
@@ -317,13 +346,17 @@ usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res,
       throw new ApiError(400, 'No email associated with this account');
     }
 
-    const { error: signInError } = await supabaseAnon.auth.signInWithPassword({
+    const { data: signInData, error: signInError } = await supabaseAnon.auth.signInWithPassword({
       email,
       password,
     });
 
     if (signInError) {
       throw new ApiError(401, 'Password is incorrect');
+    }
+
+    if (signInData?.session) {
+      await supabaseAnon.auth.signOut().catch(() => {});
     }
 
     await prisma.profile.delete({

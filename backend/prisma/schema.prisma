@@ -56,6 +56,13 @@ model Device {
   appVersion   String?  @map("app_version")
   buildNumber  String?  @map("build_number")
   publicKey    String?  @map("public_key")
+
+  // App Attest (iOS) / Play Integrity (Android) fields
+  attestKeyId     String?  @map("attest_key_id")
+  attestPublicKey String?  @map("attest_public_key") @db.Text
+  attestCounter   Int      @default(0) @map("attest_counter")
+  attested        Boolean  @default(false)
+
   registeredAt DateTime @default(now()) @map("registered_at")
   lastActiveAt DateTime @default(now()) @map("last_active_at")
 
@@ -110,6 +117,9 @@ model Capture {
   // Attribution — whether the author's name appears on the public verification page
   showAttribution Boolean @default(false) @map("show_attribution")
 
+  // Three-word lookup code derived from fileHash (e.g. "ocean·bright·summit")
+  wordCode String? @map("word_code")
+
   // Moderation — set when hidden by admin/moderator
   hiddenAt DateTime? @map("hidden_at")
 
@@ -128,6 +138,7 @@ model Capture {
   @@index([blockchainStatus])
   @@index([fileHash])
   @@index([verified, capturedAt])
+  @@index([wordCode])
   @@map("captures")
 }
 
@@ -169,6 +180,26 @@ model ModerationItem {
   @@index([targetType, targetId])
   @@index([reporterId])
   @@map("moderation_items")
+}
+
+// ==================== Admin Session ====================
+// Database-backed session store for the admin dashboard.
+// Survives process restarts and works across multiple containers.
+
+model AdminSession {
+  id             String   @id // opaque 256-bit hex token
+  userId         String   @map("user_id") @db.Uuid
+  email          String?
+  role           String
+  supabaseToken  String   @map("supabase_token") @db.Text
+  csrfToken      String   @map("csrf_token")
+  createdAt      DateTime @default(now()) @map("created_at")
+  lastActivityAt DateTime @default(now()) @map("last_activity_at")
+  expiresAt      DateTime @map("expires_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("admin_sessions")
 }
 
 // ==================== Enums ====================

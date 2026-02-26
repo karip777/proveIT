@@ -78,7 +78,7 @@ enum AppConfiguration {
         static let maxTimestampDriftSeconds: TimeInterval = 300
         static let jpegCompressionQuality: CGFloat = 0.9
         static let maxImageDimension: CGFloat = 4096
-        static let signatureAlgorithm = "HMAC-SHA256"
+        static let signatureAlgorithm = "ECDSA-P256"
     }
     
     // MARK: - Storage Keys

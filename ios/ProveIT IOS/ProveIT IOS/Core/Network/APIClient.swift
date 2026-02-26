@@ -65,24 +65,29 @@ final class APIClient: Sendable {
     ) async throws -> T {
         let request = try await buildRequest(for: endpoint)
         
+        #if DEBUG
         print("🌐 APIClient: \(request.httpMethod ?? "GET") \(request.url?.absoluteString ?? "nil")")
+        #endif
         
         let (data, response) = try await session.data(for: request)
         
         guard let httpResponse = response as? HTTPURLResponse else {
-            print("🌐 APIClient: Invalid response (not HTTP)")
             throw APIError.invalidResponse
         }
         
+        #if DEBUG
         print("🌐 APIClient: Response status \(httpResponse.statusCode)")
+        #endif
         
         try validateResponse(httpResponse, data: data)
         
         do {
             return try decoder.decode(T.self, from: data)
         } catch {
+            #if DEBUG
             print("🌐 APIClient: Decoding error: \(error)")
             print("🌐 APIClient: Response data: \(String(data: data, encoding: .utf8) ?? "nil")")
+            #endif
             throw APIError.decodingFailed(error)
         }
     }
@@ -133,8 +138,9 @@ final class APIClient: Sendable {
         do {
             return try decoder.decode(T.self, from: data)
         } catch {
-            print("Upload decode error: \(error)")
-            print("Response data: \(String(data: data, encoding: .utf8) ?? "nil")")
+            #if DEBUG
+            print("🌐 APIClient: Upload decode error: \(error)")
+            #endif
             throw APIError.decodingFailed(error)
         }
     }
@@ -156,9 +162,6 @@ final class APIClient: Sendable {
             let token = await MainActor.run { AuthManager.shared.accessToken }
             if let token = token {
                 request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                print("🔐 Auth token attached to request")
-            } else {
-                print("⚠️ No auth token available for authenticated request")
             }
         }
         

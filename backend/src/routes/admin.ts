@@ -123,6 +123,11 @@ adminRouter.get('/queue', validateRequest(queueQuerySchema), async (req, res, ne
  */
 adminRouter.get('/queue/:id', async (req, res, next) => {
   try {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(req.params.id)) {
+      throw new ApiError(400, 'Invalid moderation item ID');
+    }
+
     const item = await prisma.moderationItem.findUnique({
       where: { id: req.params.id },
       include: {

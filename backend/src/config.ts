@@ -21,6 +21,7 @@ export const config = {
   },
   
   // App Settings
+  videoUploadEnabled: process.env.VIDEO_UPLOAD_ENABLED === 'true',
   maxUploadSizeMb: parseInt(process.env.MAX_UPLOAD_SIZE_MB || '50', 10),
   captureTimestampToleranceSeconds: parseInt(
     process.env.CAPTURE_TIMESTAMP_TOLERANCE_SECONDS || '300',
@@ -46,6 +47,16 @@ export const config = {
     timeout: parseInt(process.env.TSA_TIMEOUT || '10000', 10),
   },
   
+  // App Attest (iOS device attestation)
+  appAttest: {
+    enabled: process.env.APP_ATTEST_ENABLED === 'true',
+    teamId: process.env.APPLE_TEAM_ID || '',
+    bundleId: process.env.APPLE_BUNDLE_ID || '',
+    get appId(): string {
+      return `${config.appAttest.teamId}.${config.appAttest.bundleId}`;
+    },
+  },
+
   // Blockchain (Base L2)
   blockchain: {
     enabled: process.env.BLOCKCHAIN_ENABLED === 'true',

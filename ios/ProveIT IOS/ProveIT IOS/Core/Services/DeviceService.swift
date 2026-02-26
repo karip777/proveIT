@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 import DeviceCheck
 
-/// Service for device identification and integrity
+/// Service for device identification, integrity, and App Attest integration
 final class DeviceService {
     
     // MARK: - Singleton
@@ -15,12 +15,9 @@ final class DeviceService {
     
     /// Unique device identifier (persists across app reinstalls via Keychain)
     private(set) lazy var deviceId: String = {
-        // Try to load existing device ID
         if let existingId = try? keychain.loadString(forKey: AppConfiguration.StorageKeys.deviceId) {
             return existingId
         }
-        
-        // Generate new device ID
         let newId = UUID().uuidString
         try? keychain.save(newId, forKey: AppConfiguration.StorageKeys.deviceId)
         return newId
@@ -34,9 +31,14 @@ final class DeviceService {
     
     // MARK: - Device Info
     
-    /// Get device information for registration (includes signing key for HMAC verification)
+    /// Get device information for registration (includes ECDSA P-256 public key for signature verification)
     func getDeviceInfo() -> DeviceInfo {
-        DeviceInfo(
+        var attestKeyId: String?
+        if #available(iOS 14.0, *) {
+            attestKeyId = AppAttestService.shared.keyId
+        }
+        
+        return DeviceInfo(
             deviceId: deviceId,
             platform: "ios",
             deviceName: UIDevice.current.name,
@@ -44,7 +46,8 @@ final class DeviceService {
             osVersion: UIDevice.current.systemVersion,
             appVersion: AppConfiguration.appVersion,
             buildNumber: AppConfiguration.buildNumber,
-            publicKey: CaptureSigningService.shared.getPublicKeyForRegistration()
+            publicKey: CaptureSigningService.shared.getPublicKeyForRegistration(),
+            attestKeyId: attestKeyId
         )
     }
     
@@ -60,21 +63,43 @@ final class DeviceService {
         return identifier
     }
     
-    // MARK: - Device Attestation (DeviceCheck)
+    // MARK: - App Attest
     
-    /// Generate a device attestation token for server verification
-    func generateAttestationToken() async throws -> String {
-        guard DCDevice.current.isSupported else {
+    /// Set up App Attest: generates a key if needed and returns the key ID.
+    /// Call during device registration flow.
+    @available(iOS 14.0, *)
+    func setupAppAttest() async throws -> String {
+        let attestService = AppAttestService.shared
+        guard attestService.isSupported else {
             throw DeviceError.attestationNotSupported
         }
         
-        let token = try await DCDevice.current.generateToken()
-        return token.base64EncodedString()
+        if let existingKeyId = attestService.keyId {
+            return existingKeyId
+        }
+        
+        return try await attestService.generateKey()
     }
     
-    /// Check if device attestation is available
-    var isAttestationSupported: Bool {
-        DCDevice.current.isSupported
+    /// Perform attestation with a server-provided challenge.
+    /// Returns the raw attestation data to send to the server.
+    @available(iOS 14.0, *)
+    func performAttestation(challenge: String) async throws -> Data {
+        return try await AppAttestService.shared.attestKey(challenge: challenge)
+    }
+    
+    /// Generate an assertion for a capture upload request.
+    @available(iOS 14.0, *)
+    func generateUploadAssertion(metadata: Data) async throws -> Data {
+        return try await AppAttestService.shared.generateAssertion(for: metadata)
+    }
+    
+    /// Whether App Attest is supported and the device is attested.
+    var isDeviceAttested: Bool {
+        if #available(iOS 14.0, *) {
+            return AppAttestService.shared.isAttested
+        }
+        return false
     }
 }
 
@@ -89,6 +114,7 @@ struct DeviceInfo: Codable {
     let appVersion: String
     let buildNumber: String
     let publicKey: String?
+    let attestKeyId: String?
 }
 
 // MARK: - Errors
@@ -106,4 +132,3 @@ enum DeviceError: LocalizedError {
         }
     }
 }
-

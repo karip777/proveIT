@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
-import { getPublicUrl } from '../lib/storage';
+import { getDisplayUrl, getDisplayUrls } from '../lib/storage';
+import { isValidUuid } from '../lib/errors';
 
 export const feedRouter = Router();
 
@@ -32,10 +33,10 @@ function reduceGpsPrecision(val: number | null): number | null {
   return val !== null ? Math.round(val * 100) / 100 : null;
 }
 
-function formatFeedCapture(capture: CaptureWithProfile) {
+function formatFeedCapture(capture: CaptureWithProfile, displayUrl?: string) {
   return {
     id: capture.id,
-    file_url: getPublicUrl(capture.filePath),
+    file_url: displayUrl ?? '',
     file_hash: capture.fileHash,
     file_size: capture.fileSize,
     mime_type: capture.mimeType,
@@ -60,8 +61,8 @@ feedRouter.get('/', async (req, res, next) => {
   try {
     
     
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = Math.min(parseInt(req.query.limit as string) || 20, 50);
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 20), 50);
     const skip = (page - 1) * limit;
     
     const feedWhere = {
@@ -92,8 +93,10 @@ feedRouter.get('/', async (req, res, next) => {
     
     
     
+    const displayUrls = await getDisplayUrls(captures.map((c) => c.filePath));
+
     res.json({
-      captures: captures.map((c) => formatFeedCapture(c as CaptureWithProfile)),
+      captures: captures.map((c, i) => formatFeedCapture(c as CaptureWithProfile, displayUrls[i])),
       total,
       page,
       limit,
@@ -110,6 +113,11 @@ feedRouter.get('/', async (req, res, next) => {
  * GET /feed/:id
  */
 feedRouter.get('/:id', async (req, res, next) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(400).json({ error: 'Invalid capture ID' });
+    return;
+  }
+
   try {
     const capture = await prisma.capture.findFirst({
       where: {
@@ -133,7 +141,8 @@ feedRouter.get('/:id', async (req, res, next) => {
       return;
     }
     
-    res.json({ capture: formatFeedCapture(capture as CaptureWithProfile) });
+    const displayUrl = await getDisplayUrl(capture.filePath);
+    res.json({ capture: formatFeedCapture(capture as CaptureWithProfile, displayUrl) });
   } catch (error) {
     next(error);
   }

@@ -58,7 +58,7 @@ final class VerificationService: ObservableObject {
             // 2. Calculate hash locally
             let localHash = captureStore.calculateHash(for: capture)
             
-            // 3. Sign the capture (HMAC-SHA256 over metadata)
+            // 3. Sign the capture (ECDSA P-256 over metadata)
             var location: CaptureLocation?
             if let lat = capture.latitude, let lng = capture.longitude {
                 location = CaptureLocation(latitude: lat, longitude: lng)
@@ -70,7 +70,7 @@ final class VerificationService: ObservableObject {
                 location: location
             )
             
-            // 4. Encode the signed metadata JSON (exact bytes the HMAC was computed over)
+            // 4. Encode the signed metadata JSON (exact bytes the signature was computed over)
             let metaEncoder = JSONEncoder()
             metaEncoder.dateEncodingStrategy = .iso8601
             metaEncoder.outputFormatting = .sortedKeys
@@ -91,6 +91,19 @@ final class VerificationService: ObservableObject {
             if let lat = capture.latitude { metadata["latitude"] = lat }
             if let lng = capture.longitude { metadata["longitude"] = lng }
             if let duration = capture.duration { metadata["duration"] = duration }
+            
+            // 5b. Generate App Attest assertion (proves request is from genuine app on real device)
+            if #available(iOS 14.0, *), DeviceService.shared.isDeviceAttested {
+                do {
+                    let metadataForAssertion = try JSONSerialization.data(withJSONObject: metadata, options: .sortedKeys)
+                    let assertionData = try await DeviceService.shared.generateUploadAssertion(metadata: metadataForAssertion)
+                    metadata["app_attest_assertion"] = assertionData.base64EncodedString()
+                } catch {
+                    #if DEBUG
+                    print("App Attest assertion skipped: \(error.localizedDescription)")
+                    #endif
+                }
+            }
             
             var fields: [String: String] = [:]
             if let metadataJSON = try? JSONSerialization.data(withJSONObject: metadata),

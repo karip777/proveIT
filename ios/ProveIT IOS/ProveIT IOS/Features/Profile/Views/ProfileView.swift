@@ -309,11 +309,11 @@ struct ProfileView: View {
         Group {
             LabeledContent("Version", value: AppConfiguration.appVersion)
             
-            Link(destination: URL(string: "https://proveit.app/privacy")!) {
+            Link(destination: URL(string: "https://proveit-app.com/privacy")!) {
                 Label("Privacy Policy", systemImage: "doc.text")
             }
             
-            Link(destination: URL(string: "https://proveit.app/terms")!) {
+            Link(destination: URL(string: "https://proveit-app.com/terms")!) {
                 Label("Terms of Service", systemImage: "doc.text")
             }
             
@@ -639,79 +639,95 @@ struct AccountSettingsView: View {
             
             // Display Name
             Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    TextField("Display Name", text: $displayNameInput)
-                        .textContentType(.name)
-                    
-                    if let user = authManager.currentUser, !user.canChangeDisplayName {
-                        Text("Can be changed again in \(user.daysUntilDisplayNameChange) day\(user.daysUntilDisplayNameChange == 1 ? "" : "s")")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                    
-                    if let (msg, isErr) = nameMessage {
-                        Text(msg)
-                            .font(.caption)
-                            .foregroundStyle(isErr ? .red : .green)
-                    }
+                TextField("Display Name", text: $displayNameInput)
+                    .textContentType(.name)
+                
+                if let (msg, isErr) = nameMessage {
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundStyle(isErr ? .red : .green)
                 }
                 
-                if displayNameInput != (authManager.currentUser?.displayName ?? "") && !displayNameInput.isEmpty {
-                    Button {
-                        saveDisplayName()
-                    } label: {
+                Button {
+                    saveDisplayName()
+                } label: {
+                    HStack {
+                        Spacer()
                         if isSavingName {
-                            ProgressView().scaleEffect(0.8)
+                            ProgressView()
+                                .scaleEffect(0.8)
+                                .tint(.white)
                         } else {
                             Text("Save Display Name")
+                                .fontWeight(.semibold)
                         }
+                        Spacer()
                     }
-                    .disabled(isSavingName || !(authManager.currentUser?.canChangeDisplayName ?? true))
+                    .padding(.vertical, 4)
                 }
+                .disabled(isSavingName || !isDisplayNameChanged || !(authManager.currentUser?.canChangeDisplayName ?? true))
+                .listRowBackground(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(isDisplayNameChanged ? Color.accentColor : Color.accentColor.opacity(0.3))
+                )
+                .foregroundStyle(.white)
             } header: {
                 Text("Display Name")
             } footer: {
-                Text("Shown on your profile. Can be changed once every 30 days.")
+                if let user = authManager.currentUser, !user.canChangeDisplayName {
+                    Text("Can be changed again in \(user.daysUntilDisplayNameChange) day\(user.daysUntilDisplayNameChange == 1 ? "" : "s").")
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Shown on your profile. Can be changed once every 30 days.")
+                }
             }
             
             // Email
             Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    TextField("New email", text: $emailInput)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .autocapitalization(.none)
-                        .autocorrectionDisabled()
-                    
-                    if let user = authManager.currentUser, !user.canChangeEmail {
-                        Text("Can be changed again in \(user.daysUntilEmailChange) day\(user.daysUntilEmailChange == 1 ? "" : "s")")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                    
-                    if let (msg, isErr) = emailMessage {
-                        Text(msg)
-                            .font(.caption)
-                            .foregroundStyle(isErr ? .red : .green)
-                    }
+                TextField("Email address", text: $emailInput)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .autocapitalization(.none)
+                    .autocorrectionDisabled()
+                
+                if let (msg, isErr) = emailMessage {
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundStyle(isErr ? .red : .green)
                 }
                 
-                if emailInput != (authManager.currentUser?.email ?? "") && emailInput.contains("@") {
-                    Button {
-                        saveEmail()
-                    } label: {
+                Button {
+                    saveEmail()
+                } label: {
+                    HStack {
+                        Spacer()
                         if isSavingEmail {
-                            ProgressView().scaleEffect(0.8)
+                            ProgressView()
+                                .scaleEffect(0.8)
+                                .tint(.white)
                         } else {
                             Text("Update Email")
+                                .fontWeight(.semibold)
                         }
+                        Spacer()
                     }
-                    .disabled(isSavingEmail || !(authManager.currentUser?.canChangeEmail ?? true))
+                    .padding(.vertical, 4)
                 }
+                .disabled(isSavingEmail || !isEmailChanged || !(authManager.currentUser?.canChangeEmail ?? true))
+                .listRowBackground(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(isEmailChanged ? Color.accentColor : Color.accentColor.opacity(0.3))
+                )
+                .foregroundStyle(.white)
             } header: {
                 Text("Email")
             } footer: {
-                Text("A confirmation link will be sent to the new email. Can be changed once every 30 days.")
+                if let user = authManager.currentUser, !user.canChangeEmail {
+                    Text("Can be changed again in \(user.daysUntilEmailChange) day\(user.daysUntilEmailChange == 1 ? "" : "s").")
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("A confirmation link will be sent to the new email. Can be changed once every 30 days.")
+                }
             }
             
             // Change Password
@@ -731,22 +747,41 @@ struct AccountSettingsView: View {
                         .foregroundStyle(isErr ? .red : .green)
                 }
                 
-                if !currentPassword.isEmpty && newPassword.count >= 8 && newPassword == confirmNewPassword {
-                    Button {
-                        savePassword()
-                    } label: {
+                Button {
+                    savePassword()
+                } label: {
+                    HStack {
+                        Spacer()
                         if isSavingPassword {
-                            ProgressView().scaleEffect(0.8)
+                            ProgressView()
+                                .scaleEffect(0.8)
+                                .tint(.white)
                         } else {
                             Text("Update Password")
+                                .fontWeight(.semibold)
                         }
+                        Spacer()
                     }
-                    .disabled(isSavingPassword)
+                    .padding(.vertical, 4)
                 }
+                .disabled(isSavingPassword || !isPasswordFormValid)
+                .listRowBackground(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(isPasswordFormValid ? Color.accentColor : Color.accentColor.opacity(0.3))
+                )
+                .foregroundStyle(.white)
             } header: {
                 Text("Change Password")
             } footer: {
-                Text("Enter your current password and a new password (minimum 8 characters).")
+                if !newPassword.isEmpty && newPassword.count < 8 {
+                    Text("New password must be at least 8 characters.")
+                        .foregroundStyle(.red)
+                } else if !confirmNewPassword.isEmpty && newPassword != confirmNewPassword {
+                    Text("Passwords do not match.")
+                        .foregroundStyle(.red)
+                } else {
+                    Text("Enter your current password and a new password (minimum 8 characters).")
+                }
             }
         }
         .navigationTitle("Account")
@@ -755,6 +790,20 @@ struct AccountSettingsView: View {
             displayNameInput = authManager.currentUser?.displayName ?? ""
             emailInput = authManager.currentUser?.email ?? ""
         }
+    }
+    
+    private var isDisplayNameChanged: Bool {
+        let trimmed = displayNameInput.trimmingCharacters(in: .whitespaces)
+        return !trimmed.isEmpty && trimmed != (authManager.currentUser?.displayName ?? "")
+    }
+    
+    private var isEmailChanged: Bool {
+        let trimmed = emailInput.trimmingCharacters(in: .whitespaces).lowercased()
+        return trimmed.contains("@") && trimmed != (authManager.currentUser?.email ?? "")
+    }
+    
+    private var isPasswordFormValid: Bool {
+        !currentPassword.isEmpty && newPassword.count >= 8 && newPassword == confirmNewPassword
     }
     
     // MARK: - Actions
