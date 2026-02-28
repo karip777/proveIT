@@ -67,6 +67,7 @@ authorPageRouter.get('/:username', async (req, res) => {
       memberSince: profile.createdAt,
       totalVerified: items.length,
       captures: items,
+      cspNonce: res.locals.cspNonce,
     }));
   } catch (error) {
     console.error('Author page error:', error);
@@ -89,6 +90,7 @@ interface AuthorPageData {
     isVideo: boolean;
     capturedAt: Date;
   }[];
+  cspNonce?: string;
 }
 
 function renderAuthorPage(data: AuthorPageData): string {
@@ -230,7 +232,7 @@ function renderAuthorPage(data: AuthorPageData): string {
       : `<div class="empty-state"><p>No public captures yet.</p></div>`
     }
 
-    ${renderReportWidget('PROFILE', data.profileId, 'Report this user')}
+    ${renderReportWidget('PROFILE', data.profileId, 'Report this user', data.cspNonce)}
   </div>
 
   ${renderFooter()}

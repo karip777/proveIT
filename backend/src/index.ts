@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -31,13 +32,19 @@ const supabaseHost = config.supabase.url
   : '';
 const supabaseOrigin = supabaseHost ? `https://${supabaseHost}` : '';
 
+// Per-request CSP nonce — allows specific inline scripts while keeping CSP strict
+app.use((_req, res, next) => {
+  res.locals.cspNonce = crypto.randomBytes(16).toString('base64');
+  next();
+});
+
 // Security headers
 app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
+        scriptSrc: ["'self'", (_req, res) => `'nonce-${(res as express.Response).locals.cspNonce}'`],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', ...(supabaseOrigin ? [supabaseOrigin] : [])],
         mediaSrc: ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : [])],
@@ -120,14 +127,6 @@ const reportLimiter = rateLimit({
   message: { error: 'Too many reports. Try again shortly.' },
 });
 
-const adminLoginLimiter = rateLimit({
-  windowMs: 15 * 60_000,
-  max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many login attempts. Try again in 15 minutes.' },
-});
-
 const healthLimiter = rateLimit({
   windowMs: 60_000,
   max: 60,
@@ -190,7 +189,8 @@ app.use('/author', lookupLimiter, authorPageRouter);
 app.use('/report-content', reportLimiter, webReportRouter);
 
 // Admin dashboard (server-rendered, auth via cookie)
-app.use('/admin', adminLoginLimiter, adminDashboardRouter);
+// Login limiter is applied inside adminDashboardRouter to the POST /login route only
+app.use('/admin', adminDashboardRouter);
 
 // Public website (landing page, lookup form with rate limiting)
 app.use('/lookup', lookupLimiter);

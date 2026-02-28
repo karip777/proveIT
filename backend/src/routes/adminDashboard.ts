@@ -1,10 +1,20 @@
 import express, { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
+import rateLimit from 'express-rate-limit';
+import { config } from '../config';
 import { prisma } from '../lib/prisma';
 import { supabaseAdmin, supabaseAnon } from '../lib/supabase';
 import { sharedStyles, escapeHtml, formatDate } from '../lib/htmlShared';
 import { getDisplayUrl, getDisplayUrls } from '../lib/storage';
 import { isValidUuid } from '../lib/errors';
+
+const adminLoginLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts. Try again in 15 minutes.' },
+});
 
 interface AdminLocals {
   adminUser: { id: string; email: string | undefined; role: string };
@@ -35,7 +45,7 @@ function sessionExpiry(): Date {
 function setSessionCookie(res: Response, sid: string): void {
   res.cookie(COOKIE_NAME, sid, {
     httpOnly: true,
-    secure: process.env.NODE_ENV !== 'development',
+    secure: config.nodeEnv === 'production',
     sameSite: 'strict',
     maxAge: SESSION_TTL_MS,
     path: '/admin',
@@ -170,13 +180,13 @@ adminDashboardRouter.get('/', (_req, res) => {
   res.cookie('_login_csrf', loginCsrf, {
     httpOnly: true,
     sameSite: 'strict',
-    secure: process.env.NODE_ENV === 'production',
+    secure: config.nodeEnv === 'production',
     maxAge: 5 * 60_000,
   });
   res.send(renderLoginPage(undefined, loginCsrf));
 });
 
-adminDashboardRouter.post('/login', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
+adminDashboardRouter.post('/login', adminLoginLimiter, express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
   const cookieCsrf = req.cookies?._login_csrf;
   const formCsrf = req.body._login_csrf;
   res.clearCookie('_login_csrf');
@@ -184,7 +194,7 @@ adminDashboardRouter.post('/login', express.urlencoded({ extended: false, limit:
     const newToken = crypto.randomBytes(32).toString('hex');
     res.cookie('_login_csrf', newToken, {
       httpOnly: true, sameSite: 'strict',
-      secure: process.env.NODE_ENV === 'production', maxAge: 5 * 60_000,
+      secure: config.nodeEnv === 'production', maxAge: 5 * 60_000,
     });
     res.send(renderLoginPage('Invalid request. Please try again.', newToken));
     return;
@@ -196,7 +206,7 @@ adminDashboardRouter.post('/login', express.urlencoded({ extended: false, limit:
     const newToken = crypto.randomBytes(32).toString('hex');
     res.cookie('_login_csrf', newToken, {
       httpOnly: true, sameSite: 'strict',
-      secure: process.env.NODE_ENV === 'production', maxAge: 5 * 60_000,
+      secure: config.nodeEnv === 'production', maxAge: 5 * 60_000,
     });
     res.send(renderLoginPage('Email and password are required', newToken));
     return;
@@ -206,7 +216,7 @@ adminDashboardRouter.post('/login', express.urlencoded({ extended: false, limit:
       const t = crypto.randomBytes(32).toString('hex');
       res.cookie('_login_csrf', t, {
         httpOnly: true, sameSite: 'strict',
-        secure: process.env.NODE_ENV === 'production', maxAge: 5 * 60_000,
+        secure: config.nodeEnv === 'production', maxAge: 5 * 60_000,
       });
       res.send(renderLoginPage(msg, t));
   };

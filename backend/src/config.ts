@@ -22,9 +22,9 @@ export const config = {
   
   // App Settings
   videoUploadEnabled: process.env.VIDEO_UPLOAD_ENABLED === 'true',
-  maxUploadSizeMb: parseInt(process.env.MAX_UPLOAD_SIZE_MB || '50', 10),
-  captureTimestampToleranceSeconds: parseInt(
-    process.env.CAPTURE_TIMESTAMP_TOLERANCE_SECONDS || '300',
+  maxUploadSizeMb: Math.min(200, Math.max(1, parseInt(process.env.MAX_UPLOAD_SIZE_MB || '50', 10))),
+  captureTimestampFutureToleranceSeconds: parseInt(
+    process.env.CAPTURE_TIMESTAMP_FUTURE_TOLERANCE_SECONDS || '300',
     10
   ),
   

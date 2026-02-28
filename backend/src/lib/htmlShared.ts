@@ -253,6 +253,7 @@ export function renderReportWidget(
   targetType: 'CAPTURE' | 'PROFILE',
   targetId: string,
   label: string,
+  nonce?: string,
 ): string {
   const reasons = targetType === 'PROFILE'
     ? [
@@ -293,7 +294,7 @@ export function renderReportWidget(
     </div>
   </div>
 
-  <script>
+  <script${nonce ? ` nonce="${escapeHtml(nonce)}"` : ''}>
     (function() {
       var overlay = document.getElementById('reportOverlay');
       var trigger = document.getElementById('reportTrigger');

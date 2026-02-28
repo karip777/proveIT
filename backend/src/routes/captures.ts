@@ -29,6 +29,8 @@ const captureMetadataSchema = z.object({
   signed_metadata: z.string().max(8192).optional(),
   show_attribution: z.union([z.boolean(), z.literal('true'), z.literal('false')]).optional(),
   app_attest_assertion: z.string().max(16384).optional(),
+  media_type: z.string().max(32).optional(),
+  duration: z.coerce.number().nonnegative().optional(),
 }).strict();
 
 // Explicit MIME type allowlist — SVG and other dangerous types are excluded
@@ -226,9 +228,9 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       if (metadata.captured_at) {
         const ts = new Date(metadata.captured_at);
         const now = Date.now();
-        const toleranceMs = config.captureTimestampToleranceSeconds * 1000;
-        if (ts.getTime() > now + toleranceMs || ts.getTime() < now - toleranceMs) {
-          throw new ApiError(400, 'Capture timestamp is outside acceptable range');
+        const futureToleranceMs = config.captureTimestampFutureToleranceSeconds * 1000;
+        if (ts.getTime() > now + futureToleranceMs) {
+          throw new ApiError(400, 'Capture timestamp is in the future');
         }
         capturedAt = ts;
       }

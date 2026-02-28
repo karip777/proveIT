@@ -47,15 +47,17 @@ export async function verifyCapture(input: VerificationInput): Promise<Verificat
   
   const failureReasons: string[] = [];
   
-  // 1. Verify timestamp is within acceptable range
+  // 1. Verify timestamp is not in the future (past timestamps are legitimate
+  //    because users capture first and verify later; authenticity comes from
+  //    the ECDSA signature and device attestation, not the timestamp age).
   const captureTime = new Date(metadata.timestamp);
-  const now = new Date();
-  const diffSeconds = Math.abs((now.getTime() - captureTime.getTime()) / 1000);
-  
-  checks.timestampValid = diffSeconds <= config.captureTimestampToleranceSeconds;
+  const now = Date.now();
+  const futureToleranceMs = config.captureTimestampFutureToleranceSeconds * 1000;
+  checks.timestampValid = captureTime.getTime() <= now + futureToleranceMs;
   if (!checks.timestampValid) {
+    const driftSeconds = Math.round((captureTime.getTime() - now) / 1000);
     failureReasons.push(
-      `Timestamp out of range (${diffSeconds}s drift, max ${config.captureTimestampToleranceSeconds}s)`
+      `Timestamp is ${driftSeconds}s in the future (max ${config.captureTimestampFutureToleranceSeconds}s)`
     );
   }
   

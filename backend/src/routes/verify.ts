@@ -157,6 +157,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
         certIssuer: capture.c2paCertIssuer || undefined,
         timestamp: capture.c2paTimestamp || undefined,
       } : undefined,
+      cspNonce: res.locals.cspNonce,
     }));
   } catch (error) {
     console.error('Verify page error:', error);
@@ -282,6 +283,7 @@ interface VerificationPageData {
     certIssuer?: string;
     timestamp?: Date;
   };
+  cspNonce?: string;
 }
 
 function renderVerificationPage(data: VerificationPageData): string {
@@ -560,7 +562,7 @@ function renderVerificationPage(data: VerificationPageData): string {
           </div>
         </div>` : ''}
 
-      ${renderReportWidget('CAPTURE', data.id, 'Report this content')}
+      ${renderReportWidget('CAPTURE', data.id, 'Report this content', data.cspNonce)}
       </div>
     </div>
   </div>

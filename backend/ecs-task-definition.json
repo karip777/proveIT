@@ -18,19 +18,32 @@
         }
       ],
       "environment": [
-        { "name": "NODE_ENV", "value": "production" },
         { "name": "PORT", "value": "3000" },
         { "name": "RUN_MIGRATIONS", "value": "true" }
       ],
       "secrets": [
-        { "name": "DATABASE_URL", "valueFrom": "${SSM_PREFIX}/DATABASE_URL" },
-        { "name": "SUPABASE_URL", "valueFrom": "${SSM_PREFIX}/SUPABASE_URL" },
-        { "name": "SUPABASE_ANON_KEY", "valueFrom": "${SSM_PREFIX}/SUPABASE_ANON_KEY" },
-        { "name": "SUPABASE_SERVICE_ROLE_KEY", "valueFrom": "${SSM_PREFIX}/SUPABASE_SERVICE_ROLE_KEY" },
-        { "name": "CORS_ORIGINS", "valueFrom": "${SSM_PREFIX}/CORS_ORIGINS" },
-        { "name": "APP_BASE_URL", "valueFrom": "${SSM_PREFIX}/APP_BASE_URL" },
-        { "name": "BLOCKCHAIN_PRIVATE_KEY", "valueFrom": "${SSM_PREFIX}/BLOCKCHAIN_PRIVATE_KEY" },
-        { "name": "BLOCKCHAIN_CONTRACT_ADDRESS", "valueFrom": "${SSM_PREFIX}/BLOCKCHAIN_CONTRACT_ADDRESS" }
+        { "name": "NODE_ENV", "valueFrom": "${SECRET_ARN}:NODE_ENV::" },
+        { "name": "APP_VERSION", "valueFrom": "${SECRET_ARN}:APP_VERSION::" },
+        { "name": "APP_BASE_URL", "valueFrom": "${SECRET_ARN}:APP_BASE_URL::" },
+        { "name": "SUPABASE_URL", "valueFrom": "${SECRET_ARN}:SUPABASE_URL::" },
+        { "name": "SUPABASE_ANON_KEY", "valueFrom": "${SECRET_ARN}:SUPABASE_ANON_KEY::" },
+        { "name": "SUPABASE_SERVICE_ROLE_KEY", "valueFrom": "${SECRET_ARN}:SUPABASE_SERVICE_ROLE_KEY::" },
+        { "name": "SUPABASE_STORAGE_BUCKET", "valueFrom": "${SECRET_ARN}:SUPABASE_STORAGE_BUCKET::" },
+        { "name": "DATABASE_URL", "valueFrom": "${SECRET_ARN}:DATABASE_URL::" },
+        { "name": "DIRECT_URL", "valueFrom": "${SECRET_ARN}:DIRECT_URL::" },
+        { "name": "MAX_UPLOAD_SIZE_MB", "valueFrom": "${SECRET_ARN}:MAX_UPLOAD_SIZE_MB::" },
+        { "name": "CAPTURE_TIMESTAMP_FUTURE_TOLERANCE_SECONDS", "valueFrom": "${SECRET_ARN}:CAPTURE_TIMESTAMP_FUTURE_TOLERANCE_SECONDS::" },
+        { "name": "RATE_LIMIT_WINDOW_MS", "valueFrom": "${SECRET_ARN}:RATE_LIMIT_WINDOW_MS::" },
+        { "name": "RATE_LIMIT_MAX_REQUESTS", "valueFrom": "${SECRET_ARN}:RATE_LIMIT_MAX_REQUESTS::" },
+        { "name": "CORS_ORIGINS", "valueFrom": "${SECRET_ARN}:CORS_ORIGINS::" },
+        { "name": "VIDEO_UPLOAD_ENABLED", "valueFrom": "${SECRET_ARN}:VIDEO_UPLOAD_ENABLED::" },
+        { "name": "C2PA_ENABLED", "valueFrom": "${SECRET_ARN}:C2PA_ENABLED::" },
+        { "name": "C2PA_CLAIM_GENERATOR", "valueFrom": "${SECRET_ARN}:C2PA_CLAIM_GENERATOR::" },
+        { "name": "TSA_URL", "valueFrom": "${SECRET_ARN}:TSA_URL::" },
+        { "name": "TSA_TIMEOUT", "valueFrom": "${SECRET_ARN}:TSA_TIMEOUT::" },
+        { "name": "BLOCKCHAIN_ENABLED", "valueFrom": "${SECRET_ARN}:BLOCKCHAIN_ENABLED::" },
+        { "name": "BLOCKCHAIN_NETWORK", "valueFrom": "${SECRET_ARN}:BLOCKCHAIN_NETWORK::" },
+        { "name": "BLOCKCHAIN_RPC_URL", "valueFrom": "${SECRET_ARN}:BLOCKCHAIN_RPC_URL::" }
       ],
       "logConfiguration": {
         "logDriver": "awslogs",

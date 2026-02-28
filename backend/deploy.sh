@@ -3,17 +3,17 @@
 # deploy.sh — Build, push, and deploy the ProveIT backend to AWS ECS/Fargate.
 #
 # Prerequisites:
-#   - AWS CLI configured with proper credentials
+#   - AWS CLI configured with a profile (default: proveit)
 #   - Docker installed and running
 #   - ECR repository created
 #   - ECS cluster + service already provisioned
 #
 # Usage:
-#   ./deploy.sh                  # Deploy with defaults
+#   ./deploy.sh                  # Build, push, and deploy
 #   ./deploy.sh --skip-build     # Redeploy current image (force new task)
 #
 # Environment overrides (or set in .env.deploy):
-#   AWS_REGION, AWS_ACCOUNT_ID, ECR_REPO, ECS_CLUSTER, ECS_SERVICE
+#   AWS_REGION, AWS_ACCOUNT_ID, AWS_PROFILE, ECR_REPO, ECS_CLUSTER, ECS_SERVICE
 #
 set -euo pipefail
 
@@ -28,13 +28,15 @@ fi
 # ── Configuration (override via env vars or .env.deploy) ────────────
 AWS_REGION="${AWS_REGION:-us-east-1}"
 AWS_ACCOUNT_ID="${AWS_ACCOUNT_ID:?Set AWS_ACCOUNT_ID in env or .env.deploy}"
+AWS_PROFILE="${AWS_PROFILE:-proveit}"
 ECR_REPO="${ECR_REPO:-proveit-backend}"
-ECS_CLUSTER="${ECS_CLUSTER:-proveit}"
-ECS_SERVICE="${ECS_SERVICE:-proveit-backend}"
+ECS_CLUSTER="${ECS_CLUSTER:-proveit-cluster}"
+ECS_SERVICE="${ECS_SERVICE:-proveit-backend-service}"
 IMAGE_TAG="${IMAGE_TAG:-$(git rev-parse --short HEAD 2>/dev/null || echo latest)}"
 
 ECR_URI="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO}"
 FULL_IMAGE="${ECR_URI}:${IMAGE_TAG}"
+PROFILE_FLAG="--profile ${AWS_PROFILE}"
 
 SKIP_BUILD=false
 for arg in "$@"; do
@@ -47,6 +49,7 @@ echo "╔═══════════════════════�
 echo "║  ProveIT Backend Deploy                      ║"
 echo "╠══════════════════════════════════════════════╣"
 echo "║  Region:   ${AWS_REGION}"
+echo "║  Profile:  ${AWS_PROFILE}"
 echo "║  ECR:      ${ECR_URI}"
 echo "║  Tag:      ${IMAGE_TAG}"
 echo "║  Cluster:  ${ECS_CLUSTER}"
@@ -56,7 +59,7 @@ echo ""
 
 # ── Step 1: Authenticate Docker with ECR ────────────────────────────
 echo "→ Logging into ECR..."
-aws ecr get-login-password --region "$AWS_REGION" \
+aws ecr get-login-password --region "$AWS_REGION" $PROFILE_FLAG \
   | docker login --username AWS --password-stdin "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 
 # ── Step 2: Build and push Docker image ─────────────────────────────
@@ -88,9 +91,10 @@ fi
 echo ""
 echo "→ Updating ECS service (forcing new deployment)..."
 aws ecs update-service \
-  --region "$AWS_REGION" \
+  --region "$AWS_REGION" $PROFILE_FLAG \
   --cluster "$ECS_CLUSTER" \
   --service "$ECS_SERVICE" \
+  --task-definition proveit-backend \
   --force-new-deployment \
   --query 'service.deployments[0].{status:status,desired:desiredCount,running:runningCount}' \
   --output table
@@ -101,7 +105,7 @@ echo "✓ Deployment triggered. Monitoring..."
 # ── Step 4: Wait for deployment to stabilize ────────────────────────
 echo "→ Waiting for service to stabilize (this may take 2-5 minutes)..."
 aws ecs wait services-stable \
-  --region "$AWS_REGION" \
+  --region "$AWS_REGION" $PROFILE_FLAG \
   --cluster "$ECS_CLUSTER" \
   --services "$ECS_SERVICE" \
   2>/dev/null && echo "✓ Service is stable and healthy." \
