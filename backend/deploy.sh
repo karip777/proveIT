@@ -65,9 +65,10 @@ aws ecr get-login-password --region "$AWS_REGION" $PROFILE_FLAG \
 # ── Step 2: Build and push Docker image ─────────────────────────────
 if [ "$SKIP_BUILD" = false ]; then
   echo ""
-  echo "→ Building Docker image..."
-  docker build \
-    --platform linux/amd64 \
+  echo "→ Building Docker image (ARM64 for Fargate Graviton)..."
+  docker buildx build \
+    --platform linux/arm64 \
+    --load \
     -t "${ECR_REPO}:${IMAGE_TAG}" \
     -t "${ECR_REPO}:latest" \
     .
