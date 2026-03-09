@@ -28,6 +28,7 @@ model Profile {
   isAnonymous          Boolean   @default(false) @map("is_anonymous")
   attributionDefault   Boolean   @default(true) @map("attribution_default")
   suspendedAt          DateTime? @map("suspended_at")
+  deletedAt            DateTime? @map("deleted_at")
   usernameChangedAt    DateTime? @map("username_changed_at")
   displayNameChangedAt DateTime? @map("display_name_changed_at")
   emailChangedAt       DateTime? @map("email_changed_at")
@@ -78,7 +79,7 @@ model Device {
 
 model Capture {
   id       String  @id @default(uuid()) @db.Uuid
-  userId   String  @map("user_id") @db.Uuid
+  userId   String? @map("user_id") @db.Uuid
   deviceId String? @map("device_id") @db.Uuid
 
   // File info (stored in Supabase Storage)
@@ -128,8 +129,8 @@ model Capture {
   longitude Float?
 
   // Relations
-  profile         Profile           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  device          Device?           @relation(fields: [deviceId], references: [id])
+  profile         Profile?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  device          Device?           @relation(fields: [deviceId], references: [id], onDelete: SetNull)
   verificationLog VerificationLog[]
 
   @@index([userId])

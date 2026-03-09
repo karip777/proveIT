@@ -41,7 +41,7 @@ final class DeviceService {
         return DeviceInfo(
             deviceId: deviceId,
             platform: "ios",
-            deviceName: UIDevice.current.name,
+            deviceName: UIDevice.current.model,
             deviceModel: getDeviceModel(),
             osVersion: UIDevice.current.systemVersion,
             appVersion: AppConfiguration.appVersion,

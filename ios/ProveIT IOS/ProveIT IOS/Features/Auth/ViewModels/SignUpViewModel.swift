@@ -2,18 +2,45 @@ import Foundation
 import Combine
 import Supabase
 
+enum UsernameStatus: Equatable {
+    case idle
+    case checking
+    case available
+    case taken(String)
+    case invalid
+}
+
 @MainActor
 final class SignUpViewModel: ObservableObject {
     
-    @Published var displayName: String = ""
+    @Published var username: String = ""
     @Published var email: String = ""
     @Published var password: String = ""
     @Published var confirmPassword: String = ""
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
     @Published var showConfirmationAlert: Bool = false
+    @Published var usernameStatus: UsernameStatus = .idle
+    
+    private static let usernamePattern = /^[a-zA-Z0-9_]{3,30}$/
+    private var checkTask: Task<Void, Never>?
+    private var cancellables = Set<AnyCancellable>()
+    
+    init() {
+        $username
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.scheduleUsernameCheck() }
+            .store(in: &cancellables)
+    }
+    
+    var isUsernameValid: Bool {
+        username.wholeMatch(of: Self.usernamePattern) != nil
+    }
     
     var isValid: Bool {
+        isUsernameValid &&
+        usernameStatus == .available &&
         !email.isEmpty &&
         email.contains("@") &&
         password.count >= 8 &&
@@ -24,9 +51,46 @@ final class SignUpViewModel: ObservableObject {
         password == confirmPassword
     }
     
+    private func scheduleUsernameCheck() {
+        checkTask?.cancel()
+        
+        guard !username.isEmpty else {
+            usernameStatus = .idle
+            return
+        }
+        guard isUsernameValid else {
+            usernameStatus = .invalid
+            return
+        }
+        
+        usernameStatus = .checking
+        let current = username
+        
+        checkTask = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, username == current else { return }
+            
+            do {
+                let check = try await APIClient.shared.request(
+                    .checkUsername(username: current),
+                    responseType: UsernameCheckResponse.self
+                )
+                guard !Task.isCancelled, username == current else { return }
+                usernameStatus = check.available ? .available : .taken(check.reason ?? "Username is already taken.")
+            } catch {
+                guard !Task.isCancelled, username == current else { return }
+                usernameStatus = .idle
+            }
+        }
+    }
+    
     func signUp() async {
         guard isValid else {
-            if !passwordsMatch {
+            if !isUsernameValid {
+                errorMessage = "Username must be 3–30 characters: letters, numbers, or underscores."
+            } else if usernameStatus != .available {
+                errorMessage = "Please choose an available username."
+            } else if !passwordsMatch {
                 errorMessage = "Passwords don't match"
             }
             return
@@ -36,10 +100,21 @@ final class SignUpViewModel: ObservableObject {
         errorMessage = nil
         
         do {
+            let check = try await APIClient.shared.request(
+                .checkUsername(username: username),
+                responseType: UsernameCheckResponse.self
+            )
+            if !check.available {
+                errorMessage = check.reason ?? "Username is not available."
+                isLoading = false
+                return
+            }
+            
             let needsConfirmation = try await AuthManager.shared.signUp(
                 email: email,
                 password: password,
-                displayName: displayName.isEmpty ? nil : displayName
+                displayName: username,
+                username: username
             )
             if needsConfirmation {
                 showConfirmationAlert = true

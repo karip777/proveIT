@@ -38,7 +38,13 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
   }
 
   try {
-    const visibleFilter = { hiddenAt: null, profile: { suspendedAt: null } };
+    const visibleFilter = {
+      hiddenAt: null,
+      OR: [
+        { profile: { is: null } },
+        { profile: { suspendedAt: null } },
+      ],
+    };
 
     // ------------------------------------------------------------------
     // Strategy 1: UUID – direct capture ID

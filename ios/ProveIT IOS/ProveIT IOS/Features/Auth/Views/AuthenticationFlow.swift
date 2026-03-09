@@ -1,15 +1,24 @@
 import SwiftUI
+import Supabase
+import Auth
 
 /// Main authentication flow container
 struct AuthenticationFlow: View {
     @State private var showingSignUp = false
+    @State private var pendingConfirmationEmail: String?
     
     var body: some View {
         NavigationStack {
-            LoginView(showingSignUp: $showingSignUp)
-                .navigationDestination(isPresented: $showingSignUp) {
-                    SignUpView(showingSignUp: $showingSignUp)
+            if let email = pendingConfirmationEmail {
+                EmailConfirmationPendingView(email: email) {
+                    pendingConfirmationEmail = nil
                 }
+            } else {
+                LoginView(showingSignUp: $showingSignUp, pendingConfirmationEmail: $pendingConfirmationEmail)
+                    .navigationDestination(isPresented: $showingSignUp) {
+                        SignUpView(showingSignUp: $showingSignUp, pendingConfirmationEmail: $pendingConfirmationEmail)
+                    }
+            }
         }
     }
 }
@@ -18,6 +27,7 @@ struct AuthenticationFlow: View {
 
 struct LoginView: View {
     @Binding var showingSignUp: Bool
+    @Binding var pendingConfirmationEmail: String?
     @StateObject private var viewModel = LoginViewModel()
     @FocusState private var focusedField: Field?
     @State private var showForgotPassword = false
@@ -87,10 +97,20 @@ struct LoginView: View {
                     }
                     
                     if let error = viewModel.errorMessage {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                            
+                            if viewModel.showResendConfirmation {
+                                Button("Resend confirmation email") {
+                                    pendingConfirmationEmail = viewModel.email
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     
                     // Login button
@@ -261,11 +281,12 @@ struct ForgotPasswordView: View {
 
 struct SignUpView: View {
     @Binding var showingSignUp: Bool
+    @Binding var pendingConfirmationEmail: String?
     @StateObject private var viewModel = SignUpViewModel()
     @FocusState private var focusedField: Field?
     
     enum Field {
-        case name, email, password, confirmPassword
+        case username, email, password, confirmPassword
     }
     
     var body: some View {
@@ -285,18 +306,22 @@ struct SignUpView: View {
                 
                 // Form
                 VStack(spacing: 16) {
-                    // Display Name
+                    // Username
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Display Name")
+                        Text("Username")
                             .font(.subheadline)
                             .fontWeight(.medium)
                         
-                        TextField("Your name", text: $viewModel.displayName)
-                            .textContentType(.name)
-                            .focused($focusedField, equals: .name)
+                        TextField("Choose a unique username", text: $viewModel.username)
+                            .textContentType(.username)
+                            .autocapitalization(.none)
+                            .autocorrectionDisabled()
+                            .focused($focusedField, equals: .username)
                             .padding()
                             .background(Color(.systemGray6))
                             .cornerRadius(12)
+                        
+                        UsernameStatusLabel(status: viewModel.usernameStatus, username: viewModel.username, isFormatValid: viewModel.isUsernameValid)
                     }
                     
                     // Email
@@ -386,12 +411,166 @@ struct SignUpView: View {
                 }
             }
         }
-        .alert("Check Your Email", isPresented: $viewModel.showConfirmationAlert) {
-            Button("OK") {
+        .onChange(of: viewModel.showConfirmationAlert) { needsConfirmation in
+            if needsConfirmation {
                 showingSignUp = false
+                pendingConfirmationEmail = viewModel.email
             }
-        } message: {
-            Text("We sent a confirmation link to \(viewModel.email). Please confirm your email to sign in.")
+        }
+    }
+}
+
+// MARK: - Username Status Label
+
+struct UsernameStatusLabel: View {
+    let status: UsernameStatus
+    let username: String
+    let isFormatValid: Bool
+    
+    var body: some View {
+        HStack(spacing: 6) {
+            switch status {
+            case .idle:
+                if username.isEmpty {
+                    Text("This is your public identity and cannot be changed later.")
+                        .foregroundStyle(.secondary)
+                }
+            case .invalid:
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.red)
+                Text("3–30 characters. Letters, numbers, and underscores only.")
+                    .foregroundStyle(.red)
+            case .checking:
+                ProgressView()
+                    .controlSize(.mini)
+                Text("Checking availability...")
+                    .foregroundStyle(.secondary)
+            case .available:
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("Username is available")
+                    .foregroundStyle(.green)
+            case .taken(let reason):
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.red)
+                Text(reason)
+                    .foregroundStyle(.red)
+            }
+        }
+        .font(.caption)
+        .animation(.easeInOut(duration: 0.2), value: status)
+    }
+}
+
+// MARK: - Email Confirmation Pending View
+
+struct EmailConfirmationPendingView: View {
+    let email: String
+    let onDismiss: () -> Void
+    
+    @State private var isResending = false
+    @State private var resendCooldown = 0
+    @State private var statusMessage: String?
+    @State private var isError = false
+    
+    var body: some View {
+        VStack(spacing: 32) {
+            Spacer()
+            
+            Image(systemName: "envelope.badge.shield.half.filled")
+                .font(.system(size: 72))
+                .foregroundStyle(Color.accentColor)
+            
+            VStack(spacing: 12) {
+                Text("Verify Your Email")
+                    .font(.title2.bold())
+                
+                Text("We sent a confirmation link to")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                
+                Text(email)
+                    .font(.subheadline.weight(.semibold))
+                
+                Text("Tap the link in the email to activate your account, then come back and sign in.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 4)
+            }
+            
+            VStack(spacing: 12) {
+                if let status = statusMessage {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(isError ? .red : .green)
+                        .transition(.opacity)
+                }
+                
+                Button {
+                    resendEmail()
+                } label: {
+                    HStack(spacing: 8) {
+                        if isResending {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.accentColor)
+                        }
+                        if resendCooldown > 0 {
+                            Text("Resend in \(resendCooldown)s")
+                        } else {
+                            Text("Resend Confirmation Email")
+                        }
+                    }
+                    .font(.subheadline.weight(.medium))
+                }
+                .disabled(isResending || resendCooldown > 0)
+            }
+            
+            Spacer()
+            
+            Button {
+                onDismiss()
+            } label: {
+                Text("Back to Sign In")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(Color.accentColor)
+                    .foregroundColor(.white)
+                    .cornerRadius(12)
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 40)
+        }
+        .padding(.horizontal)
+    }
+    
+    private func resendEmail() {
+        isResending = true
+        statusMessage = nil
+        
+        Task {
+            do {
+                try await AuthManager.shared.supabase.auth.resend(email: email, type: .signup)
+                statusMessage = "Confirmation email sent!"
+                isError = false
+                startCooldown()
+            } catch {
+                statusMessage = "Failed to send. Please try again."
+                isError = true
+            }
+            isResending = false
+        }
+    }
+    
+    private func startCooldown() {
+        resendCooldown = 60
+        Task {
+            while resendCooldown > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                resendCooldown -= 1
+            }
         }
     }
 }

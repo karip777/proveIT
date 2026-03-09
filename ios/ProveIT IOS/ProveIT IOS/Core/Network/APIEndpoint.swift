@@ -4,7 +4,8 @@ import Foundation
 enum APIEndpoint {
     
     // MARK: - Auth (Supabase handles signup/login, backend handles device/profile sync)
-    case syncProfile(displayName: String?, isAnonymous: Bool = false)
+    case checkUsername(username: String)
+    case syncProfile(displayName: String?, isAnonymous: Bool = false, username: String? = nil)
     case registerDevice(deviceInfo: DeviceInfo)
     case getDevices
     case deleteDevice(deviceId: String)
@@ -40,6 +41,8 @@ enum APIEndpoint {
     var path: String {
         switch self {
         // Auth
+        case .checkUsername(let username):
+            return "/auth/check-username/\(username.urlPathEncoded)"
         case .syncProfile:
             return "/auth/sync-profile"
         case .registerDevice:
@@ -47,13 +50,13 @@ enum APIEndpoint {
         case .getDevices:
             return "/auth/devices"
         case .deleteDevice(let deviceId):
-            return "/auth/devices/\(deviceId)"
+            return "/auth/devices/\(deviceId.urlPathEncoded)"
             
         // User
         case .getProfile:
             return "/users/me"
         case .getPublicProfile(let userId):
-            return "/users/\(userId)"
+            return "/users/\(userId.urlPathEncoded)"
         case .updateProfile:
             return "/users/me"
         case .deleteAccount:
@@ -69,19 +72,19 @@ enum APIEndpoint {
         case .getCaptures(let page, let limit):
             return "/captures?page=\(page)&limit=\(limit)"
         case .getCapture(let id):
-            return "/captures/\(id)"
+            return "/captures/\(id.urlPathEncoded)"
         case .deleteCapture(let id):
-            return "/captures/\(id)"
+            return "/captures/\(id.urlPathEncoded)"
         case .verifyCaptureBlockchain(let id):
-            return "/captures/\(id)/verify-blockchain"
+            return "/captures/\(id.urlPathEncoded)/verify-blockchain"
             
         // Feed
         case .getFeed(let page, let limit):
             return "/feed?page=\(page)&limit=\(limit)"
         case .getFeedCapture(let id):
-            return "/feed/\(id)"
+            return "/feed/\(id.urlPathEncoded)"
         case .getUserCaptures(let userId, let page, let limit):
-            return "/users/\(userId)/captures?page=\(page)&limit=\(limit)"
+            return "/users/\(userId.urlPathEncoded)/captures?page=\(page)&limit=\(limit)"
             
         // Attestation
         case .submitAttestation:
@@ -99,7 +102,7 @@ enum APIEndpoint {
             return .post
         case .deleteAccount, .deleteCapture, .deleteDevice:
             return .delete
-        case .getProfile, .getPublicProfile, .getCaptures, .getCapture, .getDevices,
+        case .checkUsername, .getProfile, .getPublicProfile, .getCaptures, .getCapture, .getDevices,
              .verifyCaptureBlockchain, .getFeed, .getFeedCapture, .getUserCaptures:
             return .get
         case .updateProfile:
@@ -110,7 +113,7 @@ enum APIEndpoint {
     var requiresAuth: Bool {
         switch self {
         // Feed endpoints are public (read-only) but benefit from auth for personalization
-        case .getFeed, .getFeedCapture, .getUserCaptures, .getPublicProfile:
+        case .checkUsername, .getFeed, .getFeedCapture, .getUserCaptures, .getPublicProfile:
             return false
         default:
             return true
@@ -119,8 +122,8 @@ enum APIEndpoint {
     
     var body: Encodable? {
         switch self {
-        case .syncProfile(let displayName, let isAnonymous):
-            return SyncProfileRequest(displayName: displayName, isAnonymous: isAnonymous)
+        case .syncProfile(let displayName, let isAnonymous, let username):
+            return SyncProfileRequest(displayName: displayName, isAnonymous: isAnonymous, username: username)
         case .registerDevice(let deviceInfo):
             return deviceInfo
         case .updateProfile(let displayName, let avatarURL, let username, let attributionDefault):
@@ -154,6 +157,7 @@ enum HTTPMethod: String {
 struct SyncProfileRequest: Encodable {
     let displayName: String?
     let isAnonymous: Bool
+    let username: String?
 }
 
 struct UpdateProfileRequest: Encodable {
@@ -211,3 +215,9 @@ struct AttestationRequest: Encodable {
 }
 
 // DeviceRegistrationResponse and AttestationResponse are defined in AuthManager.swift
+
+private extension String {
+    var urlPathEncoded: String {
+        addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? self
+    }
+}

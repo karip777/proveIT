@@ -4,6 +4,10 @@
   "requiresCompatibilities": ["FARGATE"],
   "cpu": "512",
   "memory": "1024",
+  "runtimePlatform": {
+    "cpuArchitecture": "ARM64",
+    "operatingSystemFamily": "LINUX"
+  },
   "executionRoleArn": "${EXECUTION_ROLE_ARN}",
   "taskRoleArn": "${TASK_ROLE_ARN}",
   "containerDefinitions": [
@@ -39,6 +43,8 @@
         { "name": "VIDEO_UPLOAD_ENABLED", "valueFrom": "${SECRET_ARN}:VIDEO_UPLOAD_ENABLED::" },
         { "name": "C2PA_ENABLED", "valueFrom": "${SECRET_ARN}:C2PA_ENABLED::" },
         { "name": "C2PA_CLAIM_GENERATOR", "valueFrom": "${SECRET_ARN}:C2PA_CLAIM_GENERATOR::" },
+        { "name": "C2PA_CERTIFICATE_BASE64", "valueFrom": "${SECRET_ARN}:C2PA_CERTIFICATE_BASE64::" },
+        { "name": "C2PA_PRIVATE_KEY_BASE64", "valueFrom": "${SECRET_ARN}:C2PA_PRIVATE_KEY_BASE64::" },
         { "name": "TSA_URL", "valueFrom": "${SECRET_ARN}:TSA_URL::" },
         { "name": "TSA_TIMEOUT", "valueFrom": "${SECRET_ARN}:TSA_TIMEOUT::" },
         { "name": "BLOCKCHAIN_ENABLED", "valueFrom": "${SECRET_ARN}:BLOCKCHAIN_ENABLED::" },

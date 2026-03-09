@@ -118,7 +118,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    if (capture.hiddenAt || capture.profile.suspendedAt) {
+    if (capture.hiddenAt || capture.profile?.suspendedAt) {
       res.status(410).send(renderRemovedPage());
       return;
     }
@@ -128,10 +128,10 @@ verifyPageRouter.get('/:id', async (req, res) => {
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING';
 
-    const capturedBy = capture.showAttribution
+    const capturedBy = capture.showAttribution && capture.profile
       ? (capture.profile.username || capture.profile.displayName || undefined)
       : undefined;
-    const authorUsername = capture.showAttribution
+    const authorUsername = capture.showAttribution && capture.profile
       ? (capture.profile.username || undefined)
       : undefined;
 
@@ -216,7 +216,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       return;
     }
 
-    if (capture.hiddenAt || capture.profile.suspendedAt) {
+    if (capture.hiddenAt || capture.profile?.suspendedAt) {
       res.status(410).json({ error: 'This content has been removed' });
       return;
     }

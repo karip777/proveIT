@@ -78,11 +78,25 @@ interface SigningCredentials {
 let cachedCredentials: SigningCredentials | null = null;
 
 /**
- * Load signing credentials from the configured paths, or fall back to
- * the development self-signed certificate in /certs.
+ * Load signing credentials from (in order of priority):
+ *   1. Base64-encoded content in env vars (C2PA_CERTIFICATE_BASE64, C2PA_PRIVATE_KEY_BASE64)
+ *   2. File paths (C2PA_CERTIFICATE_PATH, C2PA_PRIVATE_KEY_PATH)
+ *   3. Default dev cert files in /certs
  */
 function loadCredentials(): SigningCredentials {
   if (cachedCredentials) return cachedCredentials;
+
+  const certBase64 = process.env.C2PA_CERTIFICATE_BASE64;
+  const keyBase64 = process.env.C2PA_PRIVATE_KEY_BASE64;
+
+  if (certBase64 && keyBase64) {
+    cachedCredentials = {
+      certificate: Buffer.from(certBase64, 'base64'),
+      privateKey: Buffer.from(keyBase64, 'base64'),
+    };
+    console.log('C2PA credentials loaded from environment variables');
+    return cachedCredentials;
+  }
 
   const certPath =
     config.c2pa.certificatePath ||
@@ -93,12 +107,12 @@ function loadCredentials(): SigningCredentials {
 
   if (!fs.existsSync(certPath)) {
     throw new Error(
-      `C2PA certificate not found at ${certPath}. Run the cert generation script or set C2PA_CERTIFICATE_PATH.`,
+      `C2PA certificate not found. Set C2PA_CERTIFICATE_BASE64 env var or place cert at ${certPath}.`,
     );
   }
   if (!fs.existsSync(keyPath)) {
     throw new Error(
-      `C2PA private key not found at ${keyPath}. Run the cert generation script or set C2PA_PRIVATE_KEY_PATH.`,
+      `C2PA private key not found. Set C2PA_PRIVATE_KEY_BASE64 env var or place key at ${keyPath}.`,
     );
   }
 

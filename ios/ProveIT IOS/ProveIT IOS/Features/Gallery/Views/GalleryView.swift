@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import AVFAudio
 
 /// Gallery view showing all local captures
 struct GalleryView: View {
@@ -114,66 +115,59 @@ struct LocalCaptureGridItem: View {
     @State private var thumbnail: UIImage?
     
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                if capture.isVideo {
-                    Rectangle()
-                        .fill(Color(.systemGray4))
-                        .overlay {
-                            Image(systemName: "video.fill")
-                                .font(.title2)
-                                .foregroundColor(.white.opacity(0.7))
+        ZStack {
+            if capture.isVideo {
+                Color(.systemGray4)
+                    .overlay {
+                        Image(systemName: "video.fill")
+                            .font(.title2)
+                            .foregroundColor(.white.opacity(0.7))
+                    }
+            } else if let thumb = thumbnail {
+                Image(uiImage: thumb)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color(.systemGray5)
+                    .overlay {
+                        ProgressView()
+                    }
+                    .task {
+                        thumbnail = captureStore.getThumbnail(for: capture)
+                        if thumbnail == nil {
+                            thumbnail = await captureStore.loadThumbnail(for: capture)
                         }
-                } else if let thumb = thumbnail {
-                    Image(uiImage: thumb)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: geometry.size.width, height: geometry.size.width)
-                        .clipped()
-                } else {
-                    Rectangle()
-                        .fill(Color(.systemGray5))
-                        .overlay {
-                            ProgressView()
-                        }
-                        .task {
-                            thumbnail = captureStore.getThumbnail(for: capture)
-                            if thumbnail == nil {
-                                thumbnail = await captureStore.loadThumbnail(for: capture)
-                            }
-                        }
-                }
+                    }
             }
-            .frame(width: geometry.size.width, height: geometry.size.width)
-            // Video play icon overlay
-            .overlay {
-                if capture.isVideo {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 32))
-                        .foregroundColor(.white.opacity(0.9))
-                        .shadow(color: .black.opacity(0.3), radius: 2, x: 0, y: 1)
-                }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .aspectRatio(1, contentMode: .fill)
+        .clipped()
+        .contentShape(Rectangle())
+        .overlay {
+            if capture.isVideo {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 32))
+                    .foregroundColor(.white.opacity(0.9))
+                    .shadow(color: .black.opacity(0.3), radius: 2, x: 0, y: 1)
             }
-            // Video duration badge (bottom left)
-            .overlay(alignment: .bottomLeading) {
-                if capture.isVideo, let duration = capture.durationFormatted {
-                    Text(duration)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.black.opacity(0.6))
-                        .clipShape(Capsule())
-                        .padding(4)
-                }
-            }
-            // Status badge (bottom right)
-            .overlay(alignment: .bottomTrailing) {
-                statusBadge
+        }
+        .overlay(alignment: .bottomLeading) {
+            if capture.isVideo, let duration = capture.durationFormatted {
+                Text(duration)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.black.opacity(0.6))
+                    .clipShape(Capsule())
                     .padding(4)
             }
         }
-        .aspectRatio(1, contentMode: .fit)
+        .overlay(alignment: .bottomTrailing) {
+            statusBadge
+                .padding(4)
+        }
     }
     
     @ViewBuilder
@@ -390,6 +384,9 @@ private struct VideoMediaPage: View {
         .padding(.horizontal, 4)
         .onAppear {
             if player == nil, let url = captureStore.getVideoURL(for: capture) {
+                // Set audio session to playback so audio plays even when iPhone is on silent mode
+                try? AVAudioSession.sharedInstance().setCategory(.playback)
+                try? AVAudioSession.sharedInstance().setActive(true)
                 player = AVPlayer(url: url)
             }
         }

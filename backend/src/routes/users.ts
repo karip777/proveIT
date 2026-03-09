@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticate } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
-import { upsertUserProfile, supabaseAdmin, supabaseAnon } from '../lib/supabase';
+import { createClient } from '@supabase/supabase-js';
+import { upsertUserProfile, supabaseAdmin } from '../lib/supabase';
 import { ApiError } from '../lib/errors';
+import { config } from '../config';
 
 export const usersRouter = Router();
 
@@ -13,21 +15,6 @@ usersRouter.use(authenticate);
 // ==================== Constants ====================
 
 const CHANGE_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
-
-const RESERVED_USERNAMES = new Set([
-  'admin', 'administrator', 'proveit', 'prove_it', 'proveitapp',
-  'support', 'help', 'info', 'contact', 'team',
-  'verify', 'verified', 'verification', 'author', 'authors',
-  'system', 'root', 'mod', 'moderator',
-  'official', 'staff', 'security', 'abuse', 'noreply',
-  'api', 'app', 'www', 'mail', 'email',
-  'feed', 'explore', 'search', 'lookup', 'download',
-  'blog', 'news', 'status', 'dev', 'developer',
-  'account', 'accounts', 'settings', 'profile', 'profiles',
-  'login', 'logout', 'signup', 'signin', 'register',
-  'capture', 'captures', 'photo', 'photos', 'video', 'videos',
-  'null', 'undefined', 'anonymous', 'unknown', 'deleted',
-]);
 
 // ==================== Schemas ====================
 
@@ -148,27 +135,7 @@ usersRouter.patch('/me', validateRequest(updateProfileSchema), async (req, res, 
     }
     
     if (username !== undefined) {
-      if (RESERVED_USERNAMES.has(username.toLowerCase())) {
-        throw new ApiError(409, 'This username is reserved');
-      }
-
-      if (existingProfile.usernameChangedAt) {
-        const elapsed = Date.now() - existingProfile.usernameChangedAt.getTime();
-        if (elapsed < CHANGE_COOLDOWN_MS) {
-          const daysLeft = Math.ceil((CHANGE_COOLDOWN_MS - elapsed) / (24 * 60 * 60 * 1000));
-          throw new ApiError(429, `Username can only be changed every 30 days. Try again in ${daysLeft} day${daysLeft === 1 ? '' : 's'}.`);
-        }
-      }
-
-      const taken = await prisma.profile.findFirst({
-        where: {
-          username: { equals: username, mode: 'insensitive' },
-          id: { not: userId },
-        },
-      });
-      if (taken) {
-        throw new ApiError(409, 'Username is already taken');
-      }
+      throw new ApiError(400, 'Username cannot be changed after account creation');
     }
     
     if (displayName !== undefined && existingProfile.displayNameChangedAt) {
@@ -182,7 +149,6 @@ usersRouter.patch('/me', validateRequest(updateProfileSchema), async (req, res, 
     const profile = await prisma.profile.update({
       where: { id: userId },
       data: {
-        ...(username !== undefined && { username, usernameChangedAt: new Date() }),
         ...(displayName !== undefined && { displayName, displayNameChangedAt: new Date() }),
         ...(avatarUrl !== undefined && { avatarUrl }),
         ...(attributionDefault !== undefined && { attributionDefault }),
@@ -265,7 +231,10 @@ usersRouter.post('/me/change-password', validateRequest(changePasswordSchema), a
       throw new ApiError(400, 'New password must be different from current password');
     }
 
-    const { data: signInData, error: signInError } = await supabaseAnon.auth.signInWithPassword({
+    const ephemeral = createClient(config.supabase.url, config.supabase.anonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const { error: signInError } = await ephemeral.auth.signInWithPassword({
       email,
       password: currentPassword,
     });
@@ -274,10 +243,7 @@ usersRouter.post('/me/change-password', validateRequest(changePasswordSchema), a
       throw new ApiError(401, 'Current password is incorrect');
     }
 
-    // Clean up the verification session to avoid orphaned tokens
-    if (signInData?.session) {
-      await supabaseAnon.auth.signOut().catch(() => {});
-    }
+    await ephemeral.auth.signOut().catch(() => {});
 
     const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
       password: newPassword,
@@ -332,9 +298,12 @@ usersRouter.get('/me/devices', async (req, res, next) => {
 /**
  * Delete user account
  * DELETE /users/me
- * 
- * Requires password verification. Deletes the profile, cascaded data,
- * AND the Supabase auth user.
+ *
+ * Requires password verification. The profile is soft-deleted
+ * (deletedAt set) so admin retains access for auditing. Verified
+ * captures remain publicly verifiable but attribution is removed.
+ * The Supabase auth user is hard-deleted so the user cannot log in.
+ * Local captures are expected to be wiped by the client.
  */
 usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res, next) => {
   try {
@@ -346,7 +315,10 @@ usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res,
       throw new ApiError(400, 'No email associated with this account');
     }
 
-    const { data: signInData, error: signInError } = await supabaseAnon.auth.signInWithPassword({
+    const ephemeral = createClient(config.supabase.url, config.supabase.anonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const { error: signInError } = await ephemeral.auth.signInWithPassword({
       email,
       password,
     });
@@ -355,16 +327,26 @@ usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res,
       throw new ApiError(401, 'Password is incorrect');
     }
 
-    if (signInData?.session) {
-      await supabaseAnon.auth.signOut().catch(() => {});
-    }
+    await ephemeral.auth.signOut().catch(() => {});
 
-    await prisma.profile.delete({
-      where: { id: userId },
-    });
+    await prisma.$transaction([
+      // Strip public attribution from all captures
+      prisma.capture.updateMany({
+        where: { userId },
+        data: { showAttribution: false },
+      }),
+      // Soft-delete the profile — data preserved for admin audit
+      prisma.profile.update({
+        where: { id: userId },
+        data: { deletedAt: new Date() },
+      }),
+      // Purge any active admin sessions
+      prisma.adminSession.deleteMany({ where: { userId } }),
+    ]);
 
+    // Hard-delete the Supabase auth user so they can no longer authenticate
     await supabaseAdmin.auth.admin.deleteUser(userId);
-    
+
     res.status(204).send();
   } catch (error) {
     next(error);

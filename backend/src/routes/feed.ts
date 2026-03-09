@@ -9,7 +9,7 @@ export const feedRouter = Router();
 
 interface CaptureWithProfile {
   id: string;
-  userId: string;
+  userId: string | null;
   filePath: string;
   fileHash: string;
   fileSize: number;
@@ -68,7 +68,10 @@ feedRouter.get('/', async (req, res, next) => {
     const feedWhere = {
       verified: true,
       hiddenAt: null,
-      profile: { suspendedAt: null },
+      OR: [
+        { profile: { is: null } },
+        { profile: { suspendedAt: null } },
+      ],
     };
 
     const [captures, total] = await Promise.all([
@@ -124,7 +127,10 @@ feedRouter.get('/:id', async (req, res, next) => {
         id: req.params.id,
         verified: true,
         hiddenAt: null,
-        profile: { suspendedAt: null },
+        OR: [
+          { profile: { is: null } },
+          { profile: { suspendedAt: null } },
+        ],
       },
       include: {
         device: {

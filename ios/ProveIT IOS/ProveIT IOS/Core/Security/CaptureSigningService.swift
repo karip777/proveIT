@@ -2,7 +2,9 @@ import Foundation
 import CryptoKit
 
 /// Service responsible for cryptographically signing captures using ECDSA P-256.
-/// The private key never leaves the device; only the public key is shared with the server.
+///
+/// Prefers the Secure Enclave (hardware-bound, non-exportable key). Falls back to a
+/// software key on simulators or devices without a Secure Enclave.
 final class CaptureSigningService {
     
     // MARK: - Singleton
@@ -12,7 +14,10 @@ final class CaptureSigningService {
     // MARK: - Properties
     
     private let keychain: KeychainService
-    private var signingKey: P256.Signing.PrivateKey?
+    private var enclaveKey: SecureEnclave.P256.Signing.PrivateKey?
+    private var softwareKey: P256.Signing.PrivateKey?
+    
+    private var hasKey: Bool { enclaveKey != nil || softwareKey != nil }
     
     // MARK: - Initialization
     
@@ -30,7 +35,7 @@ final class CaptureSigningService {
         timestamp: Date,
         location: CaptureLocation?
     ) throws -> SignedCapture {
-        guard let key = signingKey else {
+        guard hasKey else {
             throw SigningError.keyNotAvailable
         }
         
@@ -52,20 +57,26 @@ final class CaptureSigningService {
         encoder.outputFormatting = .sortedKeys
         let metadataData = try encoder.encode(metadata)
         
-        let signature = try key.signature(for: metadataData)
-        let signatureString = signature.derRepresentation.base64EncodedString()
+        let signature: P256.Signing.ECDSASignature
+        if let enclaveKey {
+            signature = try enclaveKey.signature(for: metadataData)
+        } else if let softwareKey {
+            signature = try softwareKey.signature(for: metadataData)
+        } else {
+            throw SigningError.keyNotAvailable
+        }
         
         return SignedCapture(
             imageData: imageData,
             metadata: metadata,
-            signature: signatureString,
+            signature: signature.derRepresentation.base64EncodedString(),
             signatureAlgorithm: AppConfiguration.Capture.signatureAlgorithm
         )
     }
     
     /// Verifies a signed capture locally
     func verifyCapture(_ signedCapture: SignedCapture) -> Bool {
-        guard let key = signingKey else { return false }
+        guard let publicKey = getPublicKey() else { return false }
         
         do {
             let encoder = JSONEncoder()
@@ -78,44 +89,68 @@ final class CaptureSigningService {
             }
             
             let ecdsaSignature = try P256.Signing.ECDSASignature(derRepresentation: signatureData)
-            return key.publicKey.isValidSignature(ecdsaSignature, for: metadataData)
+            return publicKey.isValidSignature(ecdsaSignature, for: metadataData)
         } catch {
             return false
         }
     }
     
     /// Returns the DER-encoded public key (base64) for server registration.
-    /// Only the public key leaves the device; the private key stays in the Keychain.
     func getPublicKeyForRegistration() -> String? {
-        guard let key = signingKey else { return nil }
-        return key.publicKey.derRepresentation.base64EncodedString()
+        guard let publicKey = getPublicKey() else { return nil }
+        return publicKey.derRepresentation.base64EncodedString()
     }
     
     /// Regenerates the signing key pair (use with caution — invalidates existing signatures)
     func regenerateKey() {
-        let newKey = P256.Signing.PrivateKey()
-        signingKey = newKey
-        try? keychain.save(
-            newKey.rawRepresentation,
-            forKey: AppConfiguration.StorageKeys.signingKey
-        )
+        enclaveKey = nil
+        softwareKey = nil
+        try? keychain.delete(forKey: AppConfiguration.StorageKeys.signingKey)
+        loadOrGenerateKey()
     }
     
     // MARK: - Private Methods
     
+    private func getPublicKey() -> P256.Signing.PublicKey? {
+        if let enclaveKey { return enclaveKey.publicKey }
+        if let softwareKey { return softwareKey.publicKey }
+        return nil
+    }
+    
     private func loadOrGenerateKey() {
-        if let keyData = try? keychain.load(forKey: AppConfiguration.StorageKeys.signingKey) {
-            // Try loading as ECDSA P-256 private key first
-            if let key = try? P256.Signing.PrivateKey(rawRepresentation: keyData) {
-                signingKey = key
+        // Try loading an existing Secure Enclave key via its stored dataRepresentation
+        if let enclaveData = try? keychain.load(forKey: AppConfiguration.StorageKeys.signingKey + ".enclave") {
+            if let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: enclaveData) {
+                enclaveKey = key
                 return
             }
-            // Key data exists but is not valid ECDSA (leftover HMAC key) — regenerate
+        }
+        
+        // Try loading a legacy software key
+        if let keyData = try? keychain.load(forKey: AppConfiguration.StorageKeys.signingKey) {
+            if let key = try? P256.Signing.PrivateKey(rawRepresentation: keyData) {
+                softwareKey = key
+                return
+            }
+        }
+        
+        // Generate a new key — prefer Secure Enclave
+        if SecureEnclave.isAvailable {
+            do {
+                let key = try SecureEnclave.P256.Signing.PrivateKey()
+                enclaveKey = key
+                try? keychain.save(
+                    key.dataRepresentation,
+                    forKey: AppConfiguration.StorageKeys.signingKey + ".enclave"
+                )
+                return
+            } catch {
+                // Secure Enclave unavailable at runtime — fall through to software key
+            }
         }
         
         let newKey = P256.Signing.PrivateKey()
-        signingKey = newKey
-        
+        softwareKey = newKey
         try? keychain.save(
             newKey.rawRepresentation,
             forKey: AppConfiguration.StorageKeys.signingKey

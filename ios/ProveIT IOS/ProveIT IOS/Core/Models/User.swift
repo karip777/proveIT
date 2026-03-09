@@ -4,7 +4,7 @@ import Foundation
 struct User: Codable, Identifiable, Equatable {
     let id: String
     let email: String
-    var username: String?
+    let username: String?
     let displayName: String?
     let avatarUrl: String?
     let attributionDefault: Bool?
@@ -21,16 +21,6 @@ struct User: Codable, Identifiable, Equatable {
     
     private static let changeCooldown: TimeInterval = 30 * 24 * 60 * 60
     
-    var canChangeUsername: Bool {
-        guard let last = usernameChangedAt else { return true }
-        return Date().timeIntervalSince(last) >= Self.changeCooldown
-    }
-    
-    var canChangeDisplayName: Bool {
-        guard let last = displayNameChangedAt else { return true }
-        return Date().timeIntervalSince(last) >= Self.changeCooldown
-    }
-    
     var canChangeEmail: Bool {
         guard let last = emailChangedAt else { return true }
         return Date().timeIntervalSince(last) >= Self.changeCooldown
@@ -43,8 +33,6 @@ struct User: Codable, Identifiable, Equatable {
         return remaining > 0 ? Int(ceil(remaining / (24 * 60 * 60))) : 0
     }
     
-    var daysUntilUsernameChange: Int { daysUntilAllowed(since: usernameChangedAt) }
-    var daysUntilDisplayNameChange: Int { daysUntilAllowed(since: displayNameChangedAt) }
     var daysUntilEmailChange: Int { daysUntilAllowed(since: emailChangedAt) }
     
     /// Initials for avatar placeholder

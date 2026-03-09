@@ -39,6 +39,7 @@ final class AuthManager: ObservableObject {
     private let keychain: KeychainService
     private let apiClient: APIClient
     private var authStateTask: Task<Void, Never>?
+    private var pendingUsername: String?
     
     var accessToken: String? {
         if let token = session?.accessToken { return token }
@@ -113,7 +114,8 @@ final class AuthManager: ObservableObject {
     /// Sign up with email and password.
     /// Returns `true` when Supabase requires email confirmation (no session returned).
     @discardableResult
-    func signUp(email: String, password: String, displayName: String?) async throws -> Bool {
+    func signUp(email: String, password: String, displayName: String?, username: String?) async throws -> Bool {
+        pendingUsername = username
         let response = try await supabase.auth.signUp(
             email: email,
             password: password,
@@ -133,8 +135,9 @@ final class AuthManager: ObservableObject {
     }
     
     /// Upgrade anonymous account by linking email/password (keeps same userId + captures).
-    func linkAndUpgrade(email: String, password: String, displayName: String?) async throws {
+    func linkAndUpgrade(email: String, password: String, displayName: String?, username: String?) async throws {
         guard isAnonymous else { return }
+        pendingUsername = username
         try await supabase.auth.update(user: UserAttributes(
             email: email,
             password: password,
@@ -145,12 +148,13 @@ final class AuthManager: ObservableObject {
     /// Create a fresh account (new userId — old anonymous captures stay anonymous).
     /// Returns `true` when Supabase requires email confirmation.
     @discardableResult
-    func startFreshAccount(email: String, password: String, displayName: String?) async throws -> Bool {
+    func startFreshAccount(email: String, password: String, displayName: String?, username: String?) async throws -> Bool {
         try? await supabase.auth.signOut()
         clearAuthState()
         
         LocalCaptureStore.shared.clearAllCaptures()
         
+        pendingUsername = username
         let response = try await supabase.auth.signUp(
             email: email,
             password: password,
@@ -240,9 +244,11 @@ final class AuthManager: ObservableObject {
     }
     
     private func syncProfileWithBackend(displayName: String?, isAnonymous: Bool) async {
+        let username = pendingUsername
+        pendingUsername = nil
         do {
             _ = try await apiClient.request(
-                .syncProfile(displayName: displayName, isAnonymous: isAnonymous),
+                .syncProfile(displayName: displayName, isAnonymous: isAnonymous, username: username),
                 responseType: ProfileSyncResponse.self
             )
         } catch {
@@ -330,6 +336,7 @@ final class AuthManager: ObservableObject {
 
 struct EmptyResponse: Codable {}
 struct GenericOKResponse: Codable { let ok: Bool? }
+struct UsernameCheckResponse: Codable { let available: Bool; let reason: String? }
 
 struct DeviceRegistrationResponse: Codable {
     let device: RegisteredDevice

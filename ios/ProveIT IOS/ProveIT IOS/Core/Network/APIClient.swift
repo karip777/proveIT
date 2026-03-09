@@ -17,8 +17,8 @@ final class APIClient: Sendable {
     
     private init() {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 120
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 300
         
         self.session = URLSession(configuration: config)
         
@@ -63,11 +63,19 @@ final class APIClient: Sendable {
         _ endpoint: APIEndpoint,
         responseType: T.Type
     ) async throws -> T {
+        do {
+            return try await performRequest(endpoint, responseType: responseType)
+        } catch APIError.unauthorized where endpoint.requiresAuth {
+            try await refreshToken()
+            return try await performRequest(endpoint, responseType: responseType)
+        }
+    }
+    
+    private func performRequest<T: Decodable>(
+        _ endpoint: APIEndpoint,
+        responseType: T.Type
+    ) async throws -> T {
         let request = try await buildRequest(for: endpoint)
-        
-        #if DEBUG
-        print("🌐 APIClient: \(request.httpMethod ?? "GET") \(request.url?.absoluteString ?? "nil")")
-        #endif
         
         let (data, response) = try await session.data(for: request)
         
@@ -75,19 +83,11 @@ final class APIClient: Sendable {
             throw APIError.invalidResponse
         }
         
-        #if DEBUG
-        print("🌐 APIClient: Response status \(httpResponse.statusCode)")
-        #endif
-        
         try validateResponse(httpResponse, data: data)
         
         do {
             return try decoder.decode(T.self, from: data)
         } catch {
-            #if DEBUG
-            print("🌐 APIClient: Decoding error: \(error)")
-            print("🌐 APIClient: Response data: \(String(data: data, encoding: .utf8) ?? "nil")")
-            #endif
             throw APIError.decodingFailed(error)
         }
     }
@@ -101,6 +101,26 @@ final class APIClient: Sendable {
         responseType: T.Type,
         onProgress: ((Double) -> Void)? = nil
     ) async throws -> T {
+        do {
+            return try await performUpload(endpoint, fileData: fileData, fileName: fileName,
+                                           mimeType: mimeType, additionalFields: additionalFields,
+                                           responseType: responseType)
+        } catch APIError.unauthorized where endpoint.requiresAuth {
+            try await refreshToken()
+            return try await performUpload(endpoint, fileData: fileData, fileName: fileName,
+                                           mimeType: mimeType, additionalFields: additionalFields,
+                                           responseType: responseType)
+        }
+    }
+    
+    private func performUpload<T: Decodable>(
+        _ endpoint: APIEndpoint,
+        fileData: Data,
+        fileName: String,
+        mimeType: String,
+        additionalFields: [String: String],
+        responseType: T.Type
+    ) async throws -> T {
         var request = try await buildRequest(for: endpoint)
         
         let boundary = UUID().uuidString
@@ -108,14 +128,12 @@ final class APIClient: Sendable {
         
         var body = Data()
         
-        // Add file
         body.appendString("--\(boundary)\r\n")
         body.appendString("Content-Disposition: form-data; name=\"file\"; filename=\"\(fileName)\"\r\n")
         body.appendString("Content-Type: \(mimeType)\r\n\r\n")
         body.append(fileData)
         body.appendString("\r\n")
         
-        // Add additional fields
         for (key, value) in additionalFields {
             body.appendString("--\(boundary)\r\n")
             body.appendString("Content-Disposition: form-data; name=\"\(key)\"\r\n\r\n")
@@ -135,14 +153,11 @@ final class APIClient: Sendable {
         
         try validateResponse(httpResponse, data: data)
         
-        do {
-            return try decoder.decode(T.self, from: data)
-        } catch {
-            #if DEBUG
-            print("🌐 APIClient: Upload decode error: \(error)")
-            #endif
-            throw APIError.decodingFailed(error)
-        }
+        return try decoder.decode(T.self, from: data)
+    }
+    
+    private func refreshToken() async throws {
+        try await AuthManager.shared.refreshSession()
     }
     
     // MARK: - Private Methods
@@ -180,7 +195,10 @@ final class APIClient: Sendable {
         case 401:
             throw APIError.unauthorized
         case 403:
-            throw APIError.forbidden
+            if let body = try? decoder.decode(ErrorResponse.self, from: data), !body.error.isEmpty {
+                throw APIError.forbidden(body.error)
+            }
+            throw APIError.forbidden(nil)
         case 404:
             throw APIError.notFound
         case 409:

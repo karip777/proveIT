@@ -4,6 +4,7 @@ import SwiftUI
 import Combine
 import CoreMedia
 import ImageIO
+import AVFAudio
 
 struct CaptureResult {
     let fileData: Data
@@ -82,12 +83,22 @@ final class CameraManager: NSObject, ObservableObject {
     private func configureSession() {
         Task { @MainActor in self.error = nil }
         
+        // Configure audio session for recording with speaker output (ignores silent switch)
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+            try audioSession.setCategory(.playAndRecord, options: [.defaultToSpeaker, .allowBluetooth])
+            try audioSession.setActive(true)
+        } catch {
+            print("Audio session configuration error: \(error)")
+        }
+        
         captureSession.beginConfiguration()
-        captureSession.sessionPreset = .photo
+        captureSession.sessionPreset = .high
         
         for input in captureSession.inputs {
             captureSession.removeInput(input)
         }
+        audioDeviceInput = nil
         
         do {
             let videoDevice = try selectBestCamera(for: cameraPosition)
@@ -330,6 +341,18 @@ final class CameraManager: NSObject, ObservableObject {
         minZoom = device.minAvailableVideoZoomFactor
         maxZoom = min(device.maxAvailableVideoZoomFactor, 15.0)
         
+        let isFrontCamera = device.position == .front
+        
+        // Front camera: use widest view, no zoom presets (matches native Camera app).
+        // Pinch-to-zoom still works.
+        if isFrontCamera {
+            wideAngleZoomFactor = minZoom
+            availableZoomFactors = []
+            currentZoom = minZoom
+            lastZoomFactor = minZoom
+            return
+        }
+        
         let switchOverFactors = device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
         
         // On triple/dual-wide cameras, device zoom 1.0 = ultra-wide.
@@ -380,6 +403,19 @@ final class CameraManager: NSObject, ObservableObject {
     
     /// Sets device zoom to the wide-angle lens during session configuration (called on sessionQueue)
     private func applyInitialZoom(to device: AVCaptureDevice) {
+        // Front camera: use widest field of view (matches native Camera app)
+        if device.position == .front {
+            let initialZoom = device.minAvailableVideoZoomFactor
+            do {
+                try device.lockForConfiguration()
+                device.videoZoomFactor = initialZoom
+                device.unlockForConfiguration()
+            } catch {
+                print("Initial zoom error: \(error)")
+            }
+            return
+        }
+        
         let hasUltraWide = device.deviceType == .builtInTripleCamera
                         || device.deviceType == .builtInDualWideCamera
         let switchOvers = device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
@@ -631,7 +667,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
     )
     
     /// Create a small thumbnail using ImageIO (much faster than decoding full image)
-    private static func createThumbnail(from data: Data, maxPixels: Int = 600, isFrontCamera: Bool = false) -> UIImage? {
+    private static func createThumbnail(from data: Data, maxPixels: Int = 600) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         
         let options: [CFString: Any] = [
@@ -641,11 +677,25 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         ]
         
         guard let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        
-        if isFrontCamera {
-            return UIImage(cgImage: cgThumb, scale: 1.0, orientation: .leftMirrored)
-        }
         return UIImage(cgImage: cgThumb)
+    }
+    
+    /// Mirror image data horizontally for front camera captures so the saved photo
+    /// matches what the user saw in the preview (like a mirror).
+    private static func mirrorImageHorizontally(_ data: Data) -> Data? {
+        guard let original = UIImage(data: data) else { return nil }
+        
+        let size = original.size
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let mirrored = renderer.image { ctx in
+            let context = ctx.cgContext
+            context.translateBy(x: size.width, y: 0)
+            context.scaleBy(x: -1, y: 1)
+            original.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return mirrored.jpegData(compressionQuality: 0.92)
     }
     
     nonisolated func photoOutput(
@@ -661,7 +711,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             return
         }
         
-        guard let fileData = photo.fileDataRepresentation() else {
+        guard var fileData = photo.fileDataRepresentation() else {
             Task { @MainActor in
                 self.photoContinuation?.resume(throwing: CameraError.captureFailed)
                 self.photoContinuation = nil
@@ -673,7 +723,12 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             let isFront = self?.cameraPosition == .front
             
             CameraManager.processingQueue.async {
-                let thumbnail = CameraManager.createThumbnail(from: fileData, isFrontCamera: isFront)
+                // Mirror front camera photos to match the preview (save as the user saw it)
+                if isFront, let mirrored = CameraManager.mirrorImageHorizontally(fileData) {
+                    fileData = mirrored
+                }
+                
+                let thumbnail = CameraManager.createThumbnail(from: fileData)
                     ?? UIImage(systemName: "photo")!
                 let result = CaptureResult(fileData: fileData, thumbnail: thumbnail)
                 

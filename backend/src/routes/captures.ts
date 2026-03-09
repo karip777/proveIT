@@ -133,7 +133,7 @@ const upload = multer({
 
 interface CaptureRecord {
   id: string;
-  userId: string;
+  userId: string | null;
   filePath: string;
   fileHash: string;
   fileSize: number;

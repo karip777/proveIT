@@ -113,13 +113,13 @@ async function dashboardAuth(req: Request, res: Response, next: NextFunction): P
       return;
     }
 
-    // Re-check role and suspension in case it changed since login
+    // Re-check role, suspension, and deletion in case status changed since login
     const profile = await prisma.profile.findUnique({
       where: { id: user.id },
-      select: { role: true, suspendedAt: true },
+      select: { role: true, suspendedAt: true, deletedAt: true },
     });
 
-    if (!profile || !['admin', 'moderator'].includes(profile.role) || profile.suspendedAt) {
+    if (!profile || !['admin', 'moderator'].includes(profile.role) || profile.suspendedAt || profile.deletedAt) {
       await prisma.adminSession.delete({ where: { id: sid } }).catch(() => {});
       clearSessionCookies(res);
       res.redirect('/admin');
@@ -231,11 +231,16 @@ adminDashboardRouter.post('/login', adminLoginLimiter, express.urlencoded({ exte
 
     const profile = await prisma.profile.findUnique({
       where: { id: data.user.id },
-      select: { role: true, suspendedAt: true },
+      select: { role: true, suspendedAt: true, deletedAt: true },
     });
 
     if (!profile || !['admin', 'moderator'].includes(profile.role)) {
       sendLoginError('Access denied: admin or moderator role required');
+      return;
+    }
+
+    if (profile.deletedAt) {
+      sendLoginError('Account has been deleted');
       return;
     }
 
@@ -285,12 +290,13 @@ adminDashboardRouter.post('/logout', dashboardAuth, async (req, res) => {
 
 adminDashboardRouter.get('/dashboard', dashboardAuth, async (_req, res) => {
   try {
-    const [openReports, reviewedReports, totalUsers, suspendedUsers, totalCaptures, hiddenCaptures] =
+    const [openReports, reviewedReports, totalUsers, suspendedUsers, deletedUsers, totalCaptures, hiddenCaptures] =
       await Promise.all([
         prisma.moderationItem.count({ where: { status: 'OPEN' } }),
         prisma.moderationItem.count({ where: { status: { in: ['REVIEWED', 'DISMISSED'] } } }),
-        prisma.profile.count(),
-        prisma.profile.count({ where: { suspendedAt: { not: null } } }),
+        prisma.profile.count({ where: { deletedAt: null } }),
+        prisma.profile.count({ where: { suspendedAt: { not: null }, deletedAt: null } }),
+        prisma.profile.count({ where: { deletedAt: { not: null } } }),
         prisma.capture.count(),
         prisma.capture.count({ where: { hiddenAt: { not: null } } }),
       ]);
@@ -305,7 +311,7 @@ adminDashboardRouter.get('/dashboard', dashboardAuth, async (_req, res) => {
     });
 
     sendWithCsrf(res, renderDashboard({
-      stats: { openReports, reviewedReports, totalUsers, suspendedUsers, totalCaptures, hiddenCaptures },
+      stats: { openReports, reviewedReports, totalUsers, suspendedUsers, deletedUsers, totalCaptures, hiddenCaptures },
       recentItems,
     }));
   } catch (error) {
@@ -488,7 +494,7 @@ adminDashboardRouter.get('/users', dashboardAuth, async (req, res) => {
         take: limit,
         select: {
           id: true, username: true, displayName: true, role: true,
-          isAnonymous: true, suspendedAt: true, createdAt: true,
+          isAnonymous: true, suspendedAt: true, deletedAt: true, createdAt: true,
           _count: { select: { captures: true } },
         },
       }),
@@ -942,6 +948,7 @@ interface DashboardData {
     reviewedReports: number;
     totalUsers: number;
     suspendedUsers: number;
+    deletedUsers: number;
     totalCaptures: number;
     hiddenCaptures: number;
   };
@@ -985,6 +992,10 @@ function renderDashboard(data: DashboardData): string {
       <div class="stat-card ${stats.suspendedUsers > 0 ? 'alert' : ''}">
         <div class="stat-value">${stats.suspendedUsers}</div>
         <div class="stat-label">Suspended</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">${stats.deletedUsers}</div>
+        <div class="stat-label">Deleted</div>
       </div>
       <div class="stat-card success">
         <div class="stat-value">${stats.totalCaptures}</div>
@@ -1152,7 +1163,7 @@ interface UsersPageData {
   users: Array<{
     id: string; username: string | null; displayName: string | null;
     role: string; isAnonymous: boolean; suspendedAt: Date | null;
-    createdAt: Date; _count: { captures: number };
+    deletedAt: Date | null; createdAt: Date; _count: { captures: number };
   }>;
   total: number;
   page: number;
@@ -1172,7 +1183,7 @@ function renderUsersPage(data: UsersPageData): string {
     <tr>
       <td>${escapeHtml(u.username || u.displayName || u.id.substring(0, 8))}</td>
       <td>${roleBadge(u.role)}</td>
-      <td>${u.suspendedAt ? '<span class="badge badge-suspended">Suspended</span>' : '<span style="color:#525252;">Active</span>'}</td>
+      <td>${u.deletedAt ? '<span class="badge badge-hidden">Deleted</span>' : u.suspendedAt ? '<span class="badge badge-suspended">Suspended</span>' : '<span style="color:#525252;">Active</span>'}</td>
       <td>${u._count.captures}</td>
       <td style="font-size:11px;">${escapeHtml(formatDate(u.createdAt))}</td>
       <td>
@@ -1220,7 +1231,7 @@ interface CapturesPageData {
     id: string; filePath: string; mimeType: string;
     verificationStatus: string; hiddenAt: Date | null; uploadedAt: Date;
     thumbUrl: string;
-    profile: { id: string; username: string | null; displayName: string | null };
+    profile: { id: string; username: string | null; displayName: string | null } | null;
   }>;
   total: number;
   page: number;
@@ -1243,7 +1254,7 @@ function renderCapturesPage(data: CapturesPageData): string {
           : `<img src="${escapeHtml(thumbUrl)}" class="thumb-small" />`}
       </td>
       <td style="font-size:11px;">${escapeHtml(c.id.substring(0, 8))}...</td>
-      <td>${escapeHtml(c.profile.username || c.profile.displayName || c.profile.id.substring(0, 8))}</td>
+      <td>${c.profile ? escapeHtml(c.profile.username || c.profile.displayName || c.profile.id.substring(0, 8)) : '<span style="color:#525252;">Deleted</span>'}</td>
       <td>${escapeHtml(c.verificationStatus)}</td>
       <td>${c.hiddenAt ? '<span class="badge badge-hidden">Hidden</span>' : '<span class="badge badge-visible">Visible</span>'}</td>
       <td>

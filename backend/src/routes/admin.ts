@@ -318,7 +318,7 @@ adminRouter.get('/users', requireRole('admin'), validateRequest(userListSchema),
         take: limit,
         select: {
           id: true, username: true, displayName: true, role: true,
-          isAnonymous: true, suspendedAt: true, createdAt: true,
+          isAnonymous: true, suspendedAt: true, deletedAt: true, createdAt: true,
           _count: { select: { captures: true } },
         },
       }),
@@ -333,6 +333,7 @@ adminRouter.get('/users', requireRole('admin'), validateRequest(userListSchema),
         role: u.role,
         is_anonymous: u.isAnonymous,
         suspended_at: u.suspendedAt?.toISOString() || null,
+        deleted_at: u.deletedAt?.toISOString() || null,
         created_at: u.createdAt.toISOString(),
         capture_count: u._count.captures,
       })),
@@ -366,7 +367,7 @@ adminRouter.patch('/users/:id', requireRole('admin'), validateRequest(updateUser
       data,
       select: {
         id: true, username: true, displayName: true, role: true,
-        suspendedAt: true, createdAt: true,
+        suspendedAt: true, deletedAt: true, createdAt: true,
       },
     });
 
@@ -376,6 +377,7 @@ adminRouter.patch('/users/:id', requireRole('admin'), validateRequest(updateUser
       display_name: profile.displayName,
       role: profile.role,
       suspended_at: profile.suspendedAt?.toISOString() || null,
+      deleted_at: profile.deletedAt?.toISOString() || null,
       created_at: profile.createdAt.toISOString(),
     });
   } catch (error) {
@@ -472,13 +474,15 @@ adminRouter.get('/stats', async (_req, res, next) => {
       reviewedReports,
       totalUsers,
       suspendedUsers,
+      deletedUsers,
       totalCaptures,
       hiddenCaptures,
     ] = await Promise.all([
       prisma.moderationItem.count({ where: { status: 'OPEN' } }),
       prisma.moderationItem.count({ where: { status: { in: ['REVIEWED', 'DISMISSED'] } } }),
-      prisma.profile.count(),
-      prisma.profile.count({ where: { suspendedAt: { not: null } } }),
+      prisma.profile.count({ where: { deletedAt: null } }),
+      prisma.profile.count({ where: { suspendedAt: { not: null }, deletedAt: null } }),
+      prisma.profile.count({ where: { deletedAt: { not: null } } }),
       prisma.capture.count(),
       prisma.capture.count({ where: { hiddenAt: { not: null } } }),
     ]);
@@ -488,6 +492,7 @@ adminRouter.get('/stats', async (_req, res, next) => {
       reviewed_reports: reviewedReports,
       total_users: totalUsers,
       suspended_users: suspendedUsers,
+      deleted_users: deletedUsers,
       total_captures: totalCaptures,
       hidden_captures: hiddenCaptures,
     });

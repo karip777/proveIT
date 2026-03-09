@@ -7,20 +7,30 @@ struct UpgradeAccountView: View {
     @EnvironmentObject var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
     
-    @State private var displayName = ""
+    @State private var username = ""
     @State private var email = ""
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var showLinkChoice = false
-    @State private var showConfirmationAlert = false
+    @State private var showConfirmationPending = false
+    @State private var usernameStatus: UsernameStatus = .idle
+    @State private var usernameCheckTask: Task<Void, Never>?
     
     @FocusState private var focusedField: Field?
     
-    enum Field { case name, email, password, confirm }
+    enum Field { case username, email, password, confirm }
+    
+    private static let usernamePattern = /^[a-zA-Z0-9_]{3,30}$/
+    
+    private var isUsernameValid: Bool {
+        username.wholeMatch(of: Self.usernamePattern) != nil
+    }
     
     private var isValid: Bool {
+        isUsernameValid &&
+        usernameStatus == .available &&
         !email.isEmpty &&
         email.contains("@") &&
         password.count >= 8 &&
@@ -29,6 +39,11 @@ struct UpgradeAccountView: View {
     
     var body: some View {
         NavigationStack {
+            if showConfirmationPending {
+                EmailConfirmationPendingView(email: email) {
+                    dismiss()
+                }
+            } else {
             ScrollView {
                 VStack(spacing: 24) {
                     // Header
@@ -49,8 +64,21 @@ struct UpgradeAccountView: View {
                     
                     // Form fields
                     VStack(spacing: 16) {
-                        formField("Display Name", text: $displayName, field: .name,
-                                  contentType: .name, keyboard: .default)
+                        VStack(alignment: .leading, spacing: 6) {
+                            TextField("Choose a unique username", text: $username)
+                                .textContentType(.username)
+                                .autocapitalization(.none)
+                                .autocorrectionDisabled()
+                                .focused($focusedField, equals: .username)
+                                .padding()
+                                .background(Color(.systemGray6))
+                                .cornerRadius(12)
+                                .onChange(of: username) { _, newValue in
+                                    scheduleUsernameCheck(newValue)
+                                }
+                            
+                            UsernameStatusLabel(status: usernameStatus, username: username, isFormatValid: isUsernameValid)
+                        }
                         
                         formField("Email", text: $email, field: .email,
                                   contentType: .emailAddress, keyboard: .emailAddress)
@@ -123,10 +151,6 @@ struct UpgradeAccountView: View {
                     }
                 }
             }
-            .alert("Check Your Email", isPresented: $showConfirmationAlert) {
-                Button("OK") { dismiss() }
-            } message: {
-                Text("We sent a confirmation link to \(email). Please confirm your email to sign in.")
             }
         }
     }
@@ -159,6 +183,39 @@ struct UpgradeAccountView: View {
     
     // MARK: - Actions
     
+    private func scheduleUsernameCheck(_ value: String) {
+        usernameCheckTask?.cancel()
+        
+        guard !value.isEmpty else {
+            usernameStatus = .idle
+            return
+        }
+        guard value.wholeMatch(of: Self.usernamePattern) != nil else {
+            usernameStatus = .invalid
+            return
+        }
+        
+        usernameStatus = .checking
+        let current = value
+        
+        usernameCheckTask = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, username == current else { return }
+            
+            do {
+                let check = try await APIClient.shared.request(
+                    .checkUsername(username: current),
+                    responseType: UsernameCheckResponse.self
+                )
+                guard !Task.isCancelled, username == current else { return }
+                usernameStatus = check.available ? .available : .taken(check.reason ?? "Username is already taken.")
+            } catch {
+                guard !Task.isCancelled, username == current else { return }
+                usernameStatus = .idle
+            }
+        }
+    }
+    
     private func upgradeWithLink() {
         isLoading = true
         errorMessage = nil
@@ -168,7 +225,8 @@ struct UpgradeAccountView: View {
                 try await authManager.linkAndUpgrade(
                     email: email,
                     password: password,
-                    displayName: displayName.isEmpty ? nil : displayName
+                    displayName: username,
+                    username: username
                 )
                 dismiss()
             } catch let error as AuthError {
@@ -189,10 +247,11 @@ struct UpgradeAccountView: View {
                 let needsConfirmation = try await authManager.startFreshAccount(
                     email: email,
                     password: password,
-                    displayName: displayName.isEmpty ? nil : displayName
+                    displayName: username,
+                    username: username
                 )
                 if needsConfirmation {
-                    showConfirmationAlert = true
+                    showConfirmationPending = true
                 } else {
                     dismiss()
                 }

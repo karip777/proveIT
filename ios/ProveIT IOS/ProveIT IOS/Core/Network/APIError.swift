@@ -5,7 +5,7 @@ enum APIError: LocalizedError {
     case invalidURL
     case invalidResponse
     case unauthorized
-    case forbidden
+    case forbidden(String?)
     case notFound
     case conflict(String)
     case validationFailed([String: [String]])
@@ -23,8 +23,8 @@ enum APIError: LocalizedError {
             return "Invalid response from server"
         case .unauthorized:
             return "Session expired. Please log in again."
-        case .forbidden:
-            return "You don't have permission to perform this action"
+        case .forbidden(let message):
+            return message ?? "You don't have permission to perform this action"
         case .notFound:
             return "Resource not found"
         case .conflict(let message):

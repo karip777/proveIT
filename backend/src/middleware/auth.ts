@@ -13,6 +13,7 @@ declare global {
         avatarUrl: string | null;
         role: string;
         suspendedAt: Date | null;
+        deletedAt: Date | null;
       };
     }
   }
@@ -27,6 +28,7 @@ async function loadProfile(req: Request): Promise<void> {
       avatarUrl: profile.avatar_url,
       role: profile.role ?? 'user',
       suspendedAt: profile.suspended_at ? new Date(profile.suspended_at) : null,
+      deletedAt: profile.deleted_at ? new Date(profile.deleted_at) : null,
     };
   }
 }
@@ -56,6 +58,10 @@ export async function authenticate(
 
     req.user = user;
     await loadProfile(req);
+
+    if (req.userProfile?.deletedAt) {
+      throw new ApiError(403, 'Account has been deleted');
+    }
 
     if (req.userProfile?.suspendedAt) {
       throw new ApiError(403, 'Account suspended');

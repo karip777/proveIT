@@ -1,252 +1,207 @@
 # ProveIT
 
-**Authentic media capture with cryptographic verification.**
+**Prove any photo or video is real — captured, not faked.**
 
-ProveIT is a native mobile application that ensures uploaded photos and videos are authentic, captured in real-time within the app—not from a gallery or edited beforehand.
-
----
-
-## 🎯 Core Concept
-
-- **Camera-Only Capture**: Users can only upload media taken within the app
-- **Cryptographic Signing**: Every capture is signed at the moment of creation
-- **Server Verification**: Backend validates authenticity before accepting uploads
-- **Tamper-Evident**: Any modification to captured media invalidates the signature
-- **Dual Verification**: Both C2PA industry standard and blockchain immutability
+ProveIT is a mobile camera app that cryptographically verifies media at the moment of capture. Every photo is signed with C2PA content credentials, hashed to a blockchain, and assigned a memorable three-word code anyone can use to verify it.
 
 ---
 
-## 📁 Project Structure
+## How It Works
+
+1. **Capture** — User takes a photo or video inside the ProveIT app
+2. **Sign** — The app hashes the file (SHA-256) and signs metadata with the device's ECDSA key
+3. **Verify** — The backend validates the signature, embeds C2PA credentials, and registers the hash on-chain
+4. **Share** — The capture gets a three-word code (e.g., `ocean·bright·summit`) that anyone can look up at [proveit-app.com](https://proveit-app.com)
+
+---
+
+## Project Structure
 
 ```
 ProveIT/
-├── ios/                    # Native iOS App (Swift + SwiftUI)
-├── android/                # Native Android App (Kotlin + Compose)
-├── backend/                # API Server (TypeScript + Express)
-├── contracts/              # Smart Contracts (Solidity/Hardhat)
-├── docs/                   # Documentation & API Contracts
-└── shared/                 # Shared types and contracts
+├── ios/           # Native iOS app (Swift + SwiftUI)
+├── android/       # Native Android app (Kotlin + Compose) — in progress
+├── backend/       # API server (TypeScript + Express)
+├── contracts/     # Smart contract (Solidity + Hardhat)
+└── docs/          # Documentation (API, C2PA, Blockchain, Security)
 ```
 
 ---
 
-## 🍎 iOS App
+## Tech Stack
 
-**Tech Stack:**
-- Swift 5.9+
-- SwiftUI
-- AVFoundation (Camera)
-- CryptoKit (Signing)
-- Combine (Reactive)
+### iOS App
+- Swift 5.9+ / SwiftUI
+- AVFoundation (camera), CryptoKit (ECDSA signing), Combine
+- Supabase Swift SDK (auth)
+- Local-first architecture — captures stored on device, verified on demand
 
-**Architecture:** Clean Architecture with MVVM
+### Backend
+- Node.js 20+ / TypeScript 5.4 / Express 4.x
+- Prisma ORM + PostgreSQL (via Supabase)
+- Supabase Auth, Storage, and Realtime
+- C2PA content credentials (c2pa-node)
+- Base L2 blockchain registration (ethers.js)
+- Deployed on AWS ECS Fargate (ARM64 Graviton) behind CloudFront
 
-```bash
-cd ios
-open ProveIT.xcodeproj
-```
-
----
-
-## 🤖 Android App
-
-**Tech Stack:**
-- Kotlin 1.9+
-- Jetpack Compose
-- CameraX
-- Android Keystore (Signing)
-- Kotlin Coroutines + Flow
-
-**Architecture:** Clean Architecture with MVI
-
-```bash
-cd android
-./gradlew assembleDebug
-```
+### Infrastructure
+- **Auth & Database**: Supabase (PostgreSQL, Auth, Storage)
+- **Hosting**: AWS ECS Fargate + ALB + CloudFront CDN
+- **Secrets**: AWS Secrets Manager
+- **TLS**: AWS ACM
+- **Blockchain**: Base L2 (Ethereum rollup)
 
 ---
 
-## 🖥️ Backend
+## Getting Started
 
-**Tech Stack:**
-- Node.js 20+
-- TypeScript
-- Fastify (HTTP Server)
-- Prisma (ORM)
-- PostgreSQL
-- AWS S3 / Cloudflare R2 (Storage)
+### Prerequisites
+
+- **iOS**: Xcode 15+, physical device recommended (camera required)
+- **Backend**: Node.js 20+, npm
+- **Database**: A Supabase project (free tier works)
+
+### 1. Set up the backend
 
 ```bash
 cd backend
+cp .env.example .env
+# Edit .env with your Supabase credentials (URL, anon key, service role key, database URL)
 npm install
+npx prisma migrate dev
 npm run dev
 ```
 
+The server starts at `http://localhost:3000`.
+
+### 2. Run the iOS app
+
+```bash
+cd ios
+open "ProveIT IOS/ProveIT IOS.xcodeproj"
+```
+
+Update the Supabase URL and anon key in `AppConfiguration.swift`, then build and run on a device.
+
+### Environment Variables
+
+See `backend/.env.example` for all available configuration. Key variables:
+
+| Variable | Description |
+|---|---|
+| `SUPABASE_URL` | Your Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key (server-side only) |
+| `DATABASE_URL` | Pooled Prisma connection string |
+| `C2PA_ENABLED` | Enable C2PA content credential signing |
+| `BLOCKCHAIN_ENABLED` | Enable Base L2 hash registration |
+
 ---
 
-## 🔐 Security Model
+## Security Model
 
-### Capture Flow
 ```
-1. User opens camera
-2. App generates unique capture ID
-3. User takes photo
-4. App immediately:
-   - Computes SHA-256 hash of image
-   - Creates metadata (timestamp, device ID, location)
-   - Signs hash + metadata with device key
-5. Signed capture stored locally
-6. On upload, server verifies:
-   - Signature validity
-   - Timestamp within acceptable range
-   - Device registered to user
-   - Hash matches uploaded image
-   - No duplicate capture IDs
-7. Dual verification applied:
-   - C2PA: Industry-standard manifest embedded
-   - Blockchain: Hash registered on Base L2
+User takes photo
+      │
+      ▼
+┌─────────────┐    SHA-256 hash + ECDSA signature
+│  iOS App     │───────────────────────────────────┐
+│  (on device) │    Signed metadata envelope        │
+└─────────────┘                                     ▼
+                                            ┌──────────────┐
+                                            │   Backend     │
+                                            │  (Express)    │
+                                            └──────┬───────┘
+                                                   │
+                              ┌─────────────────┬──┴──────────────┐
+                              ▼                 ▼                  ▼
+                        Verify signature   Embed C2PA        Register hash
+                        + hash match       credentials       on Base L2
+                              │                 │                  │
+                              └─────────────────┴──────────────────┘
+                                                │
+                                          Capture stored
+                                     with three-word code
 ```
 
 ### What This Prevents
-- ❌ Uploading existing gallery photos
-- ❌ Uploading edited/photoshopped images
-- ❌ Replaying old captures
-- ❌ Using captures from other devices
-- ❌ Man-in-the-middle attacks
+
+- Uploading existing gallery photos
+- Uploading edited or AI-generated images
+- Replaying old captures
+- Using captures from other devices
+- Tampering with image data in transit
 
 ---
 
-## 🔗 Dual Verification System
+## Verification
 
-ProveIT uses a unique dual approach combining **industry standards** with **blockchain immutability**:
+### Three-Word Codes
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     PROVEIT VERIFICATION                         │
-├────────────────────────────┬────────────────────────────────────┤
-│         C2PA               │          BLOCKCHAIN                │
-│    (Industry Standard)     │          (Base L2)                 │
-├────────────────────────────┼────────────────────────────────────┤
-│ • Adobe/Microsoft/etc.     │ • Ethereum ecosystem               │
-│ • Embedded in image        │ • On-chain record                  │
-│ • TSA trusted timestamp    │ • Block timestamp                  │
-│ • Certificate chain        │ • Decentralized verification       │
-│ • Offline verification     │ • Tamper-proof public ledger       │
-└────────────────────────────┴────────────────────────────────────┘
-```
+Every verified capture is assigned a unique three-word code derived from its SHA-256 hash (e.g., `ocean·bright·summit`). Anyone can verify a capture by entering the three words at [proveit-app.com/verify](https://proveit-app.com/verify).
 
 ### C2PA Content Credentials
 
-ProveIT implements the **C2PA (Coalition for Content Provenance and Authenticity)** standard, making captures verifiable by:
-- Adobe Photoshop / Lightroom
-- Microsoft applications
-- Any C2PA-compliant tool
-- [contentauthenticity.org/verify](https://contentauthenticity.org/verify)
+Captures are signed with the [C2PA](https://c2pa.org) standard, making them verifiable by Adobe, Microsoft, and any C2PA-compliant tool, including [Content Authenticity Verify](https://contentauthenticity.org/verify).
 
-See [docs/C2PA.md](docs/C2PA.md) for full details.
+### Blockchain (Base L2)
 
-### Blockchain Verification (Base L2)
-
-ProveIT registers content hashes on **Base**, an Ethereum Layer 2:
-- **Immutable record** of capture authenticity
-- **Public verification** - anyone can verify
-- **Low cost** - ~$0.001 per registration
-- **Fast finality** - ~2 second block times
-- **Verifiable on** [basescan.org](https://basescan.org)
-
-See [docs/BLOCKCHAIN.md](docs/BLOCKCHAIN.md) for full details.
+Content hashes are registered on [Base](https://base.org), an Ethereum Layer 2 rollup:
+- Immutable, tamper-proof public record
+- ~$0.001 per registration
+- ~2 second finality
+- Verifiable on [basescan.org](https://basescan.org)
 
 ---
 
-## 🚀 Getting Started
+## Features
 
-### Prerequisites
-- Xcode 15+ (for iOS)
-- Android Studio Hedgehog+ (for Android)
-- Node.js 20+
-- PostgreSQL 15+
-- pnpm (recommended) or npm
-
-### Environment Setup
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/yourusername/ProveIT.git
-   cd ProveIT
-   ```
-
-2. **Set up the backend**
-   ```bash
-   cd backend
-   cp .env.example .env
-   # Edit .env with your database and S3 credentials
-   npm install
-   npm run db:migrate
-   npm run dev
-   ```
-
-3. **Run iOS app**
-   ```bash
-   cd ios
-   open ProveIT.xcodeproj
-   # Build and run in Xcode
-   ```
-
-4. **Run Android app**
-   ```bash
-   cd android
-   ./gradlew installDebug
-   ```
+- [x] Anonymous and authenticated capture
+- [x] Email/password signup with unique usernames
+- [x] Camera-only capture (no gallery access)
+- [x] ECDSA P-256 device signing
+- [x] SHA-256 hash integrity verification
+- [x] C2PA content credentials
+- [x] Base L2 blockchain anchoring
+- [x] Three-word verification codes
+- [x] Author attribution on verification pages
+- [x] Public verification at proveit-app.com
+- [x] Local-first gallery with on-demand verification
+- [x] Content moderation system
+- [x] Admin dashboard
 
 ---
 
-## 📱 Features
-
-### MVP (v1.0)
-- [x] User authentication (email/password)
-- [x] Custom camera interface (no gallery access)
-- [x] Photo capture with cryptographic signing
-- [x] Secure upload with verification
-- [x] Personal gallery of verified captures
-- [x] Basic profile management
-- [x] C2PA Content Credentials
-- [x] Blockchain registration (Base L2)
-
-### Roadmap (v2.0+)
-- [ ] Video capture support
-- [ ] Liveness detection
-- [ ] Social sharing with verification badges
-- [ ] Organization/team accounts
-- [ ] Webhook integrations
-- [ ] Public verification API
-- [ ] NFT minting for verified captures
-- [ ] Cross-chain verification
-
----
-
-## 🧪 Testing
+## Useful Commands
 
 ```bash
-# Backend tests
-cd backend && npm test
+# Start dev server (hot-reload)
+cd backend && npm run dev
 
-# iOS tests
-cd ios && xcodebuild test -scheme ProveIT
+# Open Prisma Studio (visual database browser)
+cd backend && npx prisma studio
 
-# Android tests
-cd android && ./gradlew test
+# Deploy to AWS ECS
+cd backend && bash deploy.sh
+
+# Run database migrations
+cd backend && npx prisma migrate dev
+
+# Build for production
+cd backend && npm run build && npm start
 ```
 
 ---
 
-## 📄 License
+## Documentation
 
-MIT License - see [LICENSE](LICENSE) for details.
+- [API Reference](docs/API.md)
+- [C2PA Integration](docs/C2PA.md)
+- [Blockchain Details](docs/BLOCKCHAIN.md)
+- [Security Model](docs/SECURITY.md)
+- [Setup Guide](docs/SETUP.md)
 
 ---
 
-## 🤝 Contributing
+## License
 
-Contributions are welcome! Please read our [Contributing Guide](docs/CONTRIBUTING.md) first.
-
-# proveIT
+MIT License — see [LICENSE](LICENSE) for details.

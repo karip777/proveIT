@@ -45,17 +45,70 @@ const submitAttestationSchema = z.object({
   }),
 });
 
+const usernameRegex = /^[a-zA-Z0-9_]{3,30}$/;
+
+const RESERVED_USERNAMES = new Set([
+  'admin', 'administrator', 'proveit', 'prove_it', 'proveitapp',
+  'support', 'help', 'info', 'contact', 'team',
+  'verify', 'verified', 'verification', 'author', 'authors',
+  'system', 'root', 'mod', 'moderator',
+  'official', 'staff', 'security', 'abuse', 'noreply',
+  'api', 'app', 'www', 'mail', 'email',
+  'feed', 'explore', 'search', 'lookup', 'download',
+  'blog', 'news', 'status', 'dev', 'developer',
+  'account', 'accounts', 'settings', 'profile', 'profiles',
+  'login', 'logout', 'signup', 'signin', 'register',
+  'capture', 'captures', 'photo', 'photos', 'video', 'videos',
+  'null', 'undefined', 'anonymous', 'unknown', 'deleted',
+]);
+
 const syncProfileSchema = z.object({
   body: z.object({
     display_name: z.string().max(100).optional(),
     is_anonymous: z.boolean().optional(),
+    username: z
+      .string()
+      .min(3, 'Username must be at least 3 characters')
+      .max(30, 'Username must be at most 30 characters')
+      .regex(usernameRegex, 'Username may only contain letters, numbers, and underscores')
+      .optional(),
   }).transform((data) => ({
     displayName: data.display_name,
     isAnonymous: data.is_anonymous,
+    username: data.username,
   })),
 });
 
 // ==================== Routes ====================
+
+/**
+ * Check username availability (no auth required — called before signup)
+ * GET /auth/check-username/:username
+ */
+authRouter.get('/check-username/:username', async (req, res, next) => {
+  try {
+    const username = req.params.username;
+
+    if (!usernameRegex.test(username)) {
+      res.json({ available: false, reason: 'Username must be 3–30 characters: letters, numbers, or underscores.' });
+      return;
+    }
+
+    if (RESERVED_USERNAMES.has(username.toLowerCase())) {
+      res.json({ available: false, reason: 'This username is reserved.' });
+      return;
+    }
+
+    const taken = await prisma.profile.findFirst({
+      where: { username: { equals: username, mode: 'insensitive' } },
+      select: { id: true },
+    });
+
+    res.json({ available: !taken, reason: taken ? 'Username is already taken.' : null });
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * Sync profile after Supabase signup
@@ -66,15 +119,34 @@ const syncProfileSchema = z.object({
  */
 authRouter.post('/sync-profile', authenticate, validateRequest(syncProfileSchema), async (req, res, next) => {
   try {
-    const { displayName, isAnonymous } = req.body;
+    const { displayName, isAnonymous, username } = req.body;
     const userId = req.user!.id;
     const email = req.user!.email;
 
     const isAnonUser = isAnonymous === true;
 
+    // Username is the canonical identity — use it as displayName
     const resolvedName = isAnonUser
       ? null
-      : (displayName || email?.split('@')[0] || 'User');
+      : (username || displayName || email?.split('@')[0] || 'User');
+
+    if (username) {
+      if (RESERVED_USERNAMES.has(username.toLowerCase())) {
+        throw new ApiError(409, 'This username is reserved');
+      }
+
+      const taken = await prisma.profile.findFirst({
+        where: {
+          username: { equals: username, mode: 'insensitive' },
+          id: { not: userId },
+        },
+      });
+      if (taken) {
+        throw new ApiError(409, 'Username is already taken');
+      }
+    }
+
+    const existing = await prisma.profile.findUnique({ where: { id: userId } });
 
     const profile = await prisma.profile.upsert({
       where: { id: userId },
@@ -82,10 +154,13 @@ authRouter.post('/sync-profile', authenticate, validateRequest(syncProfileSchema
         id: userId,
         displayName: resolvedName,
         isAnonymous: isAnonUser,
+        ...(username ? { username, usernameChangedAt: new Date() } : {}),
       },
       update: {
         ...(resolvedName != null ? { displayName: resolvedName } : {}),
         ...(isAnonymous !== undefined ? { isAnonymous: isAnonUser } : {}),
+        // Only set username if the profile doesn't already have one
+        ...(username && !existing?.username ? { username, usernameChangedAt: new Date() } : {}),
       },
     });
 
@@ -98,6 +173,7 @@ authRouter.post('/sync-profile', authenticate, validateRequest(syncProfileSchema
         id: profile.id,
         display_name: profile.displayName,
         avatar_url: profile.avatarUrl,
+        username: profile.username,
         is_anonymous: profile.isAnonymous,
         created_at: profile.createdAt.toISOString(),
       },

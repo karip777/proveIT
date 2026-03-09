@@ -101,10 +101,12 @@ struct CameraView: View {
                     }
                 }
                 
-                // Zoom selector (like iPhone camera)
-                zoomSelector
-                    .padding(.vertical, 8)
-                    .background(Color.black)
+                // Zoom selector (like iPhone camera) — hidden for front camera
+                if !cameraManager.availableZoomFactors.isEmpty {
+                    zoomSelector
+                        .padding(.vertical, 8)
+                        .background(Color.black)
+                }
                 
                 // Mode selector (Photo/Video)
                 modeSelector
