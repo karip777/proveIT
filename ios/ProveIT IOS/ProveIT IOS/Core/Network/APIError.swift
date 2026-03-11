@@ -49,6 +49,19 @@ enum APIError: LocalizedError {
 /// Generic error response from server: `{ "error": "message" }`
 struct ErrorResponse: Decodable {
     let error: String
+    let code: String?
+    let reason: String?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        error = try container.decode(String.self, forKey: .error)
+        code = try container.decodeIfPresent(String.self, forKey: .code)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case error, code, reason
+    }
 }
 
 /// Validation error response from server

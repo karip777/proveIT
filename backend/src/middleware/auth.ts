@@ -3,6 +3,12 @@ import { User } from '@supabase/supabase-js';
 import { verifySupabaseToken, getUserProfile } from '../lib/supabase';
 import { ApiError } from '../lib/errors';
 
+interface SuspensionResponse {
+  error: string;
+  code: 'ACCOUNT_SUSPENDED';
+  reason: string | null;
+}
+
 declare global {
   namespace Express {
     interface Request {
@@ -13,6 +19,7 @@ declare global {
         avatarUrl: string | null;
         role: string;
         suspendedAt: Date | null;
+        suspensionReason: string | null;
         deletedAt: Date | null;
       };
     }
@@ -28,6 +35,7 @@ async function loadProfile(req: Request): Promise<void> {
       avatarUrl: profile.avatar_url,
       role: profile.role ?? 'user',
       suspendedAt: profile.suspended_at ? new Date(profile.suspended_at) : null,
+      suspensionReason: profile.suspension_reason ?? null,
       deletedAt: profile.deleted_at ? new Date(profile.deleted_at) : null,
     };
   }
@@ -39,7 +47,7 @@ async function loadProfile(req: Request): Promise<void> {
  */
 export async function authenticate(
   req: Request,
-  _res: Response,
+  res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
@@ -64,7 +72,13 @@ export async function authenticate(
     }
 
     if (req.userProfile?.suspendedAt) {
-      throw new ApiError(403, 'Account suspended');
+      const body: SuspensionResponse = {
+        error: 'Account suspended',
+        code: 'ACCOUNT_SUSPENDED',
+        reason: req.userProfile.suspensionReason,
+      };
+      res.status(403).json(body);
+      return;
     }
 
     next();

@@ -23,6 +23,8 @@ struct RootView: View {
         Group {
             if authManager.isLoading {
                 LaunchScreen()
+            } else if authManager.isSuspended {
+                AccountSuspendedView(reason: authManager.suspensionReason)
             } else if authManager.isAuthenticated {
                 MainTabView()
             } else {
@@ -30,6 +32,7 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut, value: authManager.isAuthenticated)
+        .animation(.easeInOut, value: authManager.isSuspended)
     }
 }
 

@@ -1,0 +1,133 @@
+import request from 'supertest';
+import { prismaMock } from '../helpers/mocks';
+import { createTestApp } from '../helpers/app';
+
+const app = createTestApp();
+
+beforeEach(() => {
+  jest.clearAllMocks();
+});
+
+const VALID_UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+
+function mockCapture(overrides: Record<string, unknown> = {}) {
+  return {
+    id: VALID_UUID,
+    fileHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+    filePath: 'captures/test.jpg',
+    fileSize: 2048,
+    mimeType: 'image/jpeg',
+    capturedAt: new Date('2025-06-01'),
+    uploadedAt: new Date('2025-06-02'),
+    verified: true,
+    verificationStatus: 'VERIFIED',
+    hiddenAt: null,
+    latitude: 40.71,
+    longitude: -74.00,
+    c2paEnabled: false,
+    c2paClaimGenerator: null,
+    c2paCertIssuer: null,
+    c2paTimestamp: null,
+    profile: { suspendedAt: null },
+    verificationLog: [],
+    ...overrides,
+  };
+}
+
+describe('GET /api/v1/verify/:id', () => {
+  it('returns verification data for a valid capture', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(mockCapture());
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(VALID_UUID);
+    expect(res.body.verified).toBe(true);
+    expect(res.body.file_hash).toBeDefined();
+    expect(res.body.word_code).toBeDefined();
+    expect(res.body.word_code).toContain('·');
+  });
+
+  it('returns 400 for invalid UUID', async () => {
+    const res = await request(app).get('/api/v1/verify/not-a-uuid');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('Invalid');
+  });
+
+  it('returns 404 for non-existent capture', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(null);
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+    expect(res.status).toBe(404);
+  });
+
+  it('returns 410 for hidden captures', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({ hiddenAt: new Date() })
+    );
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+    expect(res.status).toBe(410);
+  });
+
+  it('returns 410 for captures from suspended users', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({ profile: { suspendedAt: new Date() } })
+    );
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+    expect(res.status).toBe(410);
+  });
+
+  it('handles captures from deleted users (null profile)', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({ profile: null })
+    );
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+    expect(res.status).toBe(200);
+    expect(res.body.verified).toBe(true);
+  });
+
+  it('includes C2PA data when enabled', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        c2paEnabled: true,
+        c2paClaimGenerator: 'ProveIT',
+        c2paCertIssuer: 'Self-signed',
+        c2paTimestamp: new Date('2025-06-01T12:00:00Z'),
+      })
+    );
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+    expect(res.status).toBe(200);
+    expect(res.body.c2pa.enabled).toBe(true);
+    expect(res.body.c2pa.claim_generator).toBe('ProveIT');
+  });
+
+  it('reduces GPS precision to ~1km', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({ latitude: 51.507351, longitude: -0.127758 })
+    );
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+    expect(res.body.latitude).toBe(51.51);
+    expect(res.body.longitude).toBe(-0.13);
+  });
+
+  it('includes verification checks', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        verificationLog: [
+          { checkName: 'hash_match', passed: true, checkedAt: new Date() },
+          { checkName: 'signature_valid', passed: true, checkedAt: new Date() },
+        ],
+      })
+    );
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+    expect(res.body.verification_checks).toHaveLength(2);
+    expect(res.body.verification_checks[0].check).toBe('hash_match');
+    expect(res.body.verification_checks[0].passed).toBe(true);
+  });
+});

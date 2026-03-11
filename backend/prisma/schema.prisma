@@ -11,8 +11,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ==================== Profile ====================
@@ -28,6 +29,7 @@ model Profile {
   isAnonymous          Boolean   @default(false) @map("is_anonymous")
   attributionDefault   Boolean   @default(true) @map("attribution_default")
   suspendedAt          DateTime? @map("suspended_at")
+  suspensionReason     String?   @map("suspension_reason")
   deletedAt            DateTime? @map("deleted_at")
   usernameChangedAt    DateTime? @map("username_changed_at")
   displayNameChangedAt DateTime? @map("display_name_changed_at")

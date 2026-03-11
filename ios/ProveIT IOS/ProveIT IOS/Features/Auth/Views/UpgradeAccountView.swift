@@ -222,13 +222,17 @@ struct UpgradeAccountView: View {
         
         Task {
             do {
-                try await authManager.linkAndUpgrade(
+                let needsConfirmation = try await authManager.linkAndUpgrade(
                     email: email,
                     password: password,
                     displayName: username,
                     username: username
                 )
-                dismiss()
+                if needsConfirmation {
+                    showConfirmationPending = true
+                } else {
+                    dismiss()
+                }
             } catch let error as AuthError {
                 errorMessage = error.friendlyMessage
             } catch {

@@ -62,7 +62,15 @@ echo "→ Logging into ECR..."
 aws ecr get-login-password --region "$AWS_REGION" $PROFILE_FLAG \
   | docker login --username AWS --password-stdin "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 
-# ── Step 2: Build and push Docker image ─────────────────────────────
+# ── Step 2: Run tests ────────────────────────────────────────────────
+if [ "$SKIP_BUILD" = false ]; then
+  echo ""
+  echo "→ Running test suite..."
+  npm test -- --forceExit --passWithNoTests
+  echo "✓ Tests passed"
+fi
+
+# ── Step 3: Build and push Docker image ─────────────────────────────
 if [ "$SKIP_BUILD" = false ]; then
   echo ""
   echo "→ Building Docker image (ARM64 for Fargate Graviton)..."
@@ -88,7 +96,7 @@ else
   echo "→ Skipping build (--skip-build)"
 fi
 
-# ── Step 3: Force new ECS deployment ────────────────────────────────
+# ── Step 4: Force new ECS deployment ────────────────────────────────
 echo ""
 echo "→ Updating ECS service (forcing new deployment)..."
 aws ecs update-service \
@@ -103,7 +111,7 @@ aws ecs update-service \
 echo ""
 echo "✓ Deployment triggered. Monitoring..."
 
-# ── Step 4: Wait for deployment to stabilize ────────────────────────
+# ── Step 5: Wait for deployment to stabilize ────────────────────────
 echo "→ Waiting for service to stabilize (this may take 2-5 minutes)..."
 aws ecs wait services-stable \
   --region "$AWS_REGION" $PROFILE_FLAG \

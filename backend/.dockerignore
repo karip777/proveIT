@@ -20,3 +20,6 @@ deploy.sh
 ecs-task-definition.json
 prisma/migrations
 prisma/seed.ts
+src/__tests__
+jest.config.ts
+coverage

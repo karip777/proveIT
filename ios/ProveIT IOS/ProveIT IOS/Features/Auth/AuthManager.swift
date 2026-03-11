@@ -30,6 +30,10 @@ final class AuthManager: ObservableObject {
     /// `RootView` to `LaunchScreen` and dismiss any presented sheets.
     @Published private(set) var isLoading: Bool = true
     
+    /// Set when the backend returns a 403 ACCOUNT_SUSPENDED response.
+    @Published private(set) var isSuspended: Bool = false
+    @Published private(set) var suspensionReason: String?
+    
     var isAnonymous: Bool {
         session?.user.isAnonymous ?? false
     }
@@ -135,14 +139,17 @@ final class AuthManager: ObservableObject {
     }
     
     /// Upgrade anonymous account by linking email/password (keeps same userId + captures).
-    func linkAndUpgrade(email: String, password: String, displayName: String?, username: String?) async throws {
-        guard isAnonymous else { return }
+    /// Returns `true` when Supabase requires email confirmation before the upgrade completes.
+    @discardableResult
+    func linkAndUpgrade(email: String, password: String, displayName: String?, username: String?) async throws -> Bool {
+        guard isAnonymous else { return false }
         pendingUsername = username
-        try await supabase.auth.update(user: UserAttributes(
+        let user = try await supabase.auth.update(user: UserAttributes(
             email: email,
             password: password,
             data: displayName != nil ? ["display_name": .string(displayName!)] : nil
         ))
+        return user.emailConfirmedAt == nil
     }
     
     /// Create a fresh account (new userId — old anonymous captures stay anonymous).
@@ -165,7 +172,21 @@ final class AuthManager: ObservableObject {
     
     /// Send a password reset email via Supabase.
     func resetPassword(email: String) async throws {
-        try await supabase.auth.resetPasswordForEmail(email)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                try await self.supabase.auth.resetPasswordForEmail(
+                    email,
+                    redirectTo: URL(string: "https://proveit-app.com/auth/password-reset")
+                )
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: 15_000_000_000)
+                throw URLError(.timedOut)
+            }
+            // Whichever finishes first wins; cancel the other.
+            try await group.next()
+            group.cancelAll()
+        }
     }
     
     /// Change password for the currently authenticated user.
@@ -311,6 +332,13 @@ final class AuthManager: ObservableObject {
         }
     }
     
+    /// Called by APIClient when a 403 ACCOUNT_SUSPENDED response is received.
+    func handleSuspension(reason: String?) {
+        guard !isSuspended else { return }
+        isSuspended = true
+        suspensionReason = reason
+    }
+    
     /// Update a single field on the in-memory user without a full profile refetch.
     func updateCurrentUser(_ mutate: (inout User) -> Void) {
         guard var user = currentUser else { return }
@@ -322,6 +350,8 @@ final class AuthManager: ObservableObject {
         currentUser = nil
         session = nil
         isAuthenticated = false
+        isSuspended = false
+        suspensionReason = nil
         
         // Deactivate user-scoped local storage
         LocalCaptureStore.shared.switchUser(nil)

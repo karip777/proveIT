@@ -4,6 +4,8 @@ import { prisma } from '../lib/prisma';
 import { authenticate, requireRole } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
 import { ApiError } from '../lib/errors';
+import { supabaseAdmin } from '../lib/supabase';
+import { sendSuspensionEmail, sendUnsuspensionEmail } from '../lib/email';
 
 export const adminRouter = Router();
 
@@ -44,6 +46,7 @@ const updateUserSchema = z.object({
   body: z.object({
     role: z.enum(['user', 'moderator', 'admin']).optional(),
     suspended: z.boolean().optional(),
+    suspensionReason: z.string().max(500).optional(),
   }),
 });
 
@@ -238,11 +241,19 @@ adminRouter.patch('/queue/:id', validateRequest(resolveSchema), async (req, res,
 
         if (!targetUserId) throw new ApiError(400, 'Could not determine user');
 
-        await prisma.profile.update({
+        const suspendedProfile = await prisma.profile.update({
           where: { id: targetUserId },
-          data: { suspendedAt: new Date() },
+          data: { suspendedAt: new Date(), suspensionReason: note || null },
+          select: { username: true, suspensionReason: true },
         });
         actionTaken = `User ${targetUserId} suspended`;
+
+        // Send email notification (fire-and-forget)
+        supabaseAdmin.auth.admin.getUserById(targetUserId).then(({ data: authData }) => {
+          const email = authData?.user?.email;
+          if (email) sendSuspensionEmail(email, suspendedProfile.username, suspendedProfile.suspensionReason);
+        }).catch(() => { /* best-effort */ });
+
         await prisma.moderationItem.update({
           where: { id },
           data: {
@@ -262,11 +273,19 @@ adminRouter.patch('/queue/:id', validateRequest(resolveSchema), async (req, res,
 
         if (!targetUserId) throw new ApiError(400, 'Could not determine user');
 
-        await prisma.profile.update({
+        const unsuspendedProfile = await prisma.profile.update({
           where: { id: targetUserId },
-          data: { suspendedAt: null },
+          data: { suspendedAt: null, suspensionReason: null },
+          select: { username: true },
         });
         actionTaken = `User ${targetUserId} unsuspended`;
+
+        // Send email notification (fire-and-forget)
+        supabaseAdmin.auth.admin.getUserById(targetUserId).then(({ data: authData }) => {
+          const email = authData?.user?.email;
+          if (email) sendUnsuspensionEmail(email, unsuspendedProfile.username);
+        }).catch(() => { /* best-effort */ });
+
         await prisma.moderationItem.update({
           where: { id },
           data: {
@@ -351,7 +370,7 @@ adminRouter.get('/users', requireRole('admin'), validateRequest(userListSchema),
 adminRouter.patch('/users/:id', requireRole('admin'), validateRequest(updateUserSchema), async (req, res, next) => {
   try {
     const targetId = req.params.id;
-    const { role, suspended } = req.body;
+    const { role, suspended, suspensionReason } = req.body;
 
     if (targetId === req.user!.id && role !== undefined) {
       throw new ApiError(400, 'You cannot change your own role');
@@ -359,17 +378,36 @@ adminRouter.patch('/users/:id', requireRole('admin'), validateRequest(updateUser
 
     const data: Record<string, unknown> = {};
     if (role !== undefined) data.role = role;
-    if (suspended === true) data.suspendedAt = new Date();
-    if (suspended === false) data.suspendedAt = null;
+    if (suspended === true) {
+      data.suspendedAt = new Date();
+      if (suspensionReason) data.suspensionReason = suspensionReason;
+    }
+    if (suspended === false) {
+      data.suspendedAt = null;
+      data.suspensionReason = null;
+    }
 
     const profile = await prisma.profile.update({
       where: { id: targetId },
       data,
       select: {
         id: true, username: true, displayName: true, role: true,
-        suspendedAt: true, deletedAt: true, createdAt: true,
+        suspendedAt: true, suspensionReason: true, deletedAt: true, createdAt: true,
       },
     });
+
+    // Send email notification (fire-and-forget)
+    if (suspended === true || suspended === false) {
+      supabaseAdmin.auth.admin.getUserById(targetId).then(({ data: authData }) => {
+        const email = authData?.user?.email;
+        if (!email) return;
+        if (suspended) {
+          sendSuspensionEmail(email, profile.username, profile.suspensionReason);
+        } else {
+          sendUnsuspensionEmail(email, profile.username);
+        }
+      }).catch(() => { /* best-effort */ });
+    }
 
     res.json({
       id: profile.id,
@@ -377,6 +415,7 @@ adminRouter.patch('/users/:id', requireRole('admin'), validateRequest(updateUser
       display_name: profile.displayName,
       role: profile.role,
       suspended_at: profile.suspendedAt?.toISOString() || null,
+      suspension_reason: profile.suspensionReason || null,
       deleted_at: profile.deletedAt?.toISOString() || null,
       created_at: profile.createdAt.toISOString(),
     });
@@ -425,11 +464,11 @@ adminRouter.get('/captures', validateRequest(captureListSchema), async (req, res
         hidden_at: c.hiddenAt?.toISOString() || null,
         uploaded_at: c.uploadedAt.toISOString(),
         captured_at: c.capturedAt.toISOString(),
-        profile: {
+        profile: c.profile ? {
           id: c.profile.id,
           username: c.profile.username,
           display_name: c.profile.displayName,
-        },
+        } : null,
       })),
       pagination: { page, limit, total, pages: Math.ceil(total / limit) },
     });

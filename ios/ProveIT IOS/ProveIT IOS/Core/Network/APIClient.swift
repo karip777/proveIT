@@ -196,6 +196,12 @@ final class APIClient: Sendable {
             throw APIError.unauthorized
         case 403:
             if let body = try? decoder.decode(ErrorResponse.self, from: data), !body.error.isEmpty {
+                if body.code == "ACCOUNT_SUSPENDED" {
+                    let reason = body.reason
+                    Task { @MainActor in
+                        AuthManager.shared.handleSuspension(reason: reason)
+                    }
+                }
                 throw APIError.forbidden(body.error)
             }
             throw APIError.forbidden(nil)

@@ -12,6 +12,20 @@ websiteRouter.get('/', (_req, res) => {
   res.send(renderLandingPage());
 });
 
+// ==================== Auth Confirmed Page ====================
+// Supabase redirects here after email confirmation
+
+websiteRouter.get('/auth/confirmed', (_req, res) => {
+  res.send(renderAuthConfirmedPage());
+});
+
+// ==================== Password Reset Confirmed Page ====================
+// Supabase redirects here after password reset
+
+websiteRouter.get('/auth/password-reset', (_req, res) => {
+  res.send(renderPasswordResetPage());
+});
+
 // ==================== Legal Pages ====================
 
 websiteRouter.get('/privacy', (_req, res) => {
@@ -728,6 +742,184 @@ function renderTermsOfService(): string {
 
       <h2>15. Contact Us</h2>
       <p>If you have questions about these Terms, please contact us at <a href="mailto:legal@proveit-app.com">legal@proveit-app.com</a>.</p>
+    </div>
+  </div>
+  ${renderFooter()}
+</body>
+</html>`;
+}
+
+function renderAuthConfirmedPage(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Email Confirmed — ProveIT</title>
+  <style>
+    ${sharedStyles()}
+    .confirmed {
+      text-align: center;
+      padding: 100px 0 80px;
+      min-height: 60vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .confirmed-icon {
+      width: 80px;
+      height: 80px;
+      margin: 0 auto 24px;
+      background: linear-gradient(135deg, #22c55e, #16a34a);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 40px;
+      box-shadow: 0 8px 32px rgba(34, 197, 94, 0.3);
+    }
+    .confirmed h1 {
+      font-size: 28px;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 12px;
+      letter-spacing: -0.5px;
+    }
+    .confirmed p {
+      font-size: 16px;
+      color: #a3a3a3;
+      max-width: 400px;
+      margin: 0 auto;
+      line-height: 1.6;
+    }
+    .confirmed .subtitle {
+      font-size: 14px;
+      color: #525252;
+      margin-top: 24px;
+    }
+    .confirmed .home-link {
+      display: inline-block;
+      margin-top: 32px;
+      padding: 12px 28px;
+      background: #22c55e;
+      color: #000;
+      font-weight: 600;
+      font-size: 15px;
+      border-radius: 10px;
+      text-decoration: none;
+      transition: background 0.2s;
+    }
+    .confirmed .home-link:hover { background: #16a34a; }
+  </style>
+</head>
+<body>
+  ${renderNav()}
+  <div class="container">
+    <div class="confirmed">
+      <div class="confirmed-icon">&#x2713;</div>
+      <h1 id="title">Email Confirmed</h1>
+      <p id="message">Your email has been verified successfully. You can now open the ProveIT app and sign in.</p>
+      <p class="subtitle" id="subtitle">You may close this page.</p>
+      <a href="/" class="home-link">Go to Homepage</a>
+    </div>
+  </div>
+  ${renderFooter()}
+  <script>
+    (function() {
+      var hashParams = new URLSearchParams(window.location.hash.substring(1));
+      var queryParams = new URLSearchParams(window.location.search);
+      var type = hashParams.get('type') || queryParams.get('type');
+      var title = document.getElementById('title');
+      var message = document.getElementById('message');
+      if (type === 'recovery') {
+        document.title = 'Password Reset — ProveIT';
+        title.textContent = 'Password Reset';
+        message.textContent = 'Your password reset was successful. Open the ProveIT app to sign in with your new password.';
+      } else if (type === 'email_change') {
+        document.title = 'Email Updated — ProveIT';
+        title.textContent = 'Email Updated';
+        message.textContent = 'Your email address has been confirmed and updated. You can now continue using ProveIT.';
+      }
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+function renderPasswordResetPage(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Password Reset — ProveIT</title>
+  <style>
+    ${sharedStyles()}
+    .confirmed {
+      text-align: center;
+      padding: 100px 0 80px;
+      min-height: 60vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .confirmed-icon {
+      width: 80px;
+      height: 80px;
+      margin: 0 auto 24px;
+      background: linear-gradient(135deg, #22c55e, #16a34a);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 40px;
+      box-shadow: 0 8px 32px rgba(34, 197, 94, 0.3);
+    }
+    .confirmed h1 {
+      font-size: 28px;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 12px;
+      letter-spacing: -0.5px;
+    }
+    .confirmed p {
+      font-size: 16px;
+      color: #a3a3a3;
+      max-width: 400px;
+      margin: 0 auto;
+      line-height: 1.6;
+    }
+    .confirmed .subtitle {
+      font-size: 14px;
+      color: #525252;
+      margin-top: 24px;
+    }
+    .confirmed .home-link {
+      display: inline-block;
+      margin-top: 32px;
+      padding: 12px 28px;
+      background: #22c55e;
+      color: #000;
+      font-weight: 600;
+      font-size: 15px;
+      border-radius: 10px;
+      text-decoration: none;
+      transition: background 0.2s;
+    }
+    .confirmed .home-link:hover { background: #16a34a; }
+  </style>
+</head>
+<body>
+  ${renderNav()}
+  <div class="container">
+    <div class="confirmed">
+      <div class="confirmed-icon">&#x1F512;</div>
+      <h1>Password Reset</h1>
+      <p>Your password reset was successful. Open the ProveIT app to sign in with your new password.</p>
+      <p class="subtitle">You may close this page.</p>
+      <a href="/" class="home-link">Go to Homepage</a>
     </div>
   </div>
   ${renderFooter()}

@@ -49,7 +49,17 @@
         { "name": "TSA_TIMEOUT", "valueFrom": "${SECRET_ARN}:TSA_TIMEOUT::" },
         { "name": "BLOCKCHAIN_ENABLED", "valueFrom": "${SECRET_ARN}:BLOCKCHAIN_ENABLED::" },
         { "name": "BLOCKCHAIN_NETWORK", "valueFrom": "${SECRET_ARN}:BLOCKCHAIN_NETWORK::" },
-        { "name": "BLOCKCHAIN_RPC_URL", "valueFrom": "${SECRET_ARN}:BLOCKCHAIN_RPC_URL::" }
+        { "name": "BLOCKCHAIN_RPC_URL", "valueFrom": "${SECRET_ARN}:BLOCKCHAIN_RPC_URL::" },
+        { "name": "BLOCKCHAIN_PRIVATE_KEY", "valueFrom": "${SECRET_ARN}:BLOCKCHAIN_PRIVATE_KEY::" },
+        { "name": "BLOCKCHAIN_CONTRACT_ADDRESS", "valueFrom": "${SECRET_ARN}:BLOCKCHAIN_CONTRACT_ADDRESS::" },
+        { "name": "APP_ATTEST_ENABLED", "valueFrom": "${SECRET_ARN}:APP_ATTEST_ENABLED::" },
+        { "name": "APPLE_TEAM_ID", "valueFrom": "${SECRET_ARN}:APPLE_TEAM_ID::" },
+        { "name": "APPLE_BUNDLE_ID", "valueFrom": "${SECRET_ARN}:APPLE_BUNDLE_ID::" },
+        { "name": "SMTP_HOST", "valueFrom": "${SECRET_ARN}:SMTP_HOST::" },
+        { "name": "SMTP_PORT", "valueFrom": "${SECRET_ARN}:SMTP_PORT::" },
+        { "name": "SMTP_USER", "valueFrom": "${SECRET_ARN}:SMTP_USER::" },
+        { "name": "SMTP_PASS", "valueFrom": "${SECRET_ARN}:SMTP_PASS::" },
+        { "name": "SMTP_FROM", "valueFrom": "${SECRET_ARN}:SMTP_FROM::" }
       ],
       "logConfiguration": {
         "logDriver": "awslogs",
