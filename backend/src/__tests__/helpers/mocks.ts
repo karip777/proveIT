@@ -11,6 +11,7 @@ export const prismaMock = {
     findMany: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
+    upsert: jest.fn(),
     delete: jest.fn(),
     count: jest.fn(),
   },
@@ -32,14 +33,17 @@ export const prismaMock = {
     update: jest.fn(),
     upsert: jest.fn(),
     delete: jest.fn(),
+    deleteMany: jest.fn(),
   },
   verificationLog: {
     create: jest.fn(),
+    createMany: jest.fn(),
     findMany: jest.fn(),
   },
   moderationItem: {
     create: jest.fn(),
     findUnique: jest.fn(),
+    findFirst: jest.fn(),
     findMany: jest.fn(),
     update: jest.fn(),
     count: jest.fn(),
@@ -67,6 +71,7 @@ export const supabaseAdminMock = {
     admin: {
       deleteUser: jest.fn(),
       updateUserById: jest.fn(),
+      getUserById: jest.fn().mockResolvedValue({ data: { user: null }, error: null }),
       signOut: jest.fn(),
     },
   },
@@ -112,6 +117,32 @@ jest.mock('../../lib/storage', () => ({
   getDisplayUrl: jest.fn().mockResolvedValue('https://cdn.example.com/test.jpg'),
   getDisplayUrls: jest.fn().mockResolvedValue([]),
   getSignedUrl: jest.fn().mockResolvedValue('https://cdn.example.com/signed/test.jpg'),
+  uploadFile: jest.fn().mockResolvedValue(undefined),
+  deleteFile: jest.fn().mockResolvedValue(undefined),
+  getCaptureFilePath: jest.fn().mockReturnValue('captures/user-1/cap-1.jpg'),
+}));
+
+// ── C2PA mock ───────────────────────────────────────────────────
+jest.mock('../../services/c2pa', () => ({
+  signImage: jest.fn(),
+  verifyImage: jest.fn(),
+  isC2PAEnabled: jest.fn().mockReturnValue(false),
+}));
+
+// ── App Attest mock ─────────────────────────────────────────────
+jest.mock('../../services/appAttest', () => ({
+  verifyAttestation: jest.fn(),
+  verifyAssertion: jest.fn(),
+}));
+
+// ── Email mock ──────────────────────────────────────────────────
+export const mockSendSuspensionEmail = jest.fn().mockResolvedValue(true);
+export const mockSendUnsuspensionEmail = jest.fn().mockResolvedValue(true);
+
+jest.mock('../../lib/email', () => ({
+  sendEmail: jest.fn().mockResolvedValue(true),
+  sendSuspensionEmail: mockSendSuspensionEmail,
+  sendUnsuspensionEmail: mockSendUnsuspensionEmail,
 }));
 
 // ── Helper to create a mock authenticated user ───────────────────

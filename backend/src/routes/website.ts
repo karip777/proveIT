@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { threeWordCode } from '../lib/hashWordMapper';
-import { sharedStyles, renderNav, renderFooter, escapeHtml } from '../lib/htmlShared';
+import { sharedStyles, authPageStyles, renderNav, renderFooter, escapeHtml } from '../lib/htmlShared';
 
 export const websiteRouter = Router();
 
@@ -13,17 +13,67 @@ websiteRouter.get('/', (_req, res) => {
 });
 
 // ==================== Auth Confirmed Page ====================
-// Supabase redirects here after email confirmation
+// Email templates link here with token_hash & type. If present, redirect
+// through Supabase's /auth/v1/verify so the token is actually processed,
+// then Supabase redirects back here (without token_hash) to show the page.
 
-websiteRouter.get('/auth/confirmed', (_req, res) => {
-  res.send(renderAuthConfirmedPage());
+websiteRouter.get('/auth/confirmed', (req, res) => {
+  const tokenHash = req.query.token_hash as string | undefined;
+  const type = req.query.type as string | undefined;
+
+  if (tokenHash) {
+    const supabaseUrl = config.supabase.url.replace(/\/$/, '');
+    const redirectTo = `${config.appBaseUrl}/auth/confirmed`;
+    const verifyUrl = `${supabaseUrl}/auth/v1/verify?token=${encodeURIComponent(tokenHash)}&type=${encodeURIComponent(type || 'signup')}&redirect_to=${encodeURIComponent(redirectTo)}`;
+    res.redirect(verifyUrl);
+    return;
+  }
+
+  res.send(renderAuthConfirmedPage(res.locals.cspNonce));
 });
 
-// ==================== Password Reset Confirmed Page ====================
-// Supabase redirects here after password reset
+// ==================== Password Reset Page ====================
+// Verifies the recovery token server-side via Supabase's POST /auth/v1/verify,
+// then embeds the session tokens in the page so the user can set a new password.
 
-websiteRouter.get('/auth/password-reset', (_req, res) => {
-  res.send(renderPasswordResetPage());
+websiteRouter.get('/auth/password-reset', async (req, res) => {
+  const tokenHash = req.query.token_hash as string | undefined;
+  const nonce = res.locals.cspNonce;
+
+  if (!tokenHash) {
+    res.send(renderPasswordResetPage(nonce, null));
+    return;
+  }
+
+  try {
+    const supabaseUrl = config.supabase.url.replace(/\/$/, '');
+    const verifyRes = await fetch(`${supabaseUrl}/auth/v1/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: config.supabase.anonKey,
+      },
+      body: JSON.stringify({ type: 'recovery', token_hash: tokenHash }),
+    });
+
+    if (!verifyRes.ok) {
+      res.send(renderPasswordResetPage(nonce, null));
+      return;
+    }
+
+    const session = await verifyRes.json() as Record<string, string>;
+    if (!session.access_token) {
+      res.send(renderPasswordResetPage(nonce, null));
+      return;
+    }
+
+    res.send(renderPasswordResetPage(nonce, {
+      accessToken: session.access_token,
+      refreshToken: session.refresh_token,
+    }));
+  } catch {
+    res.send(renderPasswordResetPage(nonce, null));
+  }
 });
 
 // ==================== Legal Pages ====================
@@ -96,7 +146,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
     // Strategy 3: Three-word code – e.g. "ocean·bright·summit"
     // Normalise separators (interpuncts, dots, hyphens, spaces) to ·
     // ------------------------------------------------------------------
-    const normalised = rawQuery.replace(/[\u00B7·.\-\s]+/g, '\u00B7').toLowerCase();
+    const normalised = rawQuery.replace(/[\u00B7·.,\-\s]+/g, '\u00B7').toLowerCase();
     const words = normalised.split('\u00B7');
 
     if (words.length === 3 && words.every((w: string) => w.length >= 2)) {
@@ -409,7 +459,7 @@ function renderLandingPage(): string {
           <input type="text" name="q" placeholder="Enter word code, hash, or verification link..." autocomplete="off" />
           <button type="submit">Verify</button>
         </form>
-        <div class="search-hint">Try: ocean&middot;bright&middot;summit &nbsp;|&nbsp; a verification link &nbsp;|&nbsp; a SHA-256 hash</div>
+        <div class="search-hint">Try: ocean-bright-summit &nbsp;|&nbsp; ocean bright summit &nbsp;|&nbsp; ocean,bright,summit &nbsp;|&nbsp; a SHA-256 hash</div>
       </div>
     </div>
 
@@ -749,7 +799,7 @@ function renderTermsOfService(): string {
 </html>`;
 }
 
-function renderAuthConfirmedPage(): string {
+function renderAuthConfirmedPage(nonce?: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -758,85 +808,29 @@ function renderAuthConfirmedPage(): string {
   <title>Email Confirmed — ProveIT</title>
   <style>
     ${sharedStyles()}
-    .confirmed {
-      text-align: center;
-      padding: 100px 0 80px;
-      min-height: 60vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-    }
-    .confirmed-icon {
-      width: 80px;
-      height: 80px;
-      margin: 0 auto 24px;
-      background: linear-gradient(135deg, #22c55e, #16a34a);
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 40px;
-      box-shadow: 0 8px 32px rgba(34, 197, 94, 0.3);
-    }
-    .confirmed h1 {
-      font-size: 28px;
-      font-weight: 800;
-      color: #fff;
-      margin-bottom: 12px;
-      letter-spacing: -0.5px;
-    }
-    .confirmed p {
-      font-size: 16px;
-      color: #a3a3a3;
-      max-width: 400px;
-      margin: 0 auto;
-      line-height: 1.6;
-    }
-    .confirmed .subtitle {
-      font-size: 14px;
-      color: #525252;
-      margin-top: 24px;
-    }
-    .confirmed .home-link {
-      display: inline-block;
-      margin-top: 32px;
-      padding: 12px 28px;
-      background: #22c55e;
-      color: #000;
-      font-weight: 600;
-      font-size: 15px;
-      border-radius: 10px;
-      text-decoration: none;
-      transition: background 0.2s;
-    }
-    .confirmed .home-link:hover { background: #16a34a; }
+    ${authPageStyles()}
   </style>
 </head>
 <body>
   ${renderNav()}
   <div class="container">
-    <div class="confirmed">
-      <div class="confirmed-icon">&#x2713;</div>
+    <div class="auth-page">
+      <div class="auth-icon">&#x2713;</div>
       <h1 id="title">Email Confirmed</h1>
       <p id="message">Your email has been verified successfully. You can now open the ProveIT app and sign in.</p>
-      <p class="subtitle" id="subtitle">You may close this page.</p>
+      <p class="subtitle">You may close this page.</p>
       <a href="/" class="home-link">Go to Homepage</a>
     </div>
   </div>
   ${renderFooter()}
-  <script>
+  <script${nonce ? ` nonce="${nonce}"` : ''}>
     (function() {
       var hashParams = new URLSearchParams(window.location.hash.substring(1));
       var queryParams = new URLSearchParams(window.location.search);
       var type = hashParams.get('type') || queryParams.get('type');
       var title = document.getElementById('title');
       var message = document.getElementById('message');
-      if (type === 'recovery') {
-        document.title = 'Password Reset — ProveIT';
-        title.textContent = 'Password Reset';
-        message.textContent = 'Your password reset was successful. Open the ProveIT app to sign in with your new password.';
-      } else if (type === 'email_change') {
+      if (type === 'email_change') {
         document.title = 'Email Updated — ProveIT';
         title.textContent = 'Email Updated';
         message.textContent = 'Your email address has been confirmed and updated. You can now continue using ProveIT.';
@@ -847,82 +841,173 @@ function renderAuthConfirmedPage(): string {
 </html>`;
 }
 
-function renderPasswordResetPage(): string {
+function renderPasswordResetPage(
+  nonce: string | undefined,
+  session: { accessToken: string; refreshToken: string } | null,
+): string {
+  const supabaseUrl = config.supabase.url.replace(/\/$/, '');
+  const supabaseAnonKey = config.supabase.anonKey;
+  const nonceAttr = nonce ? ` nonce="${nonce}"` : '';
+  const hasSession = session !== null;
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Password Reset — ProveIT</title>
+  <title>Reset Password — ProveIT</title>
   <style>
     ${sharedStyles()}
-    .confirmed {
-      text-align: center;
-      padding: 100px 0 80px;
-      min-height: 60vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-    }
-    .confirmed-icon {
-      width: 80px;
-      height: 80px;
-      margin: 0 auto 24px;
-      background: linear-gradient(135deg, #22c55e, #16a34a);
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 40px;
-      box-shadow: 0 8px 32px rgba(34, 197, 94, 0.3);
-    }
-    .confirmed h1 {
-      font-size: 28px;
-      font-weight: 800;
-      color: #fff;
-      margin-bottom: 12px;
-      letter-spacing: -0.5px;
-    }
-    .confirmed p {
-      font-size: 16px;
-      color: #a3a3a3;
-      max-width: 400px;
+    ${authPageStyles()}
+    .pw-form {
+      width: 100%;
+      max-width: 380px;
       margin: 0 auto;
-      line-height: 1.6;
     }
-    .confirmed .subtitle {
-      font-size: 14px;
-      color: #525252;
-      margin-top: 24px;
+    .pw-form label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      color: #a3a3a3;
+      margin-bottom: 6px;
+      text-align: left;
     }
-    .confirmed .home-link {
-      display: inline-block;
-      margin-top: 32px;
-      padding: 12px 28px;
+    .pw-form input {
+      width: 100%;
+      padding: 14px 16px;
+      font-size: 15px;
+      background: #171717;
+      border: 1px solid #333;
+      border-radius: 10px;
+      color: #fff;
+      outline: none;
+      transition: border-color 0.2s;
+      box-sizing: border-box;
+      margin-bottom: 16px;
+    }
+    .pw-form input:focus { border-color: #22c55e; }
+    .pw-form input::placeholder { color: #525252; }
+    .pw-form .pw-btn {
+      width: 100%;
+      padding: 14px;
+      font-size: 15px;
+      font-weight: 600;
       background: #22c55e;
       color: #000;
-      font-weight: 600;
-      font-size: 15px;
+      border: none;
       border-radius: 10px;
-      text-decoration: none;
-      transition: background 0.2s;
+      cursor: pointer;
+      transition: background 0.2s, opacity 0.2s;
     }
-    .confirmed .home-link:hover { background: #16a34a; }
+    .pw-form .pw-btn:hover { background: #16a34a; }
+    .pw-form .pw-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .pw-msg { font-size: 14px; margin-top: 12px; }
+    .pw-msg.error { color: #ef4444; }
+    .pw-hint {
+      font-size: 12px;
+      color: #525252;
+      margin-top: -10px;
+      margin-bottom: 16px;
+      text-align: left;
+    }
   </style>
 </head>
 <body>
   ${renderNav()}
   <div class="container">
-    <div class="confirmed">
-      <div class="confirmed-icon">&#x1F512;</div>
-      <h1>Password Reset</h1>
-      <p>Your password reset was successful. Open the ProveIT app to sign in with your new password.</p>
+    ${hasSession ? `
+    <!-- Form: set new password -->
+    <div class="auth-page" id="stateForm">
+      <div class="auth-icon">&#x1F512;</div>
+      <h1>Set New Password</h1>
+      <p style="margin-bottom:32px;">Choose a strong password for your ProveIT account.</p>
+      <form class="pw-form" id="resetForm" autocomplete="off">
+        <label for="pw">New Password</label>
+        <input type="password" id="pw" placeholder="At least 8 characters" minlength="8" required autocomplete="new-password" />
+        <div class="pw-hint">Must be at least 8 characters</div>
+        <label for="pwConfirm">Confirm Password</label>
+        <input type="password" id="pwConfirm" placeholder="Re-enter your password" minlength="8" required autocomplete="new-password" />
+        <button type="submit" class="pw-btn" id="submitBtn">Update Password</button>
+        <div class="pw-msg" id="formMsg"></div>
+      </form>
+    </div>
+
+    <!-- Success (hidden until form submits) -->
+    <div class="auth-page" id="stateSuccess" style="display:none;">
+      <div class="auth-icon">&#x2713;</div>
+      <h1>Password Updated</h1>
+      <p>Your password has been changed successfully. Open the ProveIT app to sign in with your new password.</p>
       <p class="subtitle">You may close this page.</p>
       <a href="/" class="home-link">Go to Homepage</a>
     </div>
+    ` : `
+    <!-- Expired / invalid link -->
+    <div class="auth-page">
+      <div class="auth-icon" style="background:linear-gradient(135deg,#ef4444,#dc2626);">&#x2717;</div>
+      <h1>Link Expired</h1>
+      <p>This password reset link is invalid or has expired. Please request a new one from the app.</p>
+      <a href="/" class="home-link">Go to Homepage</a>
+    </div>
+    `}
   </div>
   ${renderFooter()}
+  ${hasSession ? `
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"${nonceAttr}></script>
+  <script${nonceAttr}>
+    (function() {
+      var sb = window.supabase.createClient(
+        ${JSON.stringify(supabaseUrl)},
+        ${JSON.stringify(supabaseAnonKey)}
+      );
+
+      sb.auth.setSession({
+        access_token: ${JSON.stringify(session!.accessToken)},
+        refresh_token: ${JSON.stringify(session!.refreshToken)}
+      });
+
+      var form = document.getElementById('resetForm');
+      var pw = document.getElementById('pw');
+      var pwConfirm = document.getElementById('pwConfirm');
+      var submitBtn = document.getElementById('submitBtn');
+      var formMsg = document.getElementById('formMsg');
+      var stateForm = document.getElementById('stateForm');
+      var stateSuccess = document.getElementById('stateSuccess');
+
+      form.addEventListener('submit', function(e) {
+        e.preventDefault();
+        formMsg.textContent = '';
+        formMsg.className = 'pw-msg';
+
+        if (pw.value.length < 8) {
+          formMsg.textContent = 'Password must be at least 8 characters.';
+          formMsg.className = 'pw-msg error';
+          return;
+        }
+        if (pw.value !== pwConfirm.value) {
+          formMsg.textContent = 'Passwords do not match.';
+          formMsg.className = 'pw-msg error';
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Updating\\u2026';
+
+        sb.auth.updateUser({ password: pw.value })
+          .then(function(result) {
+            if (result.error) throw result.error;
+            stateForm.style.display = 'none';
+            stateSuccess.style.display = 'flex';
+          })
+          .catch(function(err) {
+            formMsg.textContent = err.message || 'Failed to update password. Please try again.';
+            formMsg.className = 'pw-msg error';
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Update Password';
+          });
+      });
+    })();
+  </script>
+  ` : ''}
 </body>
 </html>`;
 }

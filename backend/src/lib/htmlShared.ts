@@ -132,6 +132,65 @@ export function renderFooter(): string {
   </footer>`;
 }
 
+/** Shared CSS for full-page auth result screens (confirmed, password reset, etc.) */
+export function authPageStyles(): string {
+  return `
+    .auth-page {
+      text-align: center;
+      padding: 100px 0 80px;
+      min-height: 60vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .auth-icon {
+      width: 80px;
+      height: 80px;
+      margin: 0 auto 24px;
+      background: linear-gradient(135deg, #22c55e, #16a34a);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 40px;
+      box-shadow: 0 8px 32px rgba(34, 197, 94, 0.3);
+    }
+    .auth-page h1 {
+      font-size: 28px;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 12px;
+      letter-spacing: -0.5px;
+    }
+    .auth-page p {
+      font-size: 16px;
+      color: #a3a3a3;
+      max-width: 400px;
+      margin: 0 auto;
+      line-height: 1.6;
+    }
+    .auth-page .subtitle {
+      font-size: 14px;
+      color: #525252;
+      margin-top: 24px;
+    }
+    .auth-page .home-link {
+      display: inline-block;
+      margin-top: 32px;
+      padding: 12px 28px;
+      background: #22c55e;
+      color: #000;
+      font-weight: 600;
+      font-size: 15px;
+      border-radius: 10px;
+      text-decoration: none;
+      transition: background 0.2s;
+    }
+    .auth-page .home-link:hover { background: #16a34a; }
+  `;
+}
+
 /** Shared CSS for the report button + modal overlay */
 export function reportStyles(): string {
   return `

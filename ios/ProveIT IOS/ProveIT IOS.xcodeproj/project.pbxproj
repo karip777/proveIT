@@ -15,14 +15,30 @@
 		8B753A372F27DC8400AC5F5F /* Realtime in Frameworks */ = {isa = PBXBuildFile; productRef = 8B753A362F27DC8400AC5F5F /* Realtime */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		AA000001000000000000000A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8B7539CA2F27A76000AC5F5F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 8B7539D12F27A76000AC5F5F;
+			remoteInfo = "ProveIT IOS";
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		8B7539D22F27A76000AC5F5F /* ProveIT IOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ProveIT IOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA000002000000000000000A /* ProveIT IOSTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "ProveIT IOSTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		8B7539D42F27A76000AC5F5F /* ProveIT IOS */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = "ProveIT IOS";
+			sourceTree = "<group>";
+		};
+		AA000003000000000000000A /* ProveIT IOSTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "ProveIT IOSTests";
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -41,6 +57,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA000004000000000000000A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -48,6 +71,7 @@
 			isa = PBXGroup;
 			children = (
 				8B7539D42F27A76000AC5F5F /* ProveIT IOS */,
+				AA000003000000000000000A /* ProveIT IOSTests */,
 				8B753A2B2F27DBF600AC5F5F /* Frameworks */,
 				8B7539D32F27A76000AC5F5F /* Products */,
 			);
@@ -57,6 +81,7 @@
 			isa = PBXGroup;
 			children = (
 				8B7539D22F27A76000AC5F5F /* ProveIT IOS.app */,
+				AA000002000000000000000A /* ProveIT IOSTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -99,6 +124,27 @@
 			productReference = 8B7539D22F27A76000AC5F5F /* ProveIT IOS.app */;
 			productType = "com.apple.product-type.application";
 		};
+		AA000005000000000000000A /* ProveIT IOSTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA000006000000000000000A /* Build configuration list for PBXNativeTarget "ProveIT IOSTests" */;
+			buildPhases = (
+				AA000007000000000000000A /* Sources */,
+				AA000004000000000000000A /* Frameworks */,
+				AA000008000000000000000A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AA000009000000000000000A /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				AA000003000000000000000A /* ProveIT IOSTests */,
+			);
+			name = "ProveIT IOSTests";
+			productName = "ProveIT IOSTests";
+			productReference = AA000002000000000000000A /* ProveIT IOSTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -111,6 +157,10 @@
 				TargetAttributes = {
 					8B7539D12F27A76000AC5F5F = {
 						CreatedOnToolsVersion = 26.2;
+					};
+					AA000005000000000000000A = {
+						CreatedOnToolsVersion = 26.2;
+						TestTargetID = 8B7539D12F27A76000AC5F5F;
 					};
 				};
 			};
@@ -132,12 +182,20 @@
 			projectRoot = "";
 			targets = (
 				8B7539D12F27A76000AC5F5F /* ProveIT IOS */,
+				AA000005000000000000000A /* ProveIT IOSTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		8B7539D02F27A76000AC5F5F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA000008000000000000000A /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -154,7 +212,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA000007000000000000000A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AA000009000000000000000A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 8B7539D12F27A76000AC5F5F /* ProveIT IOS */;
+			targetProxy = AA000001000000000000000A /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		8B7539DB2F27A76000AC5F5F /* Debug */ = {
@@ -347,6 +420,48 @@
 			};
 			name = Release;
 		};
+		AA00000B000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "karip.ProveIT-IOSTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ProveIT IOS.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ProveIT IOS";
+			};
+			name = Debug;
+		};
+		AA00000C000000000000000A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "karip.ProveIT-IOSTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ProveIT IOS.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ProveIT IOS";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -364,6 +479,15 @@
 			buildConfigurations = (
 				8B7539DE2F27A76000AC5F5F /* Debug */,
 				8B7539DF2F27A76000AC5F5F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA000006000000000000000A /* Build configuration list for PBXNativeTarget "ProveIT IOSTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA00000B000000000000000A /* Debug */,
+				AA00000C000000000000000A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

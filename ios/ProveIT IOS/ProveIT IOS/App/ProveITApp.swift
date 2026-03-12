@@ -25,6 +25,11 @@ struct RootView: View {
                 LaunchScreen()
             } else if authManager.isSuspended {
                 AccountSuspendedView(reason: authManager.suspensionReason)
+            } else if let email = authManager.pendingConfirmationEmail,
+                      !authManager.isAuthenticated || authManager.isAnonymous {
+                EmailConfirmationPendingView(email: email) {
+                    authManager.pendingConfirmationEmail = nil
+                }
             } else if authManager.isAuthenticated {
                 MainTabView()
             } else {
@@ -33,6 +38,7 @@ struct RootView: View {
         }
         .animation(.easeInOut, value: authManager.isAuthenticated)
         .animation(.easeInOut, value: authManager.isSuspended)
+        .animation(.easeInOut, value: authManager.pendingConfirmationEmail)
     }
 }
 

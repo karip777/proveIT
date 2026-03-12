@@ -83,6 +83,7 @@ if [ "$SKIP_BUILD" = false ]; then
 
   echo ""
   echo "→ Tagging image..."
+  docker rmi "${FULL_IMAGE}" "${ECR_URI}:latest" 2>/dev/null || true
   docker tag "${ECR_REPO}:${IMAGE_TAG}" "${FULL_IMAGE}"
   docker tag "${ECR_REPO}:latest" "${ECR_URI}:latest"
 

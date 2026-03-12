@@ -519,9 +519,12 @@ struct CameraView: View {
         cameraManager.startSession()
         locationService.requestPermission()
         
-        // Request microphone permission for video recording
         Task {
             _ = await CameraManager.requestMicrophonePermission()
+            // Pre-fetch location so it's ready when the user captures
+            if includeLocation {
+                _ = await locationService.getCurrentLocation()
+            }
         }
     }
     
@@ -566,9 +569,15 @@ struct CameraView: View {
             showFlash = false
         }
         
-        let location = includeLocation ? locationService.currentLocation : nil
-        
         Task {
+            var location: CaptureLocation?
+            if includeLocation {
+                location = locationService.currentLocation
+                if location == nil {
+                    location = await locationService.getCurrentLocation()
+                }
+            }
+
             do {
                 let result = try await cameraManager.capturePhoto()
                 
@@ -602,7 +611,13 @@ struct CameraView: View {
                 do {
                     let (videoURL, duration) = try await cameraManager.stopRecording()
                     
-                    let videoLocation = includeLocation ? locationService.currentLocation : nil
+                    var videoLocation: CaptureLocation?
+                    if includeLocation {
+                        videoLocation = locationService.currentLocation
+                        if videoLocation == nil {
+                            videoLocation = await locationService.getCurrentLocation()
+                        }
+                    }
                     let metadata = CaptureMetadataInfo(
                         timestamp: Date(),
                         latitude: videoLocation?.latitude,

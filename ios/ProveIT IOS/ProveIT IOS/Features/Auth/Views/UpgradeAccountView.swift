@@ -14,7 +14,6 @@ struct UpgradeAccountView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var showLinkChoice = false
-    @State private var showConfirmationPending = false
     @State private var usernameStatus: UsernameStatus = .idle
     @State private var usernameCheckTask: Task<Void, Never>?
     
@@ -39,11 +38,6 @@ struct UpgradeAccountView: View {
     
     var body: some View {
         NavigationStack {
-            if showConfirmationPending {
-                EmailConfirmationPendingView(email: email) {
-                    dismiss()
-                }
-            } else {
             ScrollView {
                 VStack(spacing: 24) {
                     // Header
@@ -151,6 +145,8 @@ struct UpgradeAccountView: View {
                     }
                 }
             }
+            .onChange(of: authManager.isAnonymous) { _, isAnon in
+                if !isAnon { dismiss() }
             }
         }
     }
@@ -222,17 +218,13 @@ struct UpgradeAccountView: View {
         
         Task {
             do {
-                let needsConfirmation = try await authManager.linkAndUpgrade(
+                _ = try await authManager.linkAndUpgrade(
                     email: email,
                     password: password,
                     displayName: username,
                     username: username
                 )
-                if needsConfirmation {
-                    showConfirmationPending = true
-                } else {
-                    dismiss()
-                }
+                dismiss()
             } catch let error as AuthError {
                 errorMessage = error.friendlyMessage
             } catch {
@@ -248,17 +240,13 @@ struct UpgradeAccountView: View {
         
         Task {
             do {
-                let needsConfirmation = try await authManager.startFreshAccount(
+                _ = try await authManager.startFreshAccount(
                     email: email,
                     password: password,
                     displayName: username,
                     username: username
                 )
-                if needsConfirmation {
-                    showConfirmationPending = true
-                } else {
-                    dismiss()
-                }
+                dismiss()
             } catch let error as AuthError {
                 errorMessage = error.friendlyMessage
             } catch {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Supabase
 import Auth
 
@@ -473,6 +474,9 @@ struct EmailConfirmationPendingView: View {
     @State private var statusMessage: String?
     @State private var isError = false
     
+    private let becameActive = NotificationCenter.default
+        .publisher(for: UIApplication.didBecomeActiveNotification)
+    
     var body: some View {
         VStack(spacing: 32) {
             Spacer()
@@ -492,7 +496,7 @@ struct EmailConfirmationPendingView: View {
                 Text(email)
                     .font(.subheadline.weight(.semibold))
                 
-                Text("Tap the link in the email to activate your account, then come back and sign in.")
+                Text("Tap the link in the email to activate your account, then come back.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -544,6 +548,9 @@ struct EmailConfirmationPendingView: View {
             .padding(.bottom, 40)
         }
         .padding(.horizontal)
+        .onReceive(becameActive) { _ in
+            Task { try? await AuthManager.shared.refreshSession() }
+        }
     }
     
     private func resendEmail() {

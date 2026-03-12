@@ -7,6 +7,10 @@ import cookieParser from 'cookie-parser';
 import { usersRouter } from '../../routes/users';
 import { feedRouter } from '../../routes/feed';
 import { verifyApiRouter } from '../../routes/verify';
+import { authRouter } from '../../routes/auth';
+import { capturesRouter } from '../../routes/captures';
+import { reportRouter, webReportRouter } from '../../routes/report';
+import { adminRouter } from '../../routes/admin';
 import { errorHandler } from '../../middleware/errorHandler';
 
 export function createTestApp() {
@@ -15,10 +19,14 @@ export function createTestApp() {
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
 
-  // Mount routes without rate limiting for tests
   app.use('/api/v1/users', usersRouter);
   app.use('/api/v1/feed', feedRouter);
   app.use('/api/v1/verify', verifyApiRouter);
+  app.use('/api/v1', authRouter);
+  app.use('/api/v1/captures', capturesRouter);
+  app.use('/api/v1/reports', reportRouter);
+  app.use('/report-content', webReportRouter);
+  app.use('/api/v1/admin', adminRouter);
 
   app.use(errorHandler);
 

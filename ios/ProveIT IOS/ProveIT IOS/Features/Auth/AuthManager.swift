@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import Supabase
+import UIKit
 
 /// Central authentication manager using Supabase.
 ///
@@ -24,6 +25,7 @@ final class AuthManager: ObservableObject {
     @Published private(set) var currentUser: User?
     @Published private(set) var session: Session?
     @Published private(set) var isAuthenticated: Bool = false
+    @Published private(set) var isAnonymous: Bool = true
     
     /// `true` only during the initial session restore on app launch.
     /// Never set to `true` by individual auth actions — doing so would swap
@@ -34,16 +36,19 @@ final class AuthManager: ObservableObject {
     @Published private(set) var isSuspended: Bool = false
     @Published private(set) var suspensionReason: String?
     
-    var isAnonymous: Bool {
-        session?.user.isAnonymous ?? false
-    }
+    /// Set after a signup that requires email confirmation. Persists across
+    /// view transitions so RootView can show the confirmation screen even
+    /// when the auth state changes (e.g. startFreshAccount signs out first).
+    @Published var pendingConfirmationEmail: String?
     
     // MARK: - Properties
     
     private let keychain: KeychainService
     private let apiClient: APIClient
     private var authStateTask: Task<Void, Never>?
+    private var foregroundObserver: NSObjectProtocol?
     private var pendingUsername: String?
+    private var previouslyAnonymous = true
     
     var accessToken: String? {
         if let token = session?.accessToken { return token }
@@ -65,6 +70,7 @@ final class AuthManager: ObservableObject {
         )
         
         setupAuthStateListener()
+        setupForegroundRefresh()
     }
     
     // MARK: - Auth State Listener
@@ -77,28 +83,48 @@ final class AuthManager: ObservableObject {
         }
     }
     
+    /// Refresh the session whenever the app returns to the foreground.
+    /// This picks up out-of-band changes like email confirmation done in Safari.
+    private func setupForegroundRefresh() {
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isAuthenticated else { return }
+                try? await self.supabase.auth.refreshSession()
+            }
+        }
+    }
+
     private func handleAuthStateChange(event: AuthChangeEvent, session: Session?) async {
         self.session = session
         self.isAuthenticated = session != nil
         
         if let session = session {
-            // Persist credentials BEFORE any backend calls so APIClient can
-            // read the token from the keychain if needed.
             try? keychain.save(session.accessToken, forKey: AppConfiguration.StorageKeys.authToken)
             try? keychain.save(session.user.id.uuidString, forKey: AppConfiguration.StorageKeys.userId)
             
-            // Scope local capture storage to this user
             LocalCaptureStore.shared.switchUser(session.user.id.uuidString)
+            
+            let isAnon = session.user.isAnonymous
+            let upgradedFromAnonymous = previouslyAnonymous && !isAnon
+            previouslyAnonymous = isAnon
+            self.isAnonymous = isAnon
+            
+            if !isAnon { pendingConfirmationEmail = nil }
             
             switch event {
             case .signedIn, .initialSession, .userUpdated:
                 let displayName = session.user.userMetadata["display_name"]?.stringValue
-                let isAnon = session.user.isAnonymous
                 await syncProfileWithBackend(displayName: displayName, isAnonymous: isAnon)
                 await fetchUserProfile()
                 await registerDevice()
-            case .tokenRefreshed:
-                break
+            case .tokenRefreshed where upgradedFromAnonymous:
+                let displayName = session.user.userMetadata["display_name"]?.stringValue
+                await syncProfileWithBackend(displayName: displayName, isAnonymous: false)
+                await fetchUserProfile()
             default:
                 break
             }
@@ -125,7 +151,9 @@ final class AuthManager: ObservableObject {
             password: password,
             data: displayName != nil ? ["display_name": .string(displayName!)] : nil
         )
-        return response.session == nil
+        let needsConfirmation = response.session == nil
+        if needsConfirmation { pendingConfirmationEmail = email }
+        return needsConfirmation
     }
     
     /// Sign in anonymously (no email/password required).
@@ -144,30 +172,51 @@ final class AuthManager: ObservableObject {
     func linkAndUpgrade(email: String, password: String, displayName: String?, username: String?) async throws -> Bool {
         guard isAnonymous else { return false }
         pendingUsername = username
-        let user = try await supabase.auth.update(user: UserAttributes(
-            email: email,
-            password: password,
-            data: displayName != nil ? ["display_name": .string(displayName!)] : nil
-        ))
-        return user.emailConfirmedAt == nil
+        pendingConfirmationEmail = email
+        
+        do {
+            let user = try await supabase.auth.update(user: UserAttributes(
+                email: email,
+                password: password,
+                data: displayName != nil ? ["display_name": .string(displayName!)] : nil
+            ))
+            // Anonymous users already have emailConfirmedAt set from creation,
+            // so that field is unreliable. Instead check whether the email was
+            // actually applied and the user is no longer anonymous.
+            let emailApplied = user.email?.lowercased() == email.lowercased()
+            if emailApplied && !user.isAnonymous {
+                pendingConfirmationEmail = nil
+            }
+            return pendingConfirmationEmail != nil
+        } catch {
+            pendingConfirmationEmail = nil
+            throw error
+        }
     }
     
     /// Create a fresh account (new userId — old anonymous captures stay anonymous).
     /// Returns `true` when Supabase requires email confirmation.
     @discardableResult
     func startFreshAccount(email: String, password: String, displayName: String?, username: String?) async throws -> Bool {
+        pendingUsername = username
+        pendingConfirmationEmail = email
+        
         try? await supabase.auth.signOut()
         clearAuthState()
-        
         LocalCaptureStore.shared.clearAllCaptures()
         
-        pendingUsername = username
-        let response = try await supabase.auth.signUp(
-            email: email,
-            password: password,
-            data: displayName != nil ? ["display_name": .string(displayName!)] : nil
-        )
-        return response.session == nil
+        do {
+            let response = try await supabase.auth.signUp(
+                email: email,
+                password: password,
+                data: displayName != nil ? ["display_name": .string(displayName!)] : nil
+            )
+            if response.session != nil { pendingConfirmationEmail = nil }
+            return response.session == nil
+        } catch {
+            pendingConfirmationEmail = nil
+            throw error
+        }
     }
     
     /// Send a password reset email via Supabase.
@@ -350,8 +399,12 @@ final class AuthManager: ObservableObject {
         currentUser = nil
         session = nil
         isAuthenticated = false
+        isAnonymous = true
         isSuspended = false
         suspensionReason = nil
+        previouslyAnonymous = true
+        // Keep pendingConfirmationEmail — it survives sign-out so the
+        // confirmation screen persists after startFreshAccount.
         
         // Deactivate user-scoped local storage
         LocalCaptureStore.shared.switchUser(nil)

@@ -115,35 +115,37 @@ struct LocalCaptureGridItem: View {
     @State private var thumbnail: UIImage?
     
     var body: some View {
-        ZStack {
-            if capture.isVideo {
-                Color(.systemGray4)
-                    .overlay {
-                        Image(systemName: "video.fill")
-                            .font(.title2)
-                            .foregroundColor(.white.opacity(0.7))
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                ZStack {
+                    if capture.isVideo {
+                        Color(.systemGray4)
+                            .overlay {
+                                Image(systemName: "video.fill")
+                                    .font(.title2)
+                                    .foregroundColor(.white.opacity(0.7))
+                            }
+                    } else if let thumb = thumbnail {
+                        Image(uiImage: thumb)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        Color(.systemGray5)
+                            .overlay {
+                                ProgressView()
+                            }
+                            .task {
+                                thumbnail = captureStore.getThumbnail(for: capture)
+                                if thumbnail == nil {
+                                    thumbnail = await captureStore.loadThumbnail(for: capture)
+                                }
+                            }
                     }
-            } else if let thumb = thumbnail {
-                Image(uiImage: thumb)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Color(.systemGray5)
-                    .overlay {
-                        ProgressView()
-                    }
-                    .task {
-                        thumbnail = captureStore.getThumbnail(for: capture)
-                        if thumbnail == nil {
-                            thumbnail = await captureStore.loadThumbnail(for: capture)
-                        }
-                    }
+                }
             }
-        }
-        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-        .aspectRatio(1, contentMode: .fill)
-        .clipped()
-        .contentShape(Rectangle())
+            .clipped()
+            .contentShape(Rectangle())
         .overlay {
             if capture.isVideo {
                 Image(systemName: "play.circle.fill")
