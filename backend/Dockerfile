@@ -1,5 +1,7 @@
+# Pin to a specific digest for reproducible, supply-chain-safe builds.
+# Upgrade periodically: docker pull node:20-slim && docker inspect --format='{{index .RepoDigests 0}}' node:20-slim
 # ── Stage 1: Install dependencies ──────────────────────────────────
-FROM node:20-slim AS deps
+FROM node:20-slim@sha256:a82f40540f5959e0003fb7b3c0f80490def2927be8bdbee7e3e0ac65cce3be92 AS deps
 
 WORKDIR /app
 
@@ -9,7 +11,7 @@ COPY prisma ./prisma/
 RUN npm ci --omit=dev && npx prisma generate
 
 # ── Stage 2: Build TypeScript ──────────────────────────────────────
-FROM node:20-slim AS builder
+FROM node:20-slim@sha256:a82f40540f5959e0003fb7b3c0f80490def2927be8bdbee7e3e0ac65cce3be92 AS builder
 
 WORKDIR /app
 
@@ -23,7 +25,7 @@ COPY src ./src/
 RUN npm run build
 
 # ── Stage 3: Production image ──────────────────────────────────────
-FROM node:20-slim AS runner
+FROM node:20-slim@sha256:a82f40540f5959e0003fb7b3c0f80490def2927be8bdbee7e3e0ac65cce3be92 AS runner
 
 RUN apt-get update -y && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 

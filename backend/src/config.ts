@@ -34,7 +34,7 @@ export const config = {
   
   // C2PA Content Credentials
   c2pa: {
-    enabled: process.env.C2PA_ENABLED !== 'false',
+    enabled: process.env.C2PA_ENABLED === 'true',
     certificatePath: process.env.C2PA_CERTIFICATE_PATH,
     privateKeyPath: process.env.C2PA_PRIVATE_KEY_PATH,
     certificateChainPath: process.env.C2PA_CERTIFICATE_CHAIN_PATH,
@@ -104,22 +104,20 @@ if (config.nodeEnv === 'production') {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
   }
 
-  // Conditional validation: C2PA certs required when C2PA is enabled
   if (config.c2pa.enabled) {
     if (!config.c2pa.certificatePath || !config.c2pa.privateKeyPath) {
-      console.warn(
-        'WARNING: C2PA is enabled but certificate/key paths are not set. ' +
-        'C2PA signing will fail at runtime. Set C2PA_ENABLED=false or provide paths.'
+      throw new Error(
+        'C2PA_ENABLED=true but C2PA_CERTIFICATE_PATH or C2PA_PRIVATE_KEY_PATH is missing. ' +
+        'Provide both paths or set C2PA_ENABLED=false.'
       );
     }
   }
 
-  // Conditional validation: blockchain credentials when blockchain is enabled
   if (config.blockchain.enabled) {
     if (!config.blockchain.privateKey || !config.blockchain.contractAddress) {
-      console.warn(
-        'WARNING: Blockchain is enabled but private key or contract address is missing. ' +
-        'Blockchain registration will fail at runtime.'
+      throw new Error(
+        'BLOCKCHAIN_ENABLED=true but BLOCKCHAIN_PRIVATE_KEY or BLOCKCHAIN_CONTRACT_ADDRESS is missing. ' +
+        'Provide both values or set BLOCKCHAIN_ENABLED=false.'
       );
     }
   }

@@ -23,7 +23,7 @@ struct CaptureDetailView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     // Image
-                    CachedAsyncImage(url: URL(string: capture.fileUrl)) { image in
+                    CachedAsyncImage(url: AppConfiguration.validatedURL(capture.fileUrl)) { image in
                         image
                             .resizable()
                             .aspectRatio(contentMode: .fit)
@@ -73,7 +73,7 @@ struct CaptureDetailView: View {
                 Text("Are you sure you want to delete this capture? This action cannot be undone.")
             }
             .sheet(isPresented: $showingShareSheet) {
-                if let url = URL(string: capture.fileUrl) {
+                if let url = AppConfiguration.validatedURL(capture.fileUrl) {
                     ShareSheet(items: [url])
                 }
             }

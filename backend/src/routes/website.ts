@@ -1,10 +1,15 @@
 import { Router, Request, Response } from 'express';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, authPageStyles, renderNav, renderFooter, escapeHtml } from '../lib/htmlShared';
 
 export const websiteRouter = Router();
+
+const lookupSchema = z.object({
+  q: z.string().max(256).default(''),
+});
 
 // ==================== Landing Page ====================
 
@@ -93,8 +98,8 @@ websiteRouter.post('/lookup', handleLookup);
 websiteRouter.get('/lookup', handleLookup);
 
 async function handleLookup(req: Request, res: Response): Promise<void> {
-  // Support both POST body and GET query string
-  const rawQuery = (req.body?.q || req.query?.q || '').toString().trim().substring(0, 256);
+  const parsed = lookupSchema.safeParse(req.body?.q ? req.body : req.query);
+  const rawQuery = (parsed.success ? parsed.data.q : '').trim();
 
   if (!rawQuery) {
     res.redirect('/');

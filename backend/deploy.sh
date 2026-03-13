@@ -36,7 +36,7 @@ IMAGE_TAG="${IMAGE_TAG:-$(git rev-parse --short HEAD 2>/dev/null || echo latest)
 
 ECR_URI="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO}"
 FULL_IMAGE="${ECR_URI}:${IMAGE_TAG}"
-PROFILE_FLAG="--profile ${AWS_PROFILE}"
+PROFILE_FLAG=(--profile "${AWS_PROFILE}")
 
 SKIP_BUILD=false
 for arg in "$@"; do
@@ -59,7 +59,7 @@ echo ""
 
 # ── Step 1: Authenticate Docker with ECR ────────────────────────────
 echo "→ Logging into ECR..."
-aws ecr get-login-password --region "$AWS_REGION" $PROFILE_FLAG \
+aws ecr get-login-password --region "$AWS_REGION" "${PROFILE_FLAG[@]}" \
   | docker login --username AWS --password-stdin "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 
 # ── Step 2: Run tests ────────────────────────────────────────────────
@@ -101,7 +101,7 @@ fi
 echo ""
 echo "→ Updating ECS service (forcing new deployment)..."
 aws ecs update-service \
-  --region "$AWS_REGION" $PROFILE_FLAG \
+  --region "$AWS_REGION" "${PROFILE_FLAG[@]}" \
   --cluster "$ECS_CLUSTER" \
   --service "$ECS_SERVICE" \
   --task-definition proveit-backend \
@@ -115,7 +115,7 @@ echo "✓ Deployment triggered. Monitoring..."
 # ── Step 5: Wait for deployment to stabilize ────────────────────────
 echo "→ Waiting for service to stabilize (this may take 2-5 minutes)..."
 aws ecs wait services-stable \
-  --region "$AWS_REGION" $PROFILE_FLAG \
+  --region "$AWS_REGION" "${PROFILE_FLAG[@]}" \
   --cluster "$ECS_CLUSTER" \
   --services "$ECS_SERVICE" \
   2>/dev/null && echo "✓ Service is stable and healthy." \

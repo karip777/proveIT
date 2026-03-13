@@ -95,7 +95,7 @@ authRouter.get('/check-username/:username', async (req, res, next) => {
     }
 
     if (RESERVED_USERNAMES.has(username.toLowerCase())) {
-      res.json({ available: false, reason: 'This username is reserved.' });
+      res.json({ available: false, reason: 'This username is not available.' });
       return;
     }
 
@@ -104,7 +104,7 @@ authRouter.get('/check-username/:username', async (req, res, next) => {
       select: { id: true },
     });
 
-    res.json({ available: !taken, reason: taken ? 'Username is already taken.' : null });
+    res.json({ available: !taken, reason: taken ? 'This username is not available.' : null });
   } catch (error) {
     next(error);
   }

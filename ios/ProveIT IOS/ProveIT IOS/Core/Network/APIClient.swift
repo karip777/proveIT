@@ -1,4 +1,5 @@
 import Foundation
+import CommonCrypto
 
 /// Main API client for network requests
 final class APIClient: Sendable {
@@ -12,6 +13,7 @@ final class APIClient: Sendable {
     private let session: URLSession
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
+    private let pinningDelegate = CertificatePinningDelegate()
     
     // MARK: - Initialization
     
@@ -20,7 +22,7 @@ final class APIClient: Sendable {
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 300
         
-        self.session = URLSession(configuration: config)
+        self.session = URLSession(configuration: config, delegate: pinningDelegate, delegateQueue: nil)
         
         self.decoder = JSONDecoder()
         self.decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -235,5 +237,120 @@ private extension Data {
         if let data = string.data(using: .utf8) {
             append(data)
         }
+    }
+}
+
+// MARK: - TLS Certificate Pinning
+
+/// Validates the server's TLS public key against known SPKI SHA-256 hashes.
+/// Pins the intermediate and root CAs so leaf certificate rotation is transparent.
+/// Only enforced on physical devices for the production API host.
+final class CertificatePinningDelegate: NSObject, URLSessionDelegate, Sendable {
+    
+    private static let pinnedHost = "proveit-app.com"
+    
+    private static let pinnedPublicKeyHashes: Set<String> = [
+        "KEqb8/13mk+Wtd9edMdbZ3FSAKm7GwUILX5TeCCbBRo=", // leaf (proveit-app.com)
+        "DxH4tt40L+eduF6szpY6TONlxhZhBd+pJ9wbHlQ2fuw=", // intermediate (Amazon RSA 2048 M01)
+        "++MBgDH5WGvL9Bcn5Be30cRcL0f5O+NyoXuWtQdX1aI=", // root (Amazon Root CA 1)
+    ]
+    
+    /// RSA AlgorithmIdentifier: SEQUENCE { OID rsaEncryption, NULL }
+    private static let rsaAlgorithmIdentifier = Data([
+        0x30, 0x0D,
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01,
+        0x05, 0x00,
+    ])
+    /// EC P-256 AlgorithmIdentifier: SEQUENCE { OID ecPublicKey, OID prime256v1 }
+    private static let ecP256AlgorithmIdentifier = Data([
+        0x30, 0x13,
+        0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01,
+        0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07,
+    ])
+    
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              challenge.protectionSpace.host == Self.pinnedHost,
+              let serverTrust = challenge.protectionSpace.serverTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        
+        #if targetEnvironment(simulator)
+        completionHandler(.performDefaultHandling, nil)
+        return
+        #else
+        guard let certificateChain = SecTrustCopyCertificateChain(serverTrust) as? [SecCertificate] else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        
+        for certificate in certificateChain {
+            if let hash = spkiHashBase64(for: certificate),
+               Self.pinnedPublicKeyHashes.contains(hash) {
+                completionHandler(.useCredential, URLCredential(trust: serverTrust))
+                return
+            }
+        }
+        
+        completionHandler(.cancelAuthenticationChallenge, nil)
+        #endif
+    }
+    
+    /// Computes the SHA-256 hash of the SubjectPublicKeyInfo (SPKI) for a certificate.
+    /// Dynamically constructs the ASN.1 SPKI wrapper so it works for any key size.
+    private func spkiHashBase64(for certificate: SecCertificate) -> String? {
+        guard let publicKey = SecCertificateCopyKey(certificate),
+              let attributes = SecKeyCopyAttributes(publicKey) as? [String: Any],
+              let keyType = attributes[kSecAttrKeyType as String] as? String else {
+            return nil
+        }
+        
+        var error: Unmanaged<CFError>?
+        guard let rawKeyData = SecKeyCopyExternalRepresentation(publicKey, &error) as Data? else {
+            return nil
+        }
+        
+        let algorithmIdentifier: Data
+        if keyType == (kSecAttrKeyTypeRSA as String) {
+            algorithmIdentifier = Self.rsaAlgorithmIdentifier
+        } else if keyType == (kSecAttrKeyTypeECSECPrimeRandom as String) {
+            algorithmIdentifier = Self.ecP256AlgorithmIdentifier
+        } else {
+            return nil
+        }
+        
+        // BIT STRING = 0x00 (no unused bits) + raw key bytes
+        var bitStringPayload = Data([0x00])
+        bitStringPayload.append(rawKeyData)
+        let bitString = Self.derTLV(tag: 0x03, content: bitStringPayload)
+        
+        // Outer SEQUENCE = AlgorithmIdentifier + BIT STRING
+        var spkiContent = algorithmIdentifier
+        spkiContent.append(bitString)
+        let spki = Self.derTLV(tag: 0x30, content: spkiContent)
+        
+        var hash = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+        spki.withUnsafeBytes { _ = CC_SHA256($0.baseAddress, CC_LONG(spki.count), &hash) }
+        return Data(hash).base64EncodedString()
+    }
+    
+    /// Encodes a DER Tag-Length-Value triplet with proper length encoding.
+    private static func derTLV(tag: UInt8, content: Data) -> Data {
+        var result = Data([tag])
+        let length = content.count
+        if length < 0x80 {
+            result.append(UInt8(length))
+        } else if length < 0x100 {
+            result.append(contentsOf: [0x81, UInt8(length)])
+        } else {
+            result.append(contentsOf: [0x82, UInt8((length >> 8) & 0xFF), UInt8(length & 0xFF)])
+        }
+        result.append(content)
+        return result
     }
 }

@@ -1,9 +1,24 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { getDisplayUrl, getDisplayUrls } from '../lib/storage';
 import { isValidUuid } from '../lib/errors';
+import { validateRequest } from '../middleware/validation';
 
 export const feedRouter = Router();
+
+const feedQuerySchema = z.object({
+  query: z.object({
+    page: z.preprocess((v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+    }, z.number().int().min(1)),
+    limit: z.preprocess((v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), 50) : 20;
+    }, z.number().int().min(1).max(50)),
+  }).catchall(z.unknown()),
+});
 
 // No authentication required for feed - it's public
 
@@ -57,12 +72,9 @@ function formatFeedCapture(capture: CaptureWithProfile, displayUrl?: string) {
  * Get public feed - all verified captures
  * GET /feed
  */
-feedRouter.get('/', async (req, res, next) => {
+feedRouter.get('/', validateRequest(feedQuerySchema), async (req, res, next) => {
   try {
-    
-    
-    const page = Math.max(1, parseInt(req.query.page as string) || 1);
-    const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 20), 50);
+    const { page, limit } = req.query as unknown as { page: number; limit: number };
     const skip = (page - 1) * limit;
     
     const feedWhere = {

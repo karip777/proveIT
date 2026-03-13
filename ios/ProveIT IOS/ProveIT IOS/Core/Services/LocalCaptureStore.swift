@@ -33,19 +33,22 @@ final class LocalCaptureStore: ObservableObject {
     private static let rootDirectoryName = "local_captures"
     
     /// User-scoped directory: `Documents/local_captures/{userId}/`
+    /// Protected with NSFileProtectionComplete so files are encrypted when the device is locked.
     private var capturesDirectory: URL {
         let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
         var dir = docs.appendingPathComponent(Self.rootDirectoryName, isDirectory: true)
         if let userId = Self._currentUserId {
             dir = dir.appendingPathComponent(userId, isDirectory: true)
         }
-        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true,
+                                          attributes: [.protectionKey: FileProtectionType.complete])
         return dir
     }
     
     private var thumbnailsDirectory: URL {
         let dir = capturesDirectory.appendingPathComponent("thumbnails", isDirectory: true)
-        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true,
+                                          attributes: [.protectionKey: FileProtectionType.complete])
         return dir
     }
     
@@ -423,7 +426,7 @@ final class LocalCaptureStore: ObservableObject {
     
     private func saveMetadata() {
         guard let data = try? encoder.encode(captures) else { return }
-        try? data.write(to: metadataPath, options: .atomic)
+        try? data.write(to: metadataPath, options: [.atomic, .completeFileProtection])
     }
     
     // MARK: - Migration

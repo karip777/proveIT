@@ -34,6 +34,10 @@ final class SignUpViewModel: ObservableObject {
             .store(in: &cancellables)
     }
     
+    deinit {
+        checkTask?.cancel()
+    }
+    
     var isUsernameValid: Bool {
         username.wholeMatch(of: Self.usernamePattern) != nil
     }

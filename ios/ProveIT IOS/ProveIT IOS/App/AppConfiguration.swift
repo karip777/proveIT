@@ -13,7 +13,7 @@ enum AppConfiguration {
         var baseURL: String {
             switch self {
             case .development:
-                #if targetEnvironment(simulator)
+                #if DEBUG && targetEnvironment(simulator)
                 return "http://localhost:3000/api/v1"
                 #else
                 return "https://proveit-app.com/api/v1"
@@ -35,9 +35,36 @@ enum AppConfiguration {
     #endif
     
     // MARK: - Supabase Configuration
+    // Values can be overridden via Info.plist keys (populated from Secrets.xcconfig).
+    // Fallback to built-in defaults if not set.
     
-    static let supabaseURL = "https://twwloqyceqhzwnqbauhz.supabase.co"
-    static let supabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU"
+    static let supabaseURL: String = {
+        Bundle.main.infoDictionary?["SUPABASE_URL"] as? String
+            ?? "https://twwloqyceqhzwnqbauhz.supabase.co"
+    }()
+    
+    static let supabaseAnonKey: String = {
+        Bundle.main.infoDictionary?["SUPABASE_ANON_KEY"] as? String
+            ?? "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU"
+    }()
+    
+    // MARK: - Trusted Domains
+    
+    private static let trustedHosts: Set<String> = [
+        "proveit-app.com",
+        "twwloqyceqhzwnqbauhz.supabase.co",
+    ]
+    
+    /// Validates that a URL uses HTTPS and belongs to a known trusted domain.
+    /// Returns nil for invalid or untrusted URLs.
+    static func validatedURL(_ urlString: String?) -> URL? {
+        guard let urlString, let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(), scheme == "https",
+              let host = url.host?.lowercased(),
+              trustedHosts.contains(where: { host == $0 || host.hasSuffix(".\($0)") })
+        else { return nil }
+        return url
+    }
     
     // MARK: - API Configuration
     

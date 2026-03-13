@@ -1,188 +1,253 @@
 import XCTest
 @testable import ProveIT_IOS
 
-@MainActor
 final class LoginViewModelTests: XCTestCase {
 
-    func testIsValidWithGoodCredentials() {
-        let vm = LoginViewModel()
-        vm.email = "user@example.com"
-        vm.password = "password123"
-        XCTAssertTrue(vm.isValid)
+    func testIsValidWithGoodCredentials() async {
+        let result = await MainActor.run {
+            let vm = LoginViewModel()
+            vm.email = "user@example.com"
+            vm.password = "password123"
+            return vm.isValid
+        }
+        XCTAssertTrue(result)
     }
 
-    func testIsValidFailsWithEmptyEmail() {
-        let vm = LoginViewModel()
-        vm.email = ""
-        vm.password = "password123"
-        XCTAssertFalse(vm.isValid)
+    func testIsValidFailsWithEmptyEmail() async {
+        let result = await MainActor.run {
+            let vm = LoginViewModel()
+            vm.email = ""
+            vm.password = "password123"
+            return vm.isValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testIsValidFailsWithoutAtSign() {
-        let vm = LoginViewModel()
-        vm.email = "userexample.com"
-        vm.password = "password123"
-        XCTAssertFalse(vm.isValid)
+    func testIsValidFailsWithoutAtSign() async {
+        let result = await MainActor.run {
+            let vm = LoginViewModel()
+            vm.email = "userexample.com"
+            vm.password = "password123"
+            return vm.isValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testIsValidFailsWithShortPassword() {
-        let vm = LoginViewModel()
-        vm.email = "user@example.com"
-        vm.password = "12345"
-        XCTAssertFalse(vm.isValid)
+    func testIsValidFailsWithShortPassword() async {
+        let result = await MainActor.run {
+            let vm = LoginViewModel()
+            vm.email = "user@example.com"
+            vm.password = "12345"
+            return vm.isValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testIsValidPassesWithExactly6CharPassword() {
-        let vm = LoginViewModel()
-        vm.email = "user@example.com"
-        vm.password = "123456"
-        XCTAssertTrue(vm.isValid)
+    func testIsValidPassesWithExactly6CharPassword() async {
+        let result = await MainActor.run {
+            let vm = LoginViewModel()
+            vm.email = "user@example.com"
+            vm.password = "123456"
+            return vm.isValid
+        }
+        XCTAssertTrue(result)
     }
 }
 
-@MainActor
 final class SignUpViewModelTests: XCTestCase {
 
     // MARK: - isUsernameValid
 
-    func testUsernameValidWithLettersAndNumbers() {
-        let vm = SignUpViewModel()
-        vm.username = "user123"
-        XCTAssertTrue(vm.isUsernameValid)
+    func testUsernameValidWithLettersAndNumbers() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "user123"
+            return vm.isUsernameValid
+        }
+        XCTAssertTrue(result)
     }
 
-    func testUsernameValidWithUnderscores() {
-        let vm = SignUpViewModel()
-        vm.username = "my_user_name"
-        XCTAssertTrue(vm.isUsernameValid)
+    func testUsernameValidWithUnderscores() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "my_user_name"
+            return vm.isUsernameValid
+        }
+        XCTAssertTrue(result)
     }
 
-    func testUsernameInvalidWhenTooShort() {
-        let vm = SignUpViewModel()
-        vm.username = "ab"
-        XCTAssertFalse(vm.isUsernameValid)
+    func testUsernameInvalidWhenTooShort() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "ab"
+            return vm.isUsernameValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testUsernameValidWithExactly3Chars() {
-        let vm = SignUpViewModel()
-        vm.username = "abc"
-        XCTAssertTrue(vm.isUsernameValid)
+    func testUsernameValidWithExactly3Chars() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "abc"
+            return vm.isUsernameValid
+        }
+        XCTAssertTrue(result)
     }
 
-    func testUsernameInvalidWhenTooLong() {
-        let vm = SignUpViewModel()
-        vm.username = String(repeating: "a", count: 31)
-        XCTAssertFalse(vm.isUsernameValid)
+    func testUsernameInvalidWhenTooLong() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = String(repeating: "a", count: 31)
+            return vm.isUsernameValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testUsernameValidWithExactly30Chars() {
-        let vm = SignUpViewModel()
-        vm.username = String(repeating: "a", count: 30)
-        XCTAssertTrue(vm.isUsernameValid)
+    func testUsernameValidWithExactly30Chars() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = String(repeating: "a", count: 30)
+            return vm.isUsernameValid
+        }
+        XCTAssertTrue(result)
     }
 
-    func testUsernameInvalidWithSpecialChars() {
-        let vm = SignUpViewModel()
-        vm.username = "user@name"
-        XCTAssertFalse(vm.isUsernameValid)
+    func testUsernameInvalidWithSpecialChars() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "user@name"
+            return vm.isUsernameValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testUsernameInvalidWithSpaces() {
-        let vm = SignUpViewModel()
-        vm.username = "user name"
-        XCTAssertFalse(vm.isUsernameValid)
+    func testUsernameInvalidWithSpaces() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "user name"
+            return vm.isUsernameValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testUsernameInvalidWithDash() {
-        let vm = SignUpViewModel()
-        vm.username = "user-name"
-        XCTAssertFalse(vm.isUsernameValid)
+    func testUsernameInvalidWithDash() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "user-name"
+            return vm.isUsernameValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testUsernameInvalidWhenEmpty() {
-        let vm = SignUpViewModel()
-        vm.username = ""
-        XCTAssertFalse(vm.isUsernameValid)
+    func testUsernameInvalidWhenEmpty() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = ""
+            return vm.isUsernameValid
+        }
+        XCTAssertFalse(result)
     }
 
     // MARK: - passwordsMatch
 
-    func testPasswordsMatchWhenEqual() {
-        let vm = SignUpViewModel()
-        vm.password = "securePass1"
-        vm.confirmPassword = "securePass1"
-        XCTAssertTrue(vm.passwordsMatch)
+    func testPasswordsMatchWhenEqual() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.password = "securePass1"
+            vm.confirmPassword = "securePass1"
+            return vm.passwordsMatch
+        }
+        XCTAssertTrue(result)
     }
 
-    func testPasswordsDontMatchWhenDifferent() {
-        let vm = SignUpViewModel()
-        vm.password = "securePass1"
-        vm.confirmPassword = "differentPass"
-        XCTAssertFalse(vm.passwordsMatch)
+    func testPasswordsDontMatchWhenDifferent() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.password = "securePass1"
+            vm.confirmPassword = "differentPass"
+            return vm.passwordsMatch
+        }
+        XCTAssertFalse(result)
     }
 
     // MARK: - isValid (full form)
 
-    func testIsValidRequiresAllConditions() {
-        let vm = SignUpViewModel()
-        vm.username = "testuser"
-        vm.email = "test@example.com"
-        vm.password = "password123"
-        vm.confirmPassword = "password123"
-        // isValid requires usernameStatus == .available, which requires API call
-        // With .idle status, isValid should be false
-        XCTAssertFalse(vm.isValid, "isValid should be false without username availability check")
+    func testIsValidRequiresAllConditions() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "testuser"
+            vm.email = "test@example.com"
+            vm.password = "password123"
+            vm.confirmPassword = "password123"
+            return vm.isValid
+        }
+        XCTAssertFalse(result, "isValid should be false without username availability check")
     }
 
-    func testIsValidFailsWithShortPassword() {
-        let vm = SignUpViewModel()
-        vm.username = "testuser"
-        vm.email = "test@example.com"
-        vm.password = "short"
-        vm.confirmPassword = "short"
-        XCTAssertFalse(vm.isValid)
+    func testIsValidFailsWithShortPassword() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "testuser"
+            vm.email = "test@example.com"
+            vm.password = "short"
+            vm.confirmPassword = "short"
+            return vm.isValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testIsValidFailsWithMismatchedPasswords() {
-        let vm = SignUpViewModel()
-        vm.username = "testuser"
-        vm.email = "test@example.com"
-        vm.password = "password123"
-        vm.confirmPassword = "password456"
-        XCTAssertFalse(vm.isValid)
+    func testIsValidFailsWithMismatchedPasswords() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "testuser"
+            vm.email = "test@example.com"
+            vm.password = "password123"
+            vm.confirmPassword = "password456"
+            return vm.isValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testIsValidFailsWithEmptyEmail() {
-        let vm = SignUpViewModel()
-        vm.username = "testuser"
-        vm.email = ""
-        vm.password = "password123"
-        vm.confirmPassword = "password123"
-        XCTAssertFalse(vm.isValid)
+    func testIsValidFailsWithEmptyEmail() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "testuser"
+            vm.email = ""
+            vm.password = "password123"
+            vm.confirmPassword = "password123"
+            return vm.isValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testIsValidFailsWithInvalidEmail() {
-        let vm = SignUpViewModel()
-        vm.username = "testuser"
-        vm.email = "notanemail"
-        vm.password = "password123"
-        vm.confirmPassword = "password123"
-        XCTAssertFalse(vm.isValid)
+    func testIsValidFailsWithInvalidEmail() async {
+        let result = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "testuser"
+            vm.email = "notanemail"
+            vm.password = "password123"
+            vm.confirmPassword = "password123"
+            return vm.isValid
+        }
+        XCTAssertFalse(result)
     }
 
-    func testPasswordRequiresMinimumEightCharacters() {
-        let vm = SignUpViewModel()
-        vm.username = "testuser"
-        vm.email = "test@example.com"
-        vm.password = "1234567"
-        vm.confirmPassword = "1234567"
-        // Still false because usernameStatus != .available, but password count check contributes
-        XCTAssertFalse(vm.isValid, "7-char password should fail")
+    func testPasswordRequiresMinimumEightCharacters() async {
+        let results = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "testuser"
+            vm.email = "test@example.com"
+            vm.password = "1234567"
+            vm.confirmPassword = "1234567"
+            let sevenCharResult = vm.isValid
 
-        vm.password = "12345678"
-        vm.confirmPassword = "12345678"
-        // Still false due to username status, but password length check passes
-        // We verify the length check independently
-        XCTAssertTrue(vm.password.count >= 8)
+            vm.password = "12345678"
+            vm.confirmPassword = "12345678"
+            let eightCharLengthCheck = vm.password.count >= 8
+
+            return (sevenCharResult, eightCharLengthCheck)
+        }
+        XCTAssertFalse(results.0, "7-char password should fail")
+        XCTAssertTrue(results.1)
     }
 }

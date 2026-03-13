@@ -318,7 +318,7 @@ struct AvatarView: View {
     
     var body: some View {
         Group {
-            if let urlString = avatarUrl, let url = URL(string: urlString) {
+            if let url = AppConfiguration.validatedURL(avatarUrl) {
                 CachedAsyncImage(url: url) { image in
                     image
                         .resizable()

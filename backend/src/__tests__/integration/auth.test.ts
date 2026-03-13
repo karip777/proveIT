@@ -38,7 +38,7 @@ describe('GET /api/v1/check-username/:username', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.available).toBe(false);
-    expect(res.body.reason).toContain('reserved');
+    expect(res.body.reason).toContain('not available');
   });
 
   it('returns available false when username is taken', async () => {
@@ -48,7 +48,7 @@ describe('GET /api/v1/check-username/:username', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.available).toBe(false);
-    expect(res.body.reason).toContain('taken');
+    expect(res.body.reason).toContain('not available');
   });
 });
 

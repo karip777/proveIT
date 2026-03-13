@@ -108,7 +108,7 @@ const downloadLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
-  message: 'Download rate limit exceeded. Try again shortly.',
+  message: { error: 'Download rate limit exceeded. Try again shortly.' },
 });
 
 const lookupLimiter = rateLimit({

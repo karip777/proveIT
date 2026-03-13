@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { authenticate } from '../middleware/auth';
+import { validateRequest } from '../middleware/validation';
 import { uploadFile, deleteFile, getDisplayUrl, getDisplayUrls, getCaptureFilePath } from '../lib/storage';
 import { ApiError, isValidUuid } from '../lib/errors';
 import { Prisma } from '@prisma/client';
@@ -34,6 +35,19 @@ const captureMetadataSchema = z.object({
 }).strict();
 
 // Explicit MIME type allowlist — SVG and other dangerous types are excluded
+const captureListQuerySchema = z.object({
+  query: z.object({
+    page: z.preprocess((v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+    }, z.number().int().min(1)),
+    limit: z.preprocess((v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), 100) : 30;
+    }, z.number().int().min(1).max(100)),
+  }).catchall(z.unknown()),
+});
+
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -525,10 +539,9 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
  * Get user's captures
  * GET /captures
  */
-capturesRouter.get('/', async (req, res, next) => {
+capturesRouter.get('/', validateRequest(captureListQuerySchema), async (req, res, next) => {
   try {
-    const page = Math.max(1, parseInt(req.query.page as string) || 1);
-    const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 30), 100);
+    const { page, limit } = req.query as unknown as { page: number; limit: number };
     const skip = (page - 1) * limit;
     
     const [captures, total] = await Promise.all([
