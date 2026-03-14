@@ -222,12 +222,22 @@ const server = app.listen(config.port, '0.0.0.0', async () => {
   } catch (e) {
     console.warn('wordCode backfill skipped:', e);
   }
+
+  // Start blockchain batch worker if configured
+  if (config.blockchain.enabled && config.blockchain.batchEnabled) {
+    const { startBatchWorker } = await import('./services/blockchainBatchWorker');
+    startBatchWorker();
+  }
 });
 
 // Graceful shutdown — close HTTP server and DB connections
 const shutdown = () => {
   console.log('Shutting down gracefully...');
   server.close(async () => {
+    if (config.blockchain.enabled && config.blockchain.batchEnabled) {
+      const { stopBatchWorker } = await import('./services/blockchainBatchWorker');
+      stopBatchWorker();
+    }
     await prisma.$disconnect();
     process.exit(0);
   });

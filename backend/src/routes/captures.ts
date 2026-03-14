@@ -6,13 +6,14 @@ import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { authenticate } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
-import { uploadFile, deleteFile, getDisplayUrl, getDisplayUrls, getCaptureFilePath } from '../lib/storage';
+import { uploadFile, deleteFile, getDisplayUrl, getDisplayUrls, getCaptureFilePath, getOriginalFilePath } from '../lib/storage';
 import { ApiError, isValidUuid } from '../lib/errors';
 import { Prisma } from '@prisma/client';
 import crypto from 'crypto';
 import { signImage, isC2PAEnabled } from '../services/c2pa';
 import { verifyAssertion } from '../services/appAttest';
 import { threeWordCode } from '../lib/hashWordMapper';
+import { blockchainService } from '../services/blockchain';
 
 export const capturesRouter = Router();
 
@@ -160,10 +161,14 @@ interface CaptureRecord {
   longitude: number | null;
   deviceId: string | null;
   device?: { deviceName: string | null } | null;
+  blockchainEnabled?: boolean;
+  blockchainStatus?: string;
+  blockchainTxHash?: string | null;
+  blockchainNetwork?: string | null;
 }
 
 async function formatCapture(capture: CaptureRecord, displayUrl?: string) {
-  return {
+  const formatted: Record<string, unknown> = {
     id: capture.id,
     user_id: capture.userId,
     file_url: displayUrl ?? await getDisplayUrl(capture.filePath),
@@ -179,6 +184,18 @@ async function formatCapture(capture: CaptureRecord, displayUrl?: string) {
     device_id: capture.deviceId,
     device_name: capture.device?.deviceName || null,
   };
+
+  if (capture.blockchainEnabled !== undefined) {
+    formatted.blockchain_enabled = capture.blockchainEnabled;
+    formatted.blockchain_status = (capture.blockchainStatus || 'DISABLED').toLowerCase();
+    formatted.blockchain_tx_hash = capture.blockchainTxHash || null;
+    formatted.blockchain_network = capture.blockchainNetwork || null;
+    if (capture.blockchainTxHash) {
+      formatted.blockchain_explorer_url = blockchainService.getExplorerUrl('tx', capture.blockchainTxHash);
+    }
+  }
+
+  return formatted;
 }
 
 // ==================== Routes ====================
@@ -454,6 +471,13 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     // Upload to Supabase Storage (only after hash verification passes)
     const filePath = getCaptureFilePath(userId, captureId, fileExtension);
     await uploadFile(uploadBuffer, filePath, req.file.mimetype);
+
+    // When C2PA signing modified the file, also store the original so that
+    // journalists can download a file whose SHA-256 matches the published hash.
+    if (c2paEnabled && uploadBuffer !== req.file.buffer) {
+      const originalPath = getOriginalFilePath(filePath);
+      await uploadFile(req.file.buffer, originalPath, req.file.mimetype);
+    }
     
     // Create capture record in database
     const capture = await prisma.capture.create({
@@ -478,11 +502,57 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         c2paClaimGenerator,
         c2paTimestamp,
         c2paCertIssuer,
-        blockchainEnabled: false,
-        blockchainStatus: 'DISABLED',
+        blockchainEnabled: config.blockchain.enabled && verified,
+        blockchainStatus: config.blockchain.enabled && verified
+          ? (config.blockchain.batchEnabled ? 'PENDING' : 'SUBMITTED')
+          : 'DISABLED',
       },
     });
-    
+
+    // Blockchain on-chain registration (immediate mode, non-blocking for batch mode)
+    if (config.blockchain.enabled && verified && !config.blockchain.batchEnabled) {
+      try {
+        const bcResult = await blockchainService.registerCapture({
+          contentHash: serverHash,
+          c2paManifestHash: c2paManifestHash || undefined,
+          capturedAt,
+          verified: true,
+          captureId,
+          devicePlatform: 'ios',
+        });
+
+        await prisma.capture.update({
+          where: { id: captureId },
+          data: bcResult.success
+            ? {
+                blockchainTxHash: bcResult.transactionHash,
+                blockchainBlockNum: bcResult.blockNumber,
+                blockchainTimestamp: bcResult.blockTimestamp
+                  ? new Date(bcResult.blockTimestamp * 1000)
+                  : null,
+                blockchainNetwork: config.blockchain.network,
+                blockchainStatus: 'CONFIRMED',
+              }
+            : { blockchainStatus: 'FAILED' },
+        });
+
+        Object.assign(capture, bcResult.success
+          ? {
+              blockchainStatus: 'CONFIRMED',
+              blockchainTxHash: bcResult.transactionHash,
+              blockchainNetwork: config.blockchain.network,
+            }
+          : { blockchainStatus: 'FAILED' });
+      } catch (bcError) {
+        console.warn('Blockchain registration failed:', bcError);
+        await prisma.capture.update({
+          where: { id: captureId },
+          data: { blockchainStatus: 'FAILED' },
+        });
+        Object.assign(capture, { blockchainStatus: 'FAILED' });
+      }
+    }
+
     // Write all verification checks to the audit log in a single batch
     const logEntries: Prisma.VerificationLogCreateManyInput[] =
       checks.map((check) => ({
@@ -573,6 +643,65 @@ capturesRouter.get('/', validateRequest(captureListQuerySchema), async (req, res
       page,
       limit,
       has_more: skip + captures.length < total,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Verify capture on blockchain
+ * GET /captures/:id/verify-blockchain
+ */
+capturesRouter.get('/:id/verify-blockchain', async (req, res, next) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(400).json({ error: 'Invalid capture ID' });
+    return;
+  }
+  try {
+    if (!config.blockchain.enabled) {
+      res.json({
+        blockchain_enabled: false,
+        message: 'Blockchain verification is not enabled',
+      });
+      return;
+    }
+
+    const capture = await prisma.capture.findFirst({
+      where: { id: req.params.id, userId: req.user!.id },
+      select: { id: true, fileHash: true, blockchainStatus: true, blockchainTxHash: true },
+    });
+
+    if (!capture) {
+      throw new ApiError(404, 'Capture not found');
+    }
+
+    const onChain = await blockchainService.verifyOnChain(capture.fileHash, capture.id);
+
+    res.json({
+      blockchain_enabled: true,
+      capture_id: capture.id,
+      db_status: capture.blockchainStatus.toLowerCase(),
+      db_tx_hash: capture.blockchainTxHash,
+      on_chain: {
+        exists: onChain.exists,
+        verified: onChain.verified,
+        record: onChain.onChainRecord
+          ? {
+              content_hash: onChain.onChainRecord.contentHash,
+              submitter: onChain.onChainRecord.submitter,
+              captured_at: onChain.onChainRecord.capturedAt.toISOString(),
+              registered_at: onChain.onChainRecord.registeredAt.toISOString(),
+              device_platform: onChain.onChainRecord.devicePlatform,
+            }
+          : null,
+        verification_passed: onChain.verificationPassed,
+        verification_reason: onChain.verificationReason,
+      },
+      explorer_url: onChain.explorerUrl
+        || (capture.blockchainTxHash
+          ? blockchainService.getExplorerUrl('tx', capture.blockchainTxHash)
+          : null),
     });
   } catch (error) {
     next(error);

@@ -11,7 +11,8 @@
     "deploy:base-mainnet": "hardhat run scripts/deploy.ts --network base-mainnet",
     "verify:base-sepolia": "hardhat verify --network base-sepolia",
     "verify:base-mainnet": "hardhat verify --network base-mainnet",
-    "node": "hardhat node"
+    "node": "hardhat node",
+    "generate-wallet": "hardhat run scripts/generateWallet.ts"
   },
   "keywords": [
     "proveit",

@@ -120,6 +120,11 @@ jest.mock('../../lib/storage', () => ({
   uploadFile: jest.fn().mockResolvedValue(undefined),
   deleteFile: jest.fn().mockResolvedValue(undefined),
   getCaptureFilePath: jest.fn().mockReturnValue('captures/user-1/cap-1.jpg'),
+  getOriginalFilePath: jest.fn().mockImplementation((p: string) => {
+    const dot = p.lastIndexOf('.');
+    return dot === -1 ? `${p}.original` : `${p.slice(0, dot)}.original${p.slice(dot)}`;
+  }),
+  fileExists: jest.fn().mockResolvedValue(false),
 }));
 
 // ── C2PA mock ───────────────────────────────────────────────────
@@ -133,6 +138,25 @@ jest.mock('../../services/c2pa', () => ({
 jest.mock('../../services/appAttest', () => ({
   verifyAttestation: jest.fn(),
   verifyAssertion: jest.fn(),
+}));
+
+// ── Blockchain mock ─────────────────────────────────────────────
+export const blockchainServiceMock = {
+  registerCapture: jest.fn().mockResolvedValue({ success: false, error: 'disabled' }),
+  registerCaptureBatch: jest.fn().mockResolvedValue({ success: false, error: 'disabled' }),
+  verifyOnChain: jest.fn().mockResolvedValue({ exists: false, verified: false }),
+  getRecordByCaptureId: jest.fn().mockResolvedValue({ exists: false, verified: false }),
+  getStats: jest.fn().mockResolvedValue(null),
+  isWriteEnabled: jest.fn().mockReturnValue(false),
+  isReadEnabled: jest.fn().mockReturnValue(false),
+  getStatus: jest.fn().mockReturnValue({ enabled: false, initialized: false, writeEnabled: false, error: null }),
+  getExplorerUrl: jest.fn().mockImplementation((type: string, hash: string) => `https://sepolia.basescan.org/${type}/${hash}`),
+  getWalletAddress: jest.fn().mockReturnValue(null),
+  isAuthorizedSubmitter: jest.fn().mockResolvedValue(false),
+};
+
+jest.mock('../../services/blockchain', () => ({
+  blockchainService: blockchainServiceMock,
 }));
 
 // ── Email mock ──────────────────────────────────────────────────

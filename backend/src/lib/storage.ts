@@ -99,3 +99,25 @@ export async function getSignedUrl(
 export function getCaptureFilePath(userId: string, captureId: string, extension = 'jpg'): string {
   return `captures/${userId}/${captureId}.${extension}`;
 }
+
+/**
+ * Derive the path for the original (pre-C2PA) file from a signed file path.
+ * e.g. captures/uid/cid.jpg → captures/uid/cid.original.jpg
+ */
+export function getOriginalFilePath(signedPath: string): string {
+  const dotIdx = signedPath.lastIndexOf('.');
+  if (dotIdx === -1) return `${signedPath}.original`;
+  return `${signedPath.slice(0, dotIdx)}.original${signedPath.slice(dotIdx)}`;
+}
+
+/**
+ * Check whether a file exists in Supabase Storage.
+ */
+export async function fileExists(path: string): Promise<boolean> {
+  const dir = path.substring(0, path.lastIndexOf('/'));
+  const filename = path.substring(path.lastIndexOf('/') + 1);
+  const { data } = await supabaseAdmin.storage
+    .from(BUCKET)
+    .list(dir, { search: filename, limit: 1 });
+  return (data?.length ?? 0) > 0;
+}

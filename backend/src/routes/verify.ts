@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
-import { getDisplayUrl, getSignedUrl } from '../lib/storage';
+import { getDisplayUrl, getSignedUrl, getOriginalFilePath, fileExists } from '../lib/storage';
 import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
 import { isValidUuid } from '../lib/errors';
@@ -56,7 +56,13 @@ downloadRouter.get('/:id', async (req, res) => {
     const ext = capture.mimeType.startsWith('video/') ? 'mov' : 'jpg';
     const filename = `ProveIT-${wordCode.replace(/\u00B7/g, '-')}.${ext}`;
 
-    const signedUrl = await getSignedUrl(capture.filePath, 300, {
+    // Prefer the original (pre-C2PA) file so the SHA-256 hash matches.
+    // Falls back to the signed version for older captures or when C2PA wasn't applied.
+    const originalPath = getOriginalFilePath(capture.filePath);
+    const hasOriginal = await fileExists(originalPath);
+    const downloadPath = hasOriginal ? originalPath : capture.filePath;
+
+    const signedUrl = await getSignedUrl(downloadPath, 300, {
       download: filename,
     });
 
