@@ -105,10 +105,13 @@ if (config.nodeEnv === 'production') {
   }
 
   if (config.c2pa.enabled) {
-    if (!config.c2pa.certificatePath || !config.c2pa.privateKeyPath) {
+    const hasBase64 = process.env.C2PA_CERTIFICATE_BASE64 && process.env.C2PA_PRIVATE_KEY_BASE64;
+    const hasFiles = config.c2pa.certificatePath && config.c2pa.privateKeyPath;
+    if (!hasBase64 && !hasFiles) {
       throw new Error(
-        'C2PA_ENABLED=true but C2PA_CERTIFICATE_PATH or C2PA_PRIVATE_KEY_PATH is missing. ' +
-        'Provide both paths or set C2PA_ENABLED=false.'
+        'C2PA_ENABLED=true but no credentials provided. Set either ' +
+        'C2PA_CERTIFICATE_BASE64 + C2PA_PRIVATE_KEY_BASE64, or ' +
+        'C2PA_CERTIFICATE_PATH + C2PA_PRIVATE_KEY_PATH, or set C2PA_ENABLED=false.'
       );
     }
   }
