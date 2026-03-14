@@ -127,6 +127,10 @@ final class VerificationService: ObservableObject {
             )
             
             print("✅ Verification complete: \(response.capture.id)")
+
+            if let warning = response.c2pa?.warning {
+                print("⚠️ C2PA: \(warning)")
+            }
             
             // 5. Update local capture with verification info
             captureStore.updateCaptureStatus(
@@ -143,7 +147,8 @@ final class VerificationService: ObservableObject {
                 verificationId: response.capture.id,
                 fileHash: response.capture.fileHash,
                 fileUrl: response.capture.fileUrl,
-                verifiedAt: Date()
+                verifiedAt: Date(),
+                c2paWarning: response.c2pa?.warning
             )
             
         } catch {
@@ -201,12 +206,17 @@ final class VerificationService: ObservableObject {
 /// Note: APIClient uses .convertFromSnakeCase automatically, so no CodingKeys needed
 private struct VerificationResponse: Codable {
     let capture: CaptureInfo
-    
+    let c2pa: C2PAInfo?
+
     struct CaptureInfo: Codable {
         let id: String
         let fileHash: String
         let fileUrl: String
-        // No CodingKeys needed - APIClient's decoder handles snake_case conversion
+    }
+
+    struct C2PAInfo: Codable {
+        let enabled: Bool
+        let warning: String?
     }
 }
 
@@ -218,6 +228,7 @@ struct VerifyShareResult {
     let fileHash: String
     let fileUrl: String
     let verifiedAt: Date
+    let c2paWarning: String?
 }
 
 struct ShareContent {

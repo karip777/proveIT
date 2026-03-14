@@ -102,8 +102,8 @@ export async function verifyCapture(input: VerificationInput): Promise<Verificat
           failureReasons.push('Signature verification failed');
         }
       } else {
-        // No public key stored, skip signature verification
-        checks.signatureValid = true;
+        checks.signatureValid = false;
+        failureReasons.push('Device has no registered public key');
       }
       
       // Update device last active

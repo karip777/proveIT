@@ -229,6 +229,7 @@ struct LocalCaptureDetailView: View {
     @State private var verificationError: String?
     @State private var showingError = false
     @State private var showSuccessToast = false
+    @State private var c2paWarning: String?
     @State private var showAttribution = false
     
     init(initialCaptureId: String, captures: [LocalCapture]) {
@@ -425,31 +426,48 @@ extension LocalCaptureDetailView {
     // MARK: - Success Toast
     
     var successToast: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.title2)
-                .foregroundColor(.white)
-            
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Verification Complete")
-                    .font(.subheadline.weight(.semibold))
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title2)
                     .foregroundColor(.white)
                 
-                if let capture = currentCapture, let wordCode = verificationService.getWordCode(for: capture) {
-                    Text(wordCode)
-                        .font(.caption.weight(.bold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Verification Complete")
+                        .font(.subheadline.weight(.semibold))
                         .foregroundColor(.white)
-                } else {
-                    Text("Your capture is now verified and ready to share.")
+                    
+                    if let capture = currentCapture, let wordCode = verificationService.getWordCode(for: capture) {
+                        Text(wordCode)
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.white)
+                    } else {
+                        Text("Your capture is now verified and ready to share.")
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.9))
+                    }
+                }
+                
+                Spacer()
+            }
+            .padding()
+            .background(Color.green)
+
+            if c2paWarning != nil {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption)
+                        .foregroundColor(.orange)
+                    Text("C2PA credentials could not be embedded. Your capture is verified but lacks portable provenance.")
+                        .font(.caption2)
                         .foregroundColor(.white.opacity(0.9))
                 }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.black.opacity(0.7))
             }
-            
-            Spacer()
         }
-        .padding()
-        .background(Color.green)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
         .padding(.horizontal)
@@ -648,16 +666,19 @@ extension LocalCaptureDetailView {
         
         Task {
             do {
-                _ = try await verificationService.verifyCapture(capture, showAttribution: showAttribution)
+                let result = try await verificationService.verifyCapture(capture, showAttribution: showAttribution)
                 NotificationCenter.default.post(name: .captureVerified, object: capture.id)
-                
+
+                c2paWarning = result.c2paWarning
+
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
                     showSuccessToast = true
                 }
                 
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: .seconds(c2paWarning != nil ? 5 : 3))
                 withAnimation(.easeOut(duration: 0.3)) {
                     showSuccessToast = false
+                    c2paWarning = nil
                 }
             } catch {
                 verificationError = error.localizedDescription

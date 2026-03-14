@@ -274,9 +274,7 @@ class TimestampService {
       }
     }
     
-    // Fallback to current time if parsing fails
-    console.warn('Could not extract timestamp from TSA response, using current time');
-    return new Date();
+    throw new Error('Could not extract GeneralizedTime from TSA response');
   }
 
   /**

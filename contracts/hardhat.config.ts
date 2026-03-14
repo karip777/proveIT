@@ -30,14 +30,12 @@ const config: HardhatUserConfig = {
       url: "https://sepolia.base.org",
       accounts: DEPLOYER_PRIVATE_KEY ? [DEPLOYER_PRIVATE_KEY] : [],
       chainId: 84532,
-      gasPrice: 1000000000, // 1 gwei
     },
     // Base Mainnet
     "base-mainnet": {
       url: "https://mainnet.base.org",
       accounts: DEPLOYER_PRIVATE_KEY ? [DEPLOYER_PRIVATE_KEY] : [],
       chainId: 8453,
-      gasPrice: 1000000000, // 1 gwei
     },
   },
   etherscan: {
@@ -65,7 +63,7 @@ const config: HardhatUserConfig = {
     ],
   },
   paths: {
-    sources: "./",
+    sources: "./src",
     tests: "./test",
     cache: "./cache",
     artifacts: "./artifacts",

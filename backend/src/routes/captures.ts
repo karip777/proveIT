@@ -421,6 +421,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     let c2paClaimGenerator: string | null = null;
     let c2paTimestamp: Date | null = null;
     let c2paCertIssuer: string | null = null;
+    let c2paWarning: string | null = null;
     let uploadBuffer = req.file.buffer;
 
     if (!isVideo && isC2PAEnabled()) {
@@ -446,6 +447,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         c2paCertIssuer = result.certIssuer;
       } catch (c2paError) {
         console.warn('C2PA signing failed, uploading without credentials:', c2paError);
+        c2paWarning = 'C2PA credential embedding failed; capture is verified but lacks portable provenance';
       }
     }
 
@@ -522,7 +524,10 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         claim_generator: c2paClaimGenerator,
         cert_issuer: c2paCertIssuer,
         signed_at: c2paTimestamp?.toISOString(),
-      } : { enabled: false },
+      } : {
+        enabled: false,
+        ...(c2paWarning && { warning: c2paWarning }),
+      },
       message: verified
         ? (c2paEnabled ? 'Upload, verification, and C2PA signing successful' : 'Upload and verification successful')
         : 'Upload successful, verification pending (no valid signature)',

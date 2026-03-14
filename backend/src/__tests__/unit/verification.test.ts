@@ -24,7 +24,7 @@ function makeMetadata(overrides: Record<string, unknown> = {}) {
 
 describe('verification service', () => {
   describe('verifyCapture', () => {
-    it('passes all checks when data is valid and device has no public key', async () => {
+    it('fails signature check when device has no public key', async () => {
       const buf = makeImageBuffer();
       const metadata = makeMetadata();
 
@@ -44,13 +44,9 @@ describe('verification service', () => {
         userId: 'user-1',
       });
 
-      expect(result.passed).toBe(true);
-      expect(result.checks.timestampValid).toBe(true);
-      expect(result.checks.hashMatch).toBe(true);
-      expect(result.checks.deviceRegistered).toBe(true);
-      expect(result.checks.signatureValid).toBe(true);
-      expect(result.checks.notDuplicate).toBe(true);
-      expect(result.failureReasons).toHaveLength(0);
+      expect(result.passed).toBe(false);
+      expect(result.checks.signatureValid).toBe(false);
+      expect(result.failureReasons).toContain('Device has no registered public key');
     });
 
     it('fails when timestamp is in the future', async () => {

@@ -66,7 +66,7 @@ aws ecr get-login-password --region "$AWS_REGION" "${PROFILE_FLAG[@]}" \
 if [ "$SKIP_BUILD" = false ]; then
   echo ""
   echo "→ Running test suite..."
-  npm test -- --forceExit --passWithNoTests
+  npm test -- --forceExit
   echo "✓ Tests passed"
 fi
 
