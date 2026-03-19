@@ -313,7 +313,9 @@ class BlockchainService {
 
       if (isDev) console.log(`Registering batch of ${items.length} captures on blockchain...`);
 
-      const tx = await this.contract!.registerCaptureBatch(submissions);
+      const gasEstimate = await this.contract!.registerCaptureBatch.estimateGas(submissions);
+      const gasLimit = (gasEstimate * BigInt(120)) / BigInt(100);
+      const tx = await this.contract!.registerCaptureBatch(submissions, { gasLimit });
       const receipt: TransactionReceipt = await tx.wait(1);
 
       if (isDev) console.log(`Batch registered in block ${receipt.blockNumber}`);

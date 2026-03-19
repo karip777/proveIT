@@ -129,7 +129,11 @@ final class ImageCache: @unchecked Sendable {
         guard let cacheDirectory = cacheDirectory else { return }
         
         if !fileManager.fileExists(atPath: cacheDirectory.path) {
-            try? fileManager.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+            try? fileManager.createDirectory(
+                at: cacheDirectory,
+                withIntermediateDirectories: true,
+                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+            )
         }
     }
     
@@ -157,7 +161,7 @@ final class ImageCache: @unchecked Sendable {
             return
         }
         
-        try? data.write(to: path, options: .atomic)
+        try? data.write(to: path, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
     
     private func removeFromDisk(key: String) {
@@ -220,7 +224,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         
         Task {
             do {
-                let (data, response) = try await URLSession.shared.data(from: url)
+                let (data, response) = try await PinnedSession.shared.data(from: url)
                 
                 guard let httpResponse = response as? HTTPURLResponse,
                       (200...299).contains(httpResponse.statusCode),

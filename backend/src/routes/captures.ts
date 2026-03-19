@@ -14,6 +14,7 @@ import { signImage, isC2PAEnabled } from '../services/c2pa';
 import { verifyAssertion } from '../services/appAttest';
 import { threeWordCode } from '../lib/hashWordMapper';
 import { blockchainService } from '../services/blockchain';
+import { computePerceptualHash } from '../services/imageFingerprint';
 
 export const capturesRouter = Router();
 
@@ -161,6 +162,7 @@ interface CaptureRecord {
   longitude: number | null;
   deviceId: string | null;
   device?: { deviceName: string | null } | null;
+  perceptualHash?: string | null;
   blockchainEnabled?: boolean;
   blockchainStatus?: string;
   blockchainTxHash?: string | null;
@@ -183,6 +185,7 @@ async function formatCapture(capture: CaptureRecord, displayUrl?: string) {
     longitude: capture.longitude,
     device_id: capture.deviceId,
     device_name: capture.device?.deviceName || null,
+    perceptual_hash: capture.perceptualHash || null,
   };
 
   if (capture.blockchainEnabled !== undefined) {
@@ -280,6 +283,12 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       .createHash('sha256')
       .update(req.file.buffer)
       .digest('hex');
+
+    // Compute perceptual hash (visual fingerprint for reverse image lookup).
+    // Skipped for private captures in future — pHash is partially reversible.
+    const perceptualHash = !isVideo
+      ? await computePerceptualHash(req.file.buffer, req.file.mimetype)
+      : null;
     
     // ── Verification checks ──────────────────────────────────────
     const checks: { name: string; passed: boolean; detail?: string }[] = [];
@@ -497,6 +506,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         latitude,
         longitude,
         wordCode: threeWordCode(serverHash),
+        perceptualHash,
         c2paEnabled,
         c2paManifestHash,
         c2paClaimGenerator,

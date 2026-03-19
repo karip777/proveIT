@@ -70,11 +70,11 @@ export function errorHandler(
     }
   }
   
-  // Default to 500 for unknown errors
+  // Default to 500 for unknown errors — only expose details in development
   res.status(500).json({
-    error: config.nodeEnv === 'production' 
-      ? 'Internal server error' 
-      : error.message,
+    error: config.nodeEnv === 'development'
+      ? error.message
+      : 'Internal server error',
   });
 }
 

@@ -14,6 +14,7 @@ import { verifyPageRouter, verifyApiRouter, downloadRouter } from './routes/veri
 import { authorPageRouter } from './routes/author';
 import { websiteRouter } from './routes/website';
 import { reportRouter, webReportRouter } from './routes/report';
+import { searchRouter } from './routes/search';
 import { adminRouter } from './routes/admin';
 import { adminDashboardRouter } from './routes/adminDashboard';
 import { errorHandler } from './middleware/errorHandler';
@@ -59,19 +60,32 @@ app.use(
     },
     crossOriginResourcePolicy: { policy: 'cross-origin' },
     crossOriginOpenerPolicy: { policy: 'same-origin' },
+    strictTransportSecurity: {
+      maxAge: 31536000,
+      includeSubDomains: true,
+      preload: true,
+    },
   })
 );
 
 // Permissions-Policy: restrict access to sensitive browser APIs
 app.use((_req, res, next) => {
   res.setHeader('Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
   next();
 });
 
-// CORS — explicit origins in production
+// Prevent caching of authenticated API responses
+app.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
+// CORS — explicit origins always; in development fallback to localhost
 app.use(cors({
-  origin: isDev ? true : config.corsOrigins,
+  origin: config.corsOrigins.length > 0
+    ? config.corsOrigins
+    : (isDev ? ['http://localhost:3000', 'http://localhost:5173'] : false),
   credentials: true,
 }));
 
@@ -172,6 +186,7 @@ apiRouter.use('/captures', uploadLimiter, capturesRouter);
 apiRouter.use('/feed', lookupLimiter, feedRouter);
 apiRouter.use('/verify', lookupLimiter, verifyApiRouter);
 apiRouter.use('/report', authLimiter, reportRouter);
+apiRouter.use('/search', uploadLimiter, searchRouter);
 apiRouter.use('/admin', authLimiter, adminRouter);
 
 app.use('/api/v1', apiRouter);

@@ -159,6 +159,15 @@ jest.mock('../../services/blockchain', () => ({
   blockchainService: blockchainServiceMock,
 }));
 
+// ── Image Fingerprint mock ───────────────────────────────────────
+export const mockComputePerceptualHash = jest.fn().mockResolvedValue('abcdef0123456789');
+
+jest.mock('../../services/imageFingerprint', () => ({
+  computePerceptualHash: (...args: unknown[]) => mockComputePerceptualHash(...args),
+  hammingDistance: jest.requireActual('../../services/imageFingerprint').hammingDistance,
+  PHASH_MATCH_THRESHOLD: 10,
+}));
+
 // ── Email mock ──────────────────────────────────────────────────
 export const mockSendSuspensionEmail = jest.fn().mockResolvedValue(true);
 export const mockSendUnsuspensionEmail = jest.fn().mockResolvedValue(true);

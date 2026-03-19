@@ -93,6 +93,7 @@ model Capture {
   // Capture metadata
   capturedAt DateTime @map("captured_at")
   uploadedAt DateTime @default(now()) @map("uploaded_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
 
   // Verification
   signature          String
@@ -116,9 +117,14 @@ model Capture {
   blockchainTimestamp DateTime?        @map("blockchain_timestamp")
   blockchainNetwork   String?          @map("blockchain_network")
   blockchainStatus    BlockchainStatus @default(PENDING) @map("blockchain_status")
+  blockchainRetries   Int              @default(0) @map("blockchain_retries")
 
   // Attribution — whether the author's name appears on the public verification page
   showAttribution Boolean @default(false) @map("show_attribution")
+
+  // Perceptual hash (64-bit visual fingerprint for reverse image lookup).
+  // NOT stored for private captures — pHash is partially reversible.
+  perceptualHash String? @map("perceptual_hash")
 
   // Three-word lookup code derived from fileHash (e.g. "ocean·bright·summit")
   wordCode String? @map("word_code")

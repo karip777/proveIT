@@ -94,7 +94,9 @@ function loadCredentials(): SigningCredentials {
       certificate: Buffer.from(certBase64, 'base64'),
       privateKey: Buffer.from(keyBase64, 'base64'),
     };
-    console.log('C2PA credentials loaded from environment variables');
+    if (config.nodeEnv === 'development') {
+      console.log('C2PA credentials loaded from environment variables');
+    }
     return cachedCredentials;
   }
 

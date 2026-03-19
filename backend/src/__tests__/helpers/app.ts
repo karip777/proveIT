@@ -10,6 +10,7 @@ import { verifyApiRouter } from '../../routes/verify';
 import { authRouter } from '../../routes/auth';
 import { capturesRouter } from '../../routes/captures';
 import { reportRouter, webReportRouter } from '../../routes/report';
+import { searchRouter } from '../../routes/search';
 import { adminRouter } from '../../routes/admin';
 import { errorHandler } from '../../middleware/errorHandler';
 
@@ -26,6 +27,7 @@ export function createTestApp() {
   app.use('/api/v1/captures', capturesRouter);
   app.use('/api/v1/reports', reportRouter);
   app.use('/report-content', webReportRouter);
+  app.use('/api/v1/search', searchRouter);
   app.use('/api/v1/admin', adminRouter);
 
   app.use(errorHandler);

@@ -50,6 +50,14 @@ final class AuthManager: ObservableObject {
     private var pendingUsername: String?
     private var previouslyAnonymous = true
     
+    /// Temporarily held credentials so we can auto-sign-in after email
+    /// confirmation completes. Cleared immediately on successful sign-in
+    /// or when the user dismisses the confirmation screen.
+    private var pendingCredentials: (email: String, password: String)?
+    
+    /// Prevents overlapping post-confirmation checks from racing.
+    private var isCheckingConfirmation = false
+    
     var accessToken: String? {
         if let token = session?.accessToken { return token }
         if let saved = try? keychain.loadString(forKey: AppConfiguration.StorageKeys.authToken) {
@@ -92,8 +100,13 @@ final class AuthManager: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isAuthenticated else { return }
-                try? await self.supabase.auth.refreshSession()
+                guard let self else { return }
+                
+                if self.pendingConfirmationEmail != nil {
+                    await self.attemptPostConfirmationSignIn()
+                } else if self.isAuthenticated {
+                    try? await self.supabase.auth.refreshSession()
+                }
             }
         }
     }
@@ -113,7 +126,10 @@ final class AuthManager: ObservableObject {
             previouslyAnonymous = isAnon
             self.isAnonymous = isAnon
             
-            if !isAnon { pendingConfirmationEmail = nil }
+            if !isAnon {
+                pendingConfirmationEmail = nil
+                pendingCredentials = nil
+            }
             
             switch event {
             case .signedIn, .initialSession, .userUpdated:
@@ -152,7 +168,10 @@ final class AuthManager: ObservableObject {
             data: displayName != nil ? ["display_name": .string(displayName!)] : nil
         )
         let needsConfirmation = response.session == nil
-        if needsConfirmation { pendingConfirmationEmail = email }
+        if needsConfirmation {
+            pendingConfirmationEmail = email
+            pendingCredentials = (email: email, password: password)
+        }
         return needsConfirmation
     }
     
@@ -173,6 +192,7 @@ final class AuthManager: ObservableObject {
         guard isAnonymous else { return false }
         pendingUsername = username
         pendingConfirmationEmail = email
+        pendingCredentials = (email: email, password: password)
         
         do {
             let user = try await supabase.auth.update(user: UserAttributes(
@@ -186,10 +206,12 @@ final class AuthManager: ObservableObject {
             let emailApplied = user.email?.lowercased() == email.lowercased()
             if emailApplied && !user.isAnonymous {
                 pendingConfirmationEmail = nil
+                pendingCredentials = nil
             }
             return pendingConfirmationEmail != nil
         } catch {
             pendingConfirmationEmail = nil
+            pendingCredentials = nil
             throw error
         }
     }
@@ -200,6 +222,7 @@ final class AuthManager: ObservableObject {
     func startFreshAccount(email: String, password: String, displayName: String?, username: String?) async throws -> Bool {
         pendingUsername = username
         pendingConfirmationEmail = email
+        pendingCredentials = (email: email, password: password)
         
         try? await supabase.auth.signOut()
         clearAuthState()
@@ -211,10 +234,14 @@ final class AuthManager: ObservableObject {
                 password: password,
                 data: displayName != nil ? ["display_name": .string(displayName!)] : nil
             )
-            if response.session != nil { pendingConfirmationEmail = nil }
+            if response.session != nil {
+                pendingConfirmationEmail = nil
+                pendingCredentials = nil
+            }
             return response.session == nil
         } catch {
             pendingConfirmationEmail = nil
+            pendingCredentials = nil
             throw error
         }
     }
@@ -257,7 +284,7 @@ final class AuthManager: ObservableObject {
     
     /// Resend the email confirmation link.
     func resendConfirmationEmail() async throws {
-        guard let email = session?.user.email else { return }
+        guard let email = session?.user.email ?? pendingConfirmationEmail else { return }
         try await supabase.auth.resend(email: email, type: .signup)
     }
     
@@ -268,6 +295,7 @@ final class AuthManager: ObservableObject {
     
     /// Log out and clear all local auth state.
     func logout() async {
+        pendingCredentials = nil
         try? await supabase.auth.signOut()
         clearAuthState()
     }
@@ -275,6 +303,60 @@ final class AuthManager: ObservableObject {
     /// Force-refresh the current session.
     func refreshSession() async throws {
         _ = try await supabase.auth.refreshSession()
+    }
+    
+    /// Called when the app returns to foreground while the email confirmation
+    /// screen is displayed. Two strategies depending on the upgrade path:
+    ///
+    /// **linkAndUpgrade (has existing session):**
+    ///   Refreshes the existing session so the same user ID is preserved.
+    ///   Then checks if the user's email was applied — if so, forces the
+    ///   anonymous→authenticated transition even if the SDK's `isAnonymous`
+    ///   flag hasn't updated yet.
+    ///
+    /// **startFreshAccount / signUp (no session):**
+    ///   Attempts `signIn(email, password)` with temporarily stored
+    ///   credentials. Succeeds silently once the email is confirmed;
+    ///   fails silently if not yet confirmed.
+    func attemptPostConfirmationSignIn() async {
+        guard !isCheckingConfirmation else { return }
+        isCheckingConfirmation = true
+        defer { isCheckingConfirmation = false }
+        
+        if isAuthenticated {
+            // ── linkAndUpgrade path: preserve the existing session ──
+            try? await supabase.auth.refreshSession()
+            
+            // After refresh, check if the upgrade actually completed.
+            // The SDK's isAnonymous flag can lag behind the server, so we
+            // check whether the pending email was applied to the user.
+            if isAnonymous,
+               let pending = pendingConfirmationEmail?.lowercased(),
+               let userEmail = session?.user.email?.lowercased(),
+               userEmail == pending {
+                // Email was applied → user is no longer anonymous.
+                isAnonymous = false
+                pendingConfirmationEmail = nil
+                pendingCredentials = nil
+                let displayName = session?.user.userMetadata["display_name"]?.stringValue
+                await syncProfileWithBackend(displayName: displayName, isAnonymous: false)
+                await fetchUserProfile()
+            }
+        } else if let creds = pendingCredentials {
+            // ── startFreshAccount / signUp path: no session exists ──
+            do {
+                try await supabase.auth.signIn(email: creds.email, password: creds.password)
+                pendingCredentials = nil
+            } catch {
+                // Email not yet confirmed — keep waiting.
+            }
+        }
+    }
+    
+    /// Clear stored pending credentials (called when user dismisses the
+    /// confirmation screen or navigates away).
+    func clearPendingCredentials() {
+        pendingCredentials = nil
     }
     
     /// Explicitly check for an existing session (e.g. manual refresh).

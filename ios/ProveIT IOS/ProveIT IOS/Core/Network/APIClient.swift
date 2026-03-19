@@ -240,6 +240,19 @@ private extension Data {
     }
 }
 
+// MARK: - Pinned URL Session (shared for image loading)
+
+/// A URLSession with certificate pinning enabled, shared for non-API network requests
+/// (e.g., image loading). Uses the same pinning delegate as APIClient.
+enum PinnedSession {
+    static let shared: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 120
+        return URLSession(configuration: config, delegate: CertificatePinningDelegate(), delegateQueue: nil)
+    }()
+}
+
 // MARK: - TLS Certificate Pinning
 
 /// Validates the server's TLS public key against known SPKI SHA-256 hashes.

@@ -1,0 +1,118 @@
+import { Router } from 'express';
+import multer from 'multer';
+import { prisma } from '../lib/prisma';
+import { getDisplayUrl } from '../lib/storage';
+import { threeWordCode } from '../lib/hashWordMapper';
+import {
+  computePerceptualHash,
+  hammingDistance,
+  PHASH_MATCH_THRESHOLD,
+} from '../services/imageFingerprint';
+import { config } from '../config';
+import { authenticate } from '../middleware/auth';
+
+export const searchRouter = Router();
+
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/heic',
+  'image/heif',
+  'image/webp',
+]);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    cb(null, ALLOWED_IMAGE_TYPES.has(file.mimetype));
+  },
+});
+
+/**
+ * POST /api/v1/search/by-image
+ *
+ * Upload an image to find visually similar verified captures.
+ * Uses perceptual hashing — survives compression, screenshots, and resizing.
+ * Requires authentication.
+ *
+ * Returns up to 10 matches sorted by visual similarity.
+ */
+searchRouter.post('/by-image', authenticate, upload.single('image'), async (req, res, next) => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ error: 'No image file provided' });
+      return;
+    }
+
+    const queryHash = await computePerceptualHash(req.file.buffer, req.file.mimetype);
+    if (!queryHash) {
+      res.status(400).json({ error: 'Could not process this image' });
+      return;
+    }
+
+    const candidates = await prisma.capture.findMany({
+      where: {
+        perceptualHash: { not: null },
+        hiddenAt: null,
+        verificationStatus: { in: ['VERIFIED', 'PENDING'] },
+      },
+      select: {
+        id: true,
+        perceptualHash: true,
+        fileHash: true,
+        filePath: true,
+        mimeType: true,
+        capturedAt: true,
+        verified: true,
+        verificationStatus: true,
+        latitude: true,
+        longitude: true,
+        profile: {
+          select: { suspendedAt: true },
+        },
+      },
+      take: 10000,
+    });
+
+    const matches: Array<{
+      id: string;
+      distance: number;
+      word_code: string;
+      file_url: string;
+      file_hash: string;
+      captured_at: string;
+      verified: boolean;
+      verification_url: string;
+    }> = [];
+
+    for (const c of candidates) {
+      if (c.profile?.suspendedAt) continue;
+      const distance = hammingDistance(queryHash, c.perceptualHash!);
+      if (distance <= PHASH_MATCH_THRESHOLD) {
+        matches.push({
+          id: c.id,
+          distance,
+          word_code: threeWordCode(c.fileHash),
+          file_url: await getDisplayUrl(c.filePath),
+          file_hash: c.fileHash,
+          captured_at: c.capturedAt.toISOString(),
+          verified: c.verified,
+          verification_url: `${config.appBaseUrl}/verify/${c.id}`,
+        });
+      }
+    }
+
+    matches.sort((a, b) => a.distance - b.distance);
+    const topMatches = matches.slice(0, 10);
+
+    res.json({
+      query_hash: queryHash,
+      match_count: topMatches.length,
+      threshold: PHASH_MATCH_THRESHOLD,
+      matches: topMatches,
+    });
+  } catch (error) {
+    next(error);
+  }
+});

@@ -473,6 +473,7 @@ struct EmailConfirmationPendingView: View {
     @State private var resendCooldown = 0
     @State private var statusMessage: String?
     @State private var isError = false
+    @State private var isCheckingConfirmation = false
     
     private let becameActive = NotificationCenter.default
         .publisher(for: UIApplication.didBecomeActiveNotification)
@@ -504,6 +505,17 @@ struct EmailConfirmationPendingView: View {
             }
             
             VStack(spacing: 12) {
+                if isCheckingConfirmation {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Checking confirmation...")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .transition(.opacity)
+                }
+                
                 if let status = statusMessage {
                     Text(status)
                         .font(.caption)
@@ -534,6 +546,7 @@ struct EmailConfirmationPendingView: View {
             Spacer()
             
             Button {
+                AuthManager.shared.clearPendingCredentials()
                 onDismiss()
             } label: {
                 Text("Back to Sign In")
@@ -549,7 +562,15 @@ struct EmailConfirmationPendingView: View {
         }
         .padding(.horizontal)
         .onReceive(becameActive) { _ in
-            Task { try? await AuthManager.shared.refreshSession() }
+            checkConfirmation()
+        }
+    }
+    
+    private func checkConfirmation() {
+        isCheckingConfirmation = true
+        Task {
+            await AuthManager.shared.attemptPostConfirmationSignIn()
+            isCheckingConfirmation = false
         }
     }
     

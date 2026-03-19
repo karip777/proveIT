@@ -1,11 +1,14 @@
-# ProveIT Blockchain Verification Guide
+# ProveIT Verification Guide
 
 ## Overview
 
-ProveIT uses a dual verification system to prove that photos are authentic and untampered:
+ProveIT uses a multi-layered verification system to prove that photos are authentic and untampered:
 
-1. **SHA-256 Hashing** — A unique cryptographic fingerprint of every photo
-2. **Base L2 Blockchain** — An immutable public record that nobody can alter or delete
+1. **SHA-256 Hashing** — A unique cryptographic fingerprint of every photo (exact match)
+2. **Perceptual Hashing (pHash)** — A visual fingerprint that survives compression, screenshots, and resizing (fuzzy match)
+3. **Base L2 Blockchain** — An immutable public record that nobody can alter or delete
+4. **C2PA Content Credentials** — Industry-standard provenance metadata embedded in the image
+5. **Three-Word Code** — A human-readable lookup code derived from the SHA-256 hash (e.g., "ocean·bright·summit")
 
 Together, these allow anyone — journalists, editors, courts, the public — to independently verify that a photo is real, unmodified, and was captured at a specific time, without trusting ProveIT.
 
@@ -18,7 +21,7 @@ Together, these allow anyone — journalists, editors, courts, the public — to
 | Component | Role |
 |---|---|
 | **ProveIT iOS App** | Captures the photo, computes SHA-256 hash on-device, signs with device key |
-| **ProveIT Backend** | Verifies the device signature, embeds C2PA credentials, registers hash on blockchain |
+| **ProveIT Backend** | Verifies the device signature, computes pHash, embeds C2PA credentials, registers hash on blockchain |
 | **ProveITRegistry Smart Contract** | Solidity contract deployed on Base Sepolia (testnet). Stores hashes and metadata permanently |
 | **Base L2 Blockchain** | Ethereum Layer 2 network by Coinbase. Public, decentralized, immutable ledger |
 | **Basescan** | Public block explorer where anyone can read on-chain data |
@@ -51,10 +54,11 @@ When a user takes a photo with the ProveIT app:
 When the backend receives the upload:
 
 1. **Recomputes SHA-256** of the received file to verify integrity
-2. **Validates the device signature** to confirm the photo came from a real device
-3. **Embeds C2PA Content Credentials** into the image (a separate industry-standard provenance layer)
-4. **Stores the original file** alongside the C2PA-signed version (so the original can be downloaded for hash verification)
-5. **Saves the capture record** in the database with status `blockchainStatus: PENDING`
+2. **Computes a Perceptual Hash (pHash)** — a 64-bit visual fingerprint using DCT-based analysis. Unlike SHA-256, pHash produces similar values for visually similar images, surviving compression, screenshots, and resizing
+3. **Validates the device signature** to confirm the photo came from a real device
+4. **Embeds C2PA Content Credentials** into the image (a separate industry-standard provenance layer)
+5. **Stores the original file** alongside the C2PA-signed version (so the original can be downloaded for hash verification)
+6. **Saves the capture record** in the database with status `blockchainStatus: PENDING`
 
 ### Step 3: Blockchain Registration (Batch Worker)
 
@@ -79,13 +83,13 @@ Once confirmed, the smart contract stores an immutable record:
 
 ```
 CaptureRecord {
-    contentHash:      0xa43f150a...    // SHA-256 of the original photo
-    c2paManifestHash: 0x00000000...    // C2PA manifest hash (if available)
+    contentHash:      0xbba14660...    // SHA-256 of the original photo
+    c2paManifestHash: 0xd8630f52...    // C2PA manifest hash (if available)
     submitter:        0xFfa16c38...    // ProveIT's wallet address
-    capturedAt:       1710432180       // When the photo was taken (unix timestamp)
-    registeredAt:     1710432758       // When it was written to the blockchain
+    capturedAt:       1773753769       // When the photo was taken (unix timestamp)
+    registeredAt:     1773754480       // When it was written to the blockchain
     verified:         true             // ProveIT's verification passed
-    captureId:        "db2b494c-..."   // The capture's UUID
+    captureId:        "967bd45d-..."   // The capture's UUID
     devicePlatform:   "ios"            // Device type
 }
 ```
@@ -140,7 +144,7 @@ This record **cannot be modified or deleted** by anyone — not even ProveIT.
 3. Find the function **`isRegistered`**
 4. In the `contentHash` field, enter the SHA-256 hash with a `0x` prefix:
    ```
-   0xa43f150afb87e052dcbe59075ee6e1ed6bef419483e0ccd61ea9607fcfa5687e
+   0xbba146601ff759b3e4ba9253ce503423d21b705fe86f06825381fd7ce8cfef16
    ```
 5. Click **"Query"**
 
@@ -170,12 +174,12 @@ This confirms the photo's hash exists on the blockchain and passed ProveIT's ver
 
 **Expected result:**
 ```
-c2paManifestHash: 0x0000000000000000000000000000000000000000000000000000000000000000
+c2paManifestHash: 0xd8630f5278356c2cc6267e75bfbab4a51e0d4f71d23abaab3e1ddd6d6d7f81e5
 submitter:        0xFfa16c3819C0a14b61D1e590b67269FCe922Ba6B
-capturedAt:       1710432180  (= March 14, 2026 4:03 PM UTC)
-registeredAt:     1710432758  (= March 14, 2026 4:12 PM UTC)
+capturedAt:       1773753769  (= March 17, 2026 1:22 PM UTC)
+registeredAt:     1773754480  (= March 17, 2026 1:34 PM UTC)
 verified:         true
-captureId:        db2b494c-ec84-4aa5-96ba-e653c8bbb49b
+captureId:        967bd45d-3bb9-4455-8219-67c11a99e131
 devicePlatform:   ios
 ```
 
@@ -183,8 +187,8 @@ You can also use **`verifyCapture`** for a single-call verification:
 
 1. Find the function **`verifyCapture`**
 2. Enter:
-   - `contentHash`: `0xa43f150a...` (the SHA-256 with 0x prefix)
-   - `expectedCaptureId`: `db2b494c-ec84-4aa5-96ba-e653c8bbb49b`
+   - `contentHash`: `0xbba146601ff759b3e4ba9253ce503423d21b705fe86f06825381fd7ce8cfef16` (the SHA-256 with 0x prefix)
+   - `expectedCaptureId`: `967bd45d-3bb9-4455-8219-67c11a99e131`
    - `maxAge`: `0` (no age limit)
 3. Click **"Query"**
 
@@ -206,16 +210,99 @@ import { ethers } from 'ethers';
 const provider = new ethers.JsonRpcProvider('https://sepolia.base.org');
 const contract = new ethers.Contract(
   '0x97943baFE7C2800cE3A57C54ab60bF92d060619f',
-  ['function isRegistered(bytes32) view returns (bool, bool)'],
+  [
+    'function isRegistered(bytes32) view returns (bool exists, bool verified)',
+    'function getRecord(bytes32) view returns (bytes32, address, uint64, uint64, bool, string, string)',
+    'function verifyCapture(bytes32, string, uint256) view returns (bool valid, string reason)',
+  ],
   provider
 );
 
-const hash = '0xa43f150afb87e052dcbe59075ee6e1ed6bef419483e0ccd61ea9607fcfa5687e';
+const hash = '0xbba146601ff759b3e4ba9253ce503423d21b705fe86f06825381fd7ce8cfef16';
+
+// Level 2: Existence check
 const [exists, verified] = await contract.isRegistered(hash);
 console.log(`Exists: ${exists}, Verified: ${verified}`);
+
+// Level 3: Full record
+const record = await contract.getRecord(hash);
+console.log(`Capture ID: ${record[5]}, Device: ${record[6]}`);
+
+// Level 3: Single-call verification
+const [valid, reason] = await contract.verifyCapture(
+  hash, '967bd45d-3bb9-4455-8219-67c11a99e131', 0
+);
+console.log(`Valid: ${valid}, Reason: ${reason || 'passed'}`);
 ```
 
 No API key, no account, no authentication required. The blockchain is public.
+
+---
+
+## Reverse Image Lookup (pHash)
+
+### What It Is
+
+Perceptual hashing (pHash) computes a compact 64-bit visual fingerprint of an image. Unlike SHA-256 (which changes completely if a single pixel is altered), pHash produces *similar* values for *visually similar* images.
+
+This means you can find a ProveIT-verified original even if the image has been:
+- Compressed (e.g., saved as lower-quality JPEG)
+- Resized or cropped
+- Screenshotted from social media
+- Slightly color-adjusted
+
+### How It Works
+
+1. The image is resized to 32×32 grayscale (normalizes resolution)
+2. A 2D Discrete Cosine Transform (DCT) extracts dominant visual frequencies
+3. The top-left 8×8 block (lowest frequencies = overall structure) is thresholded against the median
+4. The result is a 64-bit hash encoded as a 16-character hex string
+
+### Comparing Images
+
+Two pHash values are compared using **Hamming distance** — the number of bits that differ:
+
+| Distance | Meaning |
+|---|---|
+| 0 | Identical or nearly identical images |
+| 1–10 | Visually similar (likely the same photo, different compression/size) |
+| 11–20 | Some visual similarity |
+| 21+ | Different images |
+
+ProveIT uses a threshold of **≤10 bits** to consider two images a match.
+
+### API: Search by Image
+
+```bash
+curl -X POST https://proveit-app.com/api/v1/search/by-image \
+  -F "image=@suspicious-photo.jpg"
+```
+
+**Response:**
+```json
+{
+  "query_hash": "a3b1c9d4e7f20815",
+  "match_count": 1,
+  "threshold": 10,
+  "matches": [
+    {
+      "id": "db2b494c-ec84-4aa5-96ba-e653c8bbb49b",
+      "distance": 2,
+      "word_code": "ocean·bright·summit",
+      "file_hash": "a43f150afb87e052...",
+      "captured_at": "2026-03-14T16:03:00.000Z",
+      "verified": true,
+      "verification_url": "https://proveit-app.com/verify/db2b494c-..."
+    }
+  ]
+}
+```
+
+Upload any image to find matching verified captures, even if the uploaded copy has been compressed or resized.
+
+### Privacy Note
+
+pHash encodes visual structure and is partially reversible (a blurry approximation of the image could be reconstructed). For this reason, pHash is **not computed or stored** for private/password-protected captures in future subscription tiers.
 
 ---
 
@@ -224,6 +311,7 @@ No API key, no account, no authentication required. The blockchain is public.
 | Data | Stored On-Chain | Stored Off-Chain (ProveIT DB) |
 |---|---|---|
 | SHA-256 hash | Yes | Yes |
+| Perceptual hash (pHash) | No | Yes |
 | C2PA manifest hash | Yes | Yes |
 | Capture timestamp | Yes | Yes |
 | Registration timestamp | Yes | Yes |
@@ -231,25 +319,27 @@ No API key, no account, no authentication required. The blockchain is public.
 | Capture ID (UUID) | Yes | Yes |
 | Device platform | Yes | Yes |
 | Submitter wallet address | Yes | No |
+| Three-word code | No | Yes (derived from SHA-256) |
 | **The actual photo** | **No** | **Yes (Supabase Storage)** |
 | User identity | No | Yes |
 | GPS location | No | Yes |
 | File size | No | Yes |
 
-The photo itself is never stored on the blockchain — only its cryptographic fingerprint. This keeps gas costs low while still providing full verification capability.
+The photo itself is never stored on the blockchain — only its cryptographic fingerprint. This keeps gas costs low while still providing full verification capability. The pHash is stored off-chain only, as a lookup mechanism — not a cryptographic proof.
 
 ---
 
 ## Trust Model
 
-| Verification Level | What You Trust |
-|---|---|
-| **No verification** | You trust whoever sent you the photo |
-| **Level 1 (SHA-256)** | You trust math (SHA-256 is a one-way function — if the hash matches, the file is identical) |
-| **Level 2 (Blockchain exists)** | You trust math + a public decentralized ledger that no single entity controls |
-| **Level 3 (Full record)** | Same as Level 2, plus you can verify the exact capture time, device, and verification status |
+| Verification Level | What You Trust | Use Case |
+|---|---|---|
+| **No verification** | You trust whoever sent you the photo | — |
+| **Reverse lookup (pHash)** | You trust ProveIT's database (fuzzy visual match) | "Is there a verified version of this image?" |
+| **Level 1 (SHA-256)** | You trust math (SHA-256 is a one-way function — if the hash matches, the file is identical) | "Is this the exact unmodified original?" |
+| **Level 2 (Blockchain exists)** | You trust math + a public decentralized ledger that no single entity controls | "Was this hash permanently recorded on a public blockchain?" |
+| **Level 3 (Full record)** | Same as Level 2, plus you can verify the exact capture time, device, and verification status | "When was this captured, and on what device?" |
 
-A journalist can state: *"I independently verified this photo's SHA-256 hash matches the hash registered on the Base blockchain at block 38,868,235, timestamped March 14, 2026 at 4:12 PM UTC. The record is publicly auditable at sepolia.basescan.org."*
+A journalist can state: *"I independently verified this photo's SHA-256 hash matches the hash registered on the Base blockchain at block 38,993,096, timestamped March 17, 2026 at 1:34 PM UTC. The transaction is publicly auditable at [sepolia.basescan.org/tx/0xb04aa8c4...](https://sepolia.basescan.org/tx/0xb04aa8c452aa7e31761a81ffb2a5f2a320a56ce6e67199fe076fc8b4fe0608bc)."*
 
 ---
 

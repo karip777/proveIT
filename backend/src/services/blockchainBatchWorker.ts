@@ -2,8 +2,25 @@ import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { blockchainService, BatchRegistrationItem } from './blockchain';
 
+const MAX_RETRIES = 3;
+const SUBMITTED_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
 let intervalHandle: ReturnType<typeof setInterval> | null = null;
 let isProcessing = false;
+
+async function recoverStuckSubmissions(): Promise<void> {
+  const cutoff = new Date(Date.now() - SUBMITTED_TIMEOUT_MS);
+  const result = await prisma.capture.updateMany({
+    where: {
+      blockchainStatus: 'SUBMITTED',
+      updatedAt: { lt: cutoff },
+    },
+    data: { blockchainStatus: 'PENDING' },
+  });
+  if (result.count > 0) {
+    console.log(`Recovered ${result.count} stuck SUBMITTED capture(s) back to PENDING`);
+  }
+}
 
 async function processBatch(): Promise<void> {
   if (isProcessing) return;
@@ -11,7 +28,10 @@ async function processBatch(): Promise<void> {
 
   try {
     const pending = await prisma.capture.findMany({
-      where: { blockchainStatus: 'PENDING' },
+      where: {
+        blockchainStatus: 'PENDING',
+        blockchainRetries: { lt: MAX_RETRIES },
+      },
       orderBy: { uploadedAt: 'asc' },
       take: config.blockchain.batchSize,
       select: {
@@ -20,6 +40,7 @@ async function processBatch(): Promise<void> {
         c2paManifestHash: true,
         capturedAt: true,
         verified: true,
+        blockchainRetries: true,
       },
     });
 
@@ -34,7 +55,6 @@ async function processBatch(): Promise<void> {
       devicePlatform: 'ios',
     }));
 
-    // Mark as SUBMITTED before sending the transaction
     const ids = pending.map((c) => c.id);
     await prisma.capture.updateMany({
       where: { id: { in: ids } },
@@ -49,9 +69,7 @@ async function processBatch(): Promise<void> {
         data: {
           blockchainTxHash: result.transactionHash,
           blockchainBlockNum: result.blockNumber,
-          blockchainTimestamp: result.blockNumber
-            ? new Date()
-            : null,
+          blockchainTimestamp: result.blockNumber ? new Date() : null,
           blockchainNetwork: config.blockchain.network,
           blockchainStatus: 'CONFIRMED',
         },
@@ -60,14 +78,21 @@ async function processBatch(): Promise<void> {
         `Blockchain batch: ${ids.length} capture(s) confirmed in tx ${result.transactionHash}`,
       );
     } else {
-      await prisma.capture.updateMany({
-        where: { id: { in: ids } },
-        data: { blockchainStatus: 'FAILED' },
-      });
-      console.warn(`Blockchain batch failed: ${result.error}`);
+      // Increment retry count; only mark FAILED after MAX_RETRIES
+      for (const cap of pending) {
+        const newRetries = (cap.blockchainRetries ?? 0) + 1;
+        await prisma.capture.update({
+          where: { id: cap.id },
+          data: {
+            blockchainRetries: newRetries,
+            blockchainStatus: newRetries >= MAX_RETRIES ? 'FAILED' : 'PENDING',
+          },
+        });
+      }
+      console.warn(`Blockchain batch failed (will retry): ${result.error}`);
     }
   } catch (error) {
-    console.error('Blockchain batch worker error:', error);
+    console.error('Blockchain batch worker error:', error instanceof Error ? error.message : error);
   } finally {
     isProcessing = false;
   }
@@ -80,8 +105,7 @@ export function startBatchWorker(): void {
     `Blockchain batch worker started (interval: ${config.blockchain.batchIntervalMs}ms, batch size: ${config.blockchain.batchSize})`,
   );
 
-  // Run once immediately to pick up any captures left PENDING from a prior crash
-  processBatch();
+  recoverStuckSubmissions().then(() => processBatch());
 
   intervalHandle = setInterval(processBatch, config.blockchain.batchIntervalMs);
 }

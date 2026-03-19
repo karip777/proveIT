@@ -122,6 +122,14 @@ test-results/
 playwright-report/
 
 # ============================================
+# Contracts / Hardhat
+# ============================================
+contracts/node_modules/
+contracts/artifacts/
+contracts/typechain-types/
+contracts/cache/
+
+# ============================================
 # Build Outputs
 # ============================================
 dist/

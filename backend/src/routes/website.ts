@@ -42,6 +42,9 @@ websiteRouter.get('/auth/confirmed', (req, res) => {
 // then embeds the session tokens in the page so the user can set a new password.
 
 websiteRouter.get('/auth/password-reset', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+
   const tokenHash = req.query.token_hash as string | undefined;
   const nonce = res.locals.cspNonce;
 
