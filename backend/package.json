@@ -28,6 +28,7 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@aws-sdk/client-cloudwatch": "^3.1012.0",
     "@contentauth/c2pa-node": "^0.5.0",
     "@contentauth/c2pa-types": "^0.4.1",
     "@prisma/client": "^5.15.0",

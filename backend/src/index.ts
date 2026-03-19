@@ -243,6 +243,10 @@ const server = app.listen(config.port, '0.0.0.0', async () => {
     const { startBatchWorker } = await import('./services/blockchainBatchWorker');
     startBatchWorker();
   }
+
+  // Start CloudWatch monitoring in production
+  const { startMonitoring } = await import('./services/monitoring');
+  startMonitoring();
 });
 
 // Graceful shutdown — close HTTP server and DB connections
@@ -253,6 +257,8 @@ const shutdown = () => {
       const { stopBatchWorker } = await import('./services/blockchainBatchWorker');
       stopBatchWorker();
     }
+    const { stopMonitoring } = await import('./services/monitoring');
+    stopMonitoring();
     await prisma.$disconnect();
     process.exit(0);
   });
