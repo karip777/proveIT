@@ -596,7 +596,9 @@ struct CameraView: View {
                 )
                 
             } catch {
+                #if DEBUG
                 print("Capture error: \(error)")
+                #endif
                 appState.showError("Failed to capture photo. Please try again.")
             }
             
@@ -631,7 +633,9 @@ struct CameraView: View {
                     successFeedback.notificationOccurred(.success)
                     
                 } catch {
+                    #if DEBUG
                     print("Recording error: \(error)")
+                    #endif
                     appState.showError("Failed to save video. Please try again.")
                 }
             }

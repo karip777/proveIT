@@ -115,7 +115,9 @@ final class VerificationService: ObservableObject {
             let fileName = "\(capture.id).\(capture.mediaType.fileExtension)"
             let mimeType = capture.mediaType.mimeType
             
+            #if DEBUG
             print("📤 Uploading \(capture.mediaType.rawValue) for verification (\(fileData.count / 1024 / 1024)MB)...")
+            #endif
             let response = try await apiClient.upload(
                 .uploadCapture,
                 fileData: fileData,
@@ -126,11 +128,12 @@ final class VerificationService: ObservableObject {
                 onProgress: nil
             )
             
+            #if DEBUG
             print("✅ Verification complete: \(response.capture.id)")
-
             if let warning = response.c2pa?.warning {
                 print("⚠️ C2PA: \(warning)")
             }
+            #endif
             
             // 5. Update local capture with verification info
             captureStore.updateCaptureStatus(
@@ -182,7 +185,9 @@ final class VerificationService: ObservableObject {
                 return ShareContent(videoURL: watermarkedURL)
             } catch {
                 // Fallback: share the original video without watermark
+                #if DEBUG
                 print("⚠️ Video watermarking failed: \(error.localizedDescription). Sharing original.")
+                #endif
                 return ShareContent(videoURL: videoURL)
             }
         } else {

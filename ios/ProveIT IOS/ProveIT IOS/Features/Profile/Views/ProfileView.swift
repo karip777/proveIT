@@ -339,7 +339,9 @@ final class ProfileViewModel: ObservableObject {
             totalCaptures = response.stats?.totalCaptures ?? 0
             verifiedCaptures = response.stats?.verifiedCaptures ?? 0
         } catch {
+            #if DEBUG
             print("Failed to load profile stats: \(error)")
+            #endif
         }
         
         isLoading = false

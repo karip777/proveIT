@@ -89,7 +89,9 @@ final class CameraManager: NSObject, ObservableObject {
             try audioSession.setCategory(.playAndRecord, options: [.defaultToSpeaker, .allowBluetooth])
             try audioSession.setActive(true)
         } catch {
+            #if DEBUG
             print("Audio session configuration error: \(error)")
+            #endif
         }
         
         captureSession.beginConfiguration()
@@ -220,7 +222,9 @@ final class CameraManager: NSObject, ObservableObject {
             
             device.unlockForConfiguration()
         } catch {
+            #if DEBUG
             print("Device configuration error: \(error)")
+            #endif
         }
         
         NotificationCenter.default.addObserver(
@@ -260,7 +264,9 @@ final class CameraManager: NSObject, ObservableObject {
                 
                 device.unlockForConfiguration()
             } catch {
+                #if DEBUG
                 print("Focus error: \(error)")
+                #endif
             }
         }
         
@@ -292,7 +298,9 @@ final class CameraManager: NSObject, ObservableObject {
                 device.setExposureTargetBias(clamped)
                 device.unlockForConfiguration()
             } catch {
+                #if DEBUG
                 print("Exposure error: \(error)")
+                #endif
             }
         }
     }
@@ -330,7 +338,9 @@ final class CameraManager: NSObject, ObservableObject {
                     self?.exposureOffset = 0
                 }
             } catch {
+                #if DEBUG
                 print("Reset focus error: \(error)")
+                #endif
             }
         }
     }
@@ -411,7 +421,9 @@ final class CameraManager: NSObject, ObservableObject {
                 device.videoZoomFactor = initialZoom
                 device.unlockForConfiguration()
             } catch {
+                #if DEBUG
                 print("Initial zoom error: \(error)")
+                #endif
             }
             return
         }
@@ -432,7 +444,9 @@ final class CameraManager: NSObject, ObservableObject {
             device.videoZoomFactor = initialZoom
             device.unlockForConfiguration()
         } catch {
+            #if DEBUG
             print("Initial zoom error: \(error)")
+            #endif
         }
     }
     
@@ -455,7 +469,9 @@ final class CameraManager: NSObject, ObservableObject {
                     self?.lastZoomFactor = clampedFactor
                 }
             } catch {
+                #if DEBUG
                 print("Zoom error: \(error)")
+                #endif
             }
         }
     }
@@ -587,7 +603,9 @@ final class CameraManager: NSObject, ObservableObject {
                     device.torchMode = self.flashMode == .on ? .on : .off
                     device.unlockForConfiguration()
                 } catch {
+                    #if DEBUG
                     print("Could not configure torch: \(error)")
+                    #endif
                 }
             }
             
@@ -763,12 +781,16 @@ extension CameraManager: AVCaptureFileOutputRecordingDelegate {
                     device.torchMode = .off
                     device.unlockForConfiguration()
                 } catch {
+                    #if DEBUG
                     print("Could not turn off torch: \(error)")
+                    #endif
                 }
             }
             
             if let error = error {
+                #if DEBUG
                 print("Recording error: \(error)")
+                #endif
                 self.videoContinuation?.resume(throwing: CameraError.recordingFailed)
                 self.videoContinuation = nil
                 return

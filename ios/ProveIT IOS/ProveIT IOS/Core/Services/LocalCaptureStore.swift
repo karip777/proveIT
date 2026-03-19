@@ -214,10 +214,14 @@ final class LocalCaptureStore: ObservableObject {
             captures.insert(capture, at: 0)
             saveMetadata()
             
+            #if DEBUG
             print("🎬 Saved video locally: \(id) (\(fileSize / 1024)KB, \(String(format: "%.1f", duration))s)")
+            #endif
             return capture
         } catch {
+            #if DEBUG
             print("❌ Failed to save video: \(error)")
+            #endif
             return nil
         }
     }
@@ -280,7 +284,9 @@ final class LocalCaptureStore: ObservableObject {
         }
         
         saveMetadata()
+        #if DEBUG
         print("✅ Updated capture \(id) status: \(status)")
+        #endif
     }
     
     /// Calculate SHA256 hash of a capture's file data (works for photos and videos)
@@ -421,7 +427,9 @@ final class LocalCaptureStore: ObservableObject {
         }
         
         captures = loaded
+        #if DEBUG
         print("📂 Loaded \(captures.count) local captures")
+        #endif
     }
     
     private func saveMetadata() {
@@ -477,7 +485,9 @@ final class LocalCaptureStore: ObservableObject {
         try? fileManager.copyItem(at: legacyMetadata, to: userMetadata)
         try? fileManager.removeItem(at: legacyMetadata)
         
+        #if DEBUG
         print("📂 Migrated \(legacyCaptures.count) captures to user-scoped directory")
+        #endif
     }
 }
 

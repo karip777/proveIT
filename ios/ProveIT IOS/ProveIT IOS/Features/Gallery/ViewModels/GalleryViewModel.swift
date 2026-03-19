@@ -91,7 +91,9 @@ final class GalleryViewModel: ObservableObject {
             
         } catch {
             currentPage -= 1
+            #if DEBUG
             print("Failed to load more captures: \(error)")
+            #endif
         }
         
         isLoading = false
