@@ -26,16 +26,57 @@ export function threeWordCode(hash: string): string {
  * Convert a hex SHA-256 hash string into an array of three words
  */
 export function threeWords(hash: string): [string, string, string] {
+  return threeWordsAtOffset(hash, 0);
+}
+
+/**
+ * Generate three words from a specific byte offset within the hash.
+ * Useful for generating alternative codes when the primary one collides.
+ * SHA-256 has 32 bytes so valid offsets are 0, 6, 12, 18, 24 (5 windows).
+ */
+export function threeWordsAtOffset(hash: string, byteOffset: number): [string, string, string] {
   const bytes = hexToBytes(hash);
-  if (bytes.length < 6) {
+  if (bytes.length < byteOffset + 6) {
     return ["unknown", "hash", "error"];
   }
 
-  const index1 = ((bytes[0] << 8) | bytes[1]) % WORD_LIST.length;
-  const index2 = ((bytes[2] << 8) | bytes[3]) % WORD_LIST.length;
-  const index3 = ((bytes[4] << 8) | bytes[5]) % WORD_LIST.length;
+  const b = byteOffset;
+  const index1 = ((bytes[b] << 8) | bytes[b + 1]) % WORD_LIST.length;
+  const index2 = ((bytes[b + 2] << 8) | bytes[b + 3]) % WORD_LIST.length;
+  const index3 = ((bytes[b + 4] << 8) | bytes[b + 5]) % WORD_LIST.length;
 
   return [WORD_LIST[index1], WORD_LIST[index2], WORD_LIST[index3]];
+}
+
+/**
+ * Maximum byte offsets for fallback word-code generation from a SHA-256 hash.
+ * Each window is 6 bytes wide; SHA-256 = 32 bytes → 5 non-overlapping windows.
+ */
+const WORD_CODE_OFFSETS = [0, 6, 12, 18, 24];
+
+/**
+ * Generate a unique three-word code for a hash, checking for collisions.
+ * Tries up to 5 different byte windows from the SHA-256 hash.
+ * @param hash Hex-encoded SHA-256 hash
+ * @param existsCheck Async function that returns true if a word code is already taken
+ * @returns A unique three-word code string
+ */
+export async function uniqueThreeWordCode(
+  hash: string,
+  existsCheck: (code: string) => Promise<boolean>
+): Promise<string> {
+  for (const offset of WORD_CODE_OFFSETS) {
+    const code = threeWordsAtOffset(hash, offset).join("·");
+    if (!(await existsCheck(code))) return code;
+  }
+  // Extremely unlikely: all 5 windows collided. Append a disambiguator.
+  const base = threeWordCode(hash);
+  let suffix = 2;
+  while (await existsCheck(`${base}·${suffix}`)) {
+    suffix++;
+    if (suffix > 99) break;
+  }
+  return `${base}·${suffix}`;
 }
 
 function hexToBytes(hex: string): number[] {

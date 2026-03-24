@@ -1,7 +1,7 @@
 /**
  * CloudWatch custom metrics for ProveIT production monitoring.
  * Publishes wallet balance, batch worker stats, and API health metrics.
- * Only active when MONITORING_ENABLED=true and AWS SDK is available.
+ * Only active in production (NODE_ENV=production) and when AWS SDK is available.
  */
 
 import { config } from '../config';

@@ -22,45 +22,54 @@ async function recoverStuckSubmissions(): Promise<void> {
   }
 }
 
+/**
+ * Atomically claim a batch of PENDING captures by flipping them to SUBMITTED
+ * in a single query. Returns only the rows this instance actually claimed,
+ * preventing two ECS tasks from grabbing the same captures.
+ */
+async function claimPendingBatch() {
+  const claimed: Array<{
+    id: string;
+    file_hash: string;
+    c2pa_manifest_hash: string | null;
+    captured_at: Date;
+    verified: boolean;
+    blockchain_retries: number;
+  }> = await prisma.$queryRaw`
+    UPDATE captures
+    SET blockchain_status = 'SUBMITTED', updated_at = NOW()
+    WHERE id IN (
+      SELECT id FROM captures
+      WHERE blockchain_status = 'PENDING'
+        AND blockchain_retries < ${MAX_RETRIES}
+      ORDER BY uploaded_at ASC
+      LIMIT ${config.blockchain.batchSize}
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id, file_hash, c2pa_manifest_hash, captured_at, verified, blockchain_retries
+  `;
+  return claimed;
+}
+
 async function processBatch(): Promise<void> {
   if (isProcessing) return;
   isProcessing = true;
 
   try {
-    const pending = await prisma.capture.findMany({
-      where: {
-        blockchainStatus: 'PENDING',
-        blockchainRetries: { lt: MAX_RETRIES },
-      },
-      orderBy: { uploadedAt: 'asc' },
-      take: config.blockchain.batchSize,
-      select: {
-        id: true,
-        fileHash: true,
-        c2paManifestHash: true,
-        capturedAt: true,
-        verified: true,
-        blockchainRetries: true,
-      },
-    });
+    await recoverStuckSubmissions();
+    const claimed = await claimPendingBatch();
+    if (claimed.length === 0) return;
 
-    if (pending.length === 0) return;
-
-    const items: BatchRegistrationItem[] = pending.map((c) => ({
-      contentHash: c.fileHash,
-      c2paManifestHash: c.c2paManifestHash || undefined,
-      capturedAt: c.capturedAt,
+    const items: BatchRegistrationItem[] = claimed.map((c) => ({
+      contentHash: c.file_hash,
+      c2paManifestHash: c.c2pa_manifest_hash || undefined,
+      capturedAt: c.captured_at,
       verified: c.verified,
       captureId: c.id,
       devicePlatform: 'ios',
     }));
 
-    const ids = pending.map((c) => c.id);
-    await prisma.capture.updateMany({
-      where: { id: { in: ids } },
-      data: { blockchainStatus: 'SUBMITTED' },
-    });
-
+    const ids = claimed.map((c) => c.id);
     const result = await blockchainService.registerCaptureBatch(items);
 
     if (result.success) {
@@ -78,9 +87,8 @@ async function processBatch(): Promise<void> {
         `Blockchain batch: ${ids.length} capture(s) confirmed in tx ${result.transactionHash}`,
       );
     } else {
-      // Increment retry count; only mark FAILED after MAX_RETRIES
-      for (const cap of pending) {
-        const newRetries = (cap.blockchainRetries ?? 0) + 1;
+      for (const cap of claimed) {
+        const newRetries = (cap.blockchain_retries ?? 0) + 1;
         await prisma.capture.update({
           where: { id: cap.id },
           data: {
@@ -101,13 +109,17 @@ async function processBatch(): Promise<void> {
 export function startBatchWorker(): void {
   if (intervalHandle) return;
 
+  // Random jitter (0-15s) so multiple ECS tasks don't all fire at the same instant
+  const jitterMs = Math.floor(Math.random() * 15_000);
+
   console.log(
-    `Blockchain batch worker started (interval: ${config.blockchain.batchIntervalMs}ms, batch size: ${config.blockchain.batchSize})`,
+    `Blockchain batch worker started (interval: ${config.blockchain.batchIntervalMs}ms, jitter: ${jitterMs}ms, batch size: ${config.blockchain.batchSize})`,
   );
 
-  recoverStuckSubmissions().then(() => processBatch());
-
-  intervalHandle = setInterval(processBatch, config.blockchain.batchIntervalMs);
+  setTimeout(() => {
+    processBatch();
+    intervalHandle = setInterval(processBatch, config.blockchain.batchIntervalMs);
+  }, jitterMs);
 }
 
 export function stopBatchWorker(): void {

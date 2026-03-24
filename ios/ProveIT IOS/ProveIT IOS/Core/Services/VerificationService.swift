@@ -164,37 +164,36 @@ final class VerificationService: ObservableObject {
     /// Generate a shareable verification link
     func getShareableLink(for capture: LocalCapture) -> URL? {
         guard let verificationId = capture.verificationId else { return nil }
-        return URL(string: "https://proveit.app/verify/\(verificationId)")
+        return URL(string: "https://proveit-app.com/verify/\(verificationId)")
     }
     
     /// Generate share content for a verified capture.
-    /// For photos: returns a watermarked image.
-    /// For videos: returns a watermarked video file URL.
+    /// For photos: returns a watermarked image + verification URL.
+    /// For videos: returns a watermarked video file URL + verification URL.
     func getShareContent(for capture: LocalCapture) async -> ShareContent? {
         guard capture.status == .verified,
               let hash = capture.fileHash else { return nil }
-        
+
+        let verifyURL = getShareableLink(for: capture)
+
         if capture.isVideo {
-            // Video: burn watermark onto the video file and share the video
             guard let videoURL = captureStore.getVideoURL(for: capture) else { return nil }
             do {
                 let watermarkedURL = try await VideoWatermarkRenderer.watermarkVideo(
                     sourceURL: videoURL,
                     hash: hash
                 )
-                return ShareContent(videoURL: watermarkedURL)
+                return ShareContent(text: "Verified by ProveIT", url: verifyURL, videoURL: watermarkedURL)
             } catch {
-                // Fallback: share the original video without watermark
                 #if DEBUG
-                print("⚠️ Video watermarking failed: \(error.localizedDescription). Sharing original.")
+                print("Video watermarking failed: \(error.localizedDescription). Sharing original.")
                 #endif
-                return ShareContent(videoURL: videoURL)
+                return ShareContent(text: "Verified by ProveIT", url: verifyURL, videoURL: videoURL)
             }
         } else {
-            // Photo: burn watermark onto the image
             guard let originalImage = captureStore.getImage(for: capture) else { return nil }
             let watermarkedImage = WatermarkRenderer.watermark(image: originalImage, hash: hash)
-            return ShareContent(image: watermarkedImage)
+            return ShareContent(text: "Verified by ProveIT", url: verifyURL, image: watermarkedImage)
         }
     }
     

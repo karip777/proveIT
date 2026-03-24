@@ -77,11 +77,14 @@ describe('GET /api/v1/users/me', () => {
   });
 });
 
-describe('DELETE /api/v1/users/me (soft delete)', () => {
-  it('soft-deletes the account on valid password', async () => {
+describe('DELETE /api/v1/users/me (account deletion)', () => {
+  it('deletes account, orphans verified captures, removes unverified', async () => {
     const { userId } = mockAuthenticatedUser();
 
-    prismaMock.$transaction.mockResolvedValue([{}, {}, {}]);
+    prismaMock.capture.findMany.mockResolvedValue([
+      { filePath: 'captures/user/unverified.jpg' },
+    ]);
+    prismaMock.$transaction.mockResolvedValue([{}, {}, {}, {}, {}]);
     supabaseAdminMock.auth.admin.deleteUser.mockResolvedValue({ data: {}, error: null });
 
     const res = await request(app)

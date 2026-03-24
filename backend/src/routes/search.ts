@@ -13,6 +13,19 @@ import { authenticate } from '../middleware/auth';
 
 export const searchRouter = Router();
 
+function validateImageMagicBytes(buffer: Buffer, mime: string): boolean {
+  if (buffer.length < 12) return false;
+  if (mime === 'image/jpeg') return buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF;
+  if (mime === 'image/png') return buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47;
+  if (mime === 'image/webp') return buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+  if (mime === 'image/heic' || mime === 'image/heif') {
+    if (buffer.toString('ascii', 4, 8) !== 'ftyp') return false;
+    const brand = buffer.toString('ascii', 8, 12);
+    return ['heic', 'heix', 'mif1', 'hevc', 'hevx'].includes(brand);
+  }
+  return false;
+}
+
 const ALLOWED_IMAGE_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -42,6 +55,11 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
   try {
     if (!req.file) {
       res.status(400).json({ error: 'No image file provided' });
+      return;
+    }
+
+    if (!validateImageMagicBytes(req.file.buffer, req.file.mimetype)) {
+      res.status(400).json({ error: 'File content does not match declared type' });
       return;
     }
 

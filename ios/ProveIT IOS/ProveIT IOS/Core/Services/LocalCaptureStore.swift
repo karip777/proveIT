@@ -159,19 +159,15 @@ final class LocalCaptureStore: ObservableObject {
         // Cache the thumbnail immediately for instant grid display
         thumbnailCache.setObject(thumbnail, forKey: id as NSString)
         
-        // Insert into array and mark as write-pending
+        // Insert into in-memory array immediately for UI, but defer metadata persistence
         captures.insert(capture, at: 0)
-        captures[0].isWritePending = true
-        saveMetadata()
         
-        // Write the full-res file and thumbnail to disk on a background queue
+        // Write file to disk BEFORE persisting metadata to avoid orphaned references on crash
         LocalCaptureStore.ioQueue.async { [weak self] in
             try? fileData.write(to: imagePath, options: .atomic)
             self?.saveThumbnailToDisk(id: id, image: thumbnail)
             Task { @MainActor [weak self] in
-                if let idx = self?.captures.firstIndex(where: { $0.id == id }) {
-                    self?.captures[idx].isWritePending = false
-                }
+                self?.saveMetadata()
             }
         }
         

@@ -6,6 +6,7 @@ import { validateRequest } from '../middleware/validation';
 import { createClient } from '@supabase/supabase-js';
 import { upsertUserProfile, supabaseAdmin } from '../lib/supabase';
 import { ApiError } from '../lib/errors';
+import { deleteFiles } from '../lib/storage';
 import { config } from '../config';
 
 export const usersRouter = Router();
@@ -299,11 +300,17 @@ usersRouter.get('/me/devices', async (req, res, next) => {
  * Delete user account
  * DELETE /users/me
  *
- * Requires password verification. The profile is soft-deleted
- * (deletedAt set) so admin retains access for auditing. Verified
- * captures remain publicly verifiable but attribution is removed.
- * The Supabase auth user is hard-deleted so the user cannot log in.
- * Local captures are expected to be wiped by the client.
+ * Requires password verification. Performs:
+ *   1. Deletes unverified captures (files + DB records) — no reason to keep them
+ *   2. Orphans verified captures — nulls userId, strips attribution and pHash,
+ *      but preserves the public proof (hash, word code, blockchain record)
+ *   3. Wipes profile PII (display name, avatar) and soft-deletes the row
+ *   4. Deletes all devices and admin sessions
+ *   5. Hard-deletes the Supabase auth user (cannot log in again)
+ *
+ * Verified captures remain publicly verifiable because the user explicitly
+ * chose to publish each one. Apple requires deletion of account and personal
+ * data, not public records the user voluntarily created.
  */
 usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res, next) => {
   try {
@@ -329,17 +336,35 @@ usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res,
 
     await ephemeral.auth.signOut().catch(() => {});
 
+    // Fetch unverified capture file paths so we can delete their storage files
+    const unverifiedCaptures = await prisma.capture.findMany({
+      where: { userId, verified: false },
+      select: { filePath: true },
+    });
+
+    // Delete unverified capture files from storage (best-effort)
+    if (unverifiedCaptures.length > 0) {
+      const paths = unverifiedCaptures.map((c) => c.filePath);
+      await deleteFiles(paths).catch((err) => {
+        console.error(`Storage cleanup failed for user ${userId}:`, err instanceof Error ? err.message : err);
+      });
+    }
+
     await prisma.$transaction([
-      // Strip public attribution from all captures
+      // Hard-delete unverified captures — files already removed above
+      prisma.capture.deleteMany({ where: { userId, verified: false } }),
+      // Orphan verified captures — proof stays public, person is gone
       prisma.capture.updateMany({
-        where: { userId },
-        data: { showAttribution: false },
+        where: { userId, verified: true },
+        data: { userId: null, showAttribution: false, perceptualHash: null, deviceId: null },
       }),
-      // Soft-delete the profile — data preserved for admin audit
+      // Wipe profile PII, soft-delete for audit trail
       prisma.profile.update({
         where: { id: userId },
-        data: { deletedAt: new Date() },
+        data: { deletedAt: new Date(), displayName: null, avatarUrl: null },
       }),
+      // Delete all registered devices
+      prisma.device.deleteMany({ where: { userId } }),
       // Purge any active admin sessions
       prisma.adminSession.deleteMany({ where: { userId } }),
     ]);

@@ -12,7 +12,7 @@ import { Prisma } from '@prisma/client';
 import crypto from 'crypto';
 import { signImage, isC2PAEnabled } from '../services/c2pa';
 import { verifyAssertion } from '../services/appAttest';
-import { threeWordCode } from '../lib/hashWordMapper';
+import { uniqueThreeWordCode } from '../lib/hashWordMapper';
 import { blockchainService } from '../services/blockchain';
 import { computePerceptualHash } from '../services/imageFingerprint';
 
@@ -488,6 +488,12 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       await uploadFile(req.file.buffer, originalPath, req.file.mimetype);
     }
     
+    // Generate a collision-resistant three-word code
+    const wordCode = await uniqueThreeWordCode(serverHash, async (code) => {
+      const existing = await prisma.capture.findFirst({ where: { wordCode: code }, select: { id: true } });
+      return existing !== null;
+    });
+
     // Create capture record in database
     const capture = await prisma.capture.create({
       data: {
@@ -505,7 +511,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         showAttribution,
         latitude,
         longitude,
-        wordCode: threeWordCode(serverHash),
+        wordCode,
         perceptualHash,
         c2paEnabled,
         c2paManifestHash,

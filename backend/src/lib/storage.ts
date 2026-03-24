@@ -43,6 +43,20 @@ export async function deleteFile(path: string): Promise<void> {
 }
 
 /**
+ * Delete multiple files from Supabase Storage in a single request.
+ */
+export async function deleteFiles(paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  const { error } = await supabaseAdmin.storage
+    .from(BUCKET)
+    .remove(paths);
+
+  if (error) {
+    throw new Error(`Storage batch delete failed: ${error.message}`);
+  }
+}
+
+/**
  * Generate a short-lived signed URL for displaying a file (2 hour default).
  * Use this instead of public URLs so the bucket can remain private.
  */
@@ -108,6 +122,42 @@ export function getOriginalFilePath(signedPath: string): string {
   const dotIdx = signedPath.lastIndexOf('.');
   if (dotIdx === -1) return `${signedPath}.original`;
   return `${signedPath.slice(0, dotIdx)}.original${signedPath.slice(dotIdx)}`;
+}
+
+/**
+ * Delete all files under a user's captures directory.
+ * Lists files in batches and removes them. Errors are logged but not thrown
+ * so that account deletion can proceed even if some files fail to delete.
+ */
+export async function deleteUserFiles(userId: string): Promise<number> {
+  const prefix = `captures/${userId}`;
+  let deleted = 0;
+  let offset = 0;
+  const batchSize = 100;
+
+  while (true) {
+    const { data, error } = await supabaseAdmin.storage
+      .from(BUCKET)
+      .list(prefix, { limit: batchSize, offset });
+
+    if (error || !data || data.length === 0) break;
+
+    const paths = data.map((f) => `${prefix}/${f.name}`);
+    const { error: removeError } = await supabaseAdmin.storage
+      .from(BUCKET)
+      .remove(paths);
+
+    if (removeError) {
+      console.error(`Failed to delete ${paths.length} files for user ${userId}:`, removeError.message);
+    } else {
+      deleted += paths.length;
+    }
+
+    if (data.length < batchSize) break;
+    offset += batchSize;
+  }
+
+  return deleted;
 }
 
 /**

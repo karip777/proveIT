@@ -85,7 +85,8 @@ aws cloudwatch put-metric-alarm "${PROFILE[@]}" \
   --threshold 0 \
   --comparison-operator GreaterThanThreshold \
   --treat-missing-data notBreaching \
-  --alarm-actions "$TOPIC_ARN"
+  --alarm-actions "$TOPIC_ARN" \
+  --ok-actions "$TOPIC_ARN"
 echo "  ✓ proveit-blockchain-failures (any FAILED captures)"
 
 # ── 3. Blockchain pending backlog > 50 ───────────────────────────
@@ -101,7 +102,8 @@ aws cloudwatch put-metric-alarm "${PROFILE[@]}" \
   --threshold 50 \
   --comparison-operator GreaterThanThreshold \
   --treat-missing-data notBreaching \
-  --alarm-actions "$TOPIC_ARN"
+  --alarm-actions "$TOPIC_ARN" \
+  --ok-actions "$TOPIC_ARN"
 echo "  ✓ proveit-blockchain-pending-backlog (> 50 pending for 15 min)"
 
 # ── 4. ECS CPU utilization > 80% ────────────────────────────────
@@ -117,7 +119,8 @@ aws cloudwatch put-metric-alarm "${PROFILE[@]}" \
   --threshold 80 \
   --comparison-operator GreaterThanThreshold \
   --treat-missing-data notBreaching \
-  --alarm-actions "$TOPIC_ARN"
+  --alarm-actions "$TOPIC_ARN" \
+  --ok-actions "$TOPIC_ARN"
 echo "  ✓ proveit-ecs-cpu-high (> 80% for 15 min)"
 
 # ── 5. ECS Memory utilization > 85% ─────────────────────────────
@@ -133,7 +136,8 @@ aws cloudwatch put-metric-alarm "${PROFILE[@]}" \
   --threshold 85 \
   --comparison-operator GreaterThanThreshold \
   --treat-missing-data notBreaching \
-  --alarm-actions "$TOPIC_ARN"
+  --alarm-actions "$TOPIC_ARN" \
+  --ok-actions "$TOPIC_ARN"
 echo "  ✓ proveit-ecs-memory-high (> 85% for 15 min)"
 
 # ── 6. ALB 5xx errors > 10 in 5 minutes ─────────────────────────
@@ -149,7 +153,8 @@ aws cloudwatch put-metric-alarm "${PROFILE[@]}" \
   --threshold 10 \
   --comparison-operator GreaterThanThreshold \
   --treat-missing-data notBreaching \
-  --alarm-actions "$TOPIC_ARN"
+  --alarm-actions "$TOPIC_ARN" \
+  --ok-actions "$TOPIC_ARN"
 echo "  ✓ proveit-alb-5xx-errors (> 10 in 5 min)"
 
 # ── 7. ALB unhealthy targets ────────────────────────────────────
@@ -165,7 +170,8 @@ aws cloudwatch put-metric-alarm "${PROFILE[@]}" \
   --threshold 1 \
   --comparison-operator GreaterThanOrEqualToThreshold \
   --treat-missing-data notBreaching \
-  --alarm-actions "$TOPIC_ARN"
+  --alarm-actions "$TOPIC_ARN" \
+  --ok-actions "$TOPIC_ARN"
 echo "  ✓ proveit-alb-target-unhealthy (any unhealthy target for 3 min)"
 
 # ── 8. ECS running task count drops below desired ────────────────
@@ -181,7 +187,8 @@ aws cloudwatch put-metric-alarm "${PROFILE[@]}" \
   --threshold 1 \
   --comparison-operator LessThanThreshold \
   --treat-missing-data breaching \
-  --alarm-actions "$TOPIC_ARN"
+  --alarm-actions "$TOPIC_ARN" \
+  --ok-actions "$TOPIC_ARN"
 echo "  ✓ proveit-ecs-task-count-low (< 1 running for 5 min)"
 
 echo ""

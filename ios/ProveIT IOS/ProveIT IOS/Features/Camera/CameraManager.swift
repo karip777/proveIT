@@ -5,6 +5,7 @@ import Combine
 import CoreMedia
 import ImageIO
 import AVFAudio
+import UniformTypeIdentifiers
 
 struct CaptureResult {
     let fileData: Data
@@ -698,22 +699,31 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         return UIImage(cgImage: cgThumb)
     }
     
-    /// Mirror image data horizontally for front camera captures so the saved photo
-    /// matches what the user saw in the preview (like a mirror).
+    /// Mirror JPEG data horizontally for front camera captures so the saved photo
+    /// matches what the user saw in the preview. Uses CGImage orientation to avoid
+    /// decoding and re-encoding the full JPEG (prevents double-compression artifacts).
     private static func mirrorImageHorizontally(_ data: Data) -> Data? {
-        guard let original = UIImage(data: data) else { return nil }
-        
-        let size = original.size
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.0
-        let renderer = UIGraphicsImageRenderer(size: size, format: format)
-        let mirrored = renderer.image { ctx in
-            let context = ctx.cgContext
-            context.translateBy(x: size.width, y: 0)
-            context.scaleBy(x: -1, y: 1)
-            original.draw(in: CGRect(origin: .zero, size: size))
-        }
-        return mirrored.jpegData(compressionQuality: 0.92)
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+
+        // Copy EXIF/metadata from the original
+        let sourceProperties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let uti = CGImageSourceGetType(source) ?? (UTType.jpeg.identifier as CFString)
+
+        let mirrored = UIImage(cgImage: cgImage, scale: 1.0, orientation: .upMirrored)
+
+        // Re-encode once via CGImageDestination to preserve metadata
+        let output = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(output, uti, 1, nil),
+              let finalCG = mirrored.cgImage else { return nil }
+
+        var properties: [CFString: Any] = sourceProperties ?? [:]
+        // Preserve JPEG quality — 0.95 matches the camera's output quality
+        properties[kCGImageDestinationLossyCompressionQuality] = 0.95
+
+        CGImageDestinationAddImage(dest, finalCG, properties as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return output as Data
     }
     
     nonisolated func photoOutput(

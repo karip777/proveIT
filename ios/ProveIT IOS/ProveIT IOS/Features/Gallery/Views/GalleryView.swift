@@ -641,7 +641,9 @@ extension LocalCaptureDetailView {
             if let image = content.image {
                 items.append(image)
             }
-            if let text = content.text {
+            if let url = content.url {
+                items.append(url)
+            } else if let text = content.text {
                 items.append(text)
             }
             

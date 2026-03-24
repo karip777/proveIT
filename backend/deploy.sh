@@ -97,14 +97,42 @@ else
   echo "→ Skipping build (--skip-build)"
 fi
 
-# ── Step 4: Force new ECS deployment ────────────────────────────────
+# ── Step 4: Register new task definition with updated image ─────────
+echo ""
+echo "→ Fetching current task definition..."
+TASK_FAMILY="proveit-backend"
+
+CURRENT_TASK=$(aws ecs describe-task-definition \
+  --region "$AWS_REGION" "${PROFILE_FLAG[@]}" \
+  --task-definition "$TASK_FAMILY" \
+  --query 'taskDefinition' \
+  --output json)
+
+NEW_TASK=$(echo "$CURRENT_TASK" | python3 -c "
+import sys, json
+td = json.load(sys.stdin)
+td['containerDefinitions'][0]['image'] = '${FULL_IMAGE}'
+out = {k: td[k] for k in ('family','taskRoleArn','executionRoleArn','networkMode',
+  'containerDefinitions','requiresCompatibilities','cpu','memory','runtimePlatform') if k in td}
+json.dump(out, sys.stdout)
+")
+
+REVISION=$(echo "$NEW_TASK" | aws ecs register-task-definition \
+  --region "$AWS_REGION" "${PROFILE_FLAG[@]}" \
+  --cli-input-json file:///dev/stdin \
+  --query 'taskDefinition.revision' \
+  --output text)
+
+echo "✓ Registered task definition revision: ${TASK_FAMILY}:${REVISION}"
+
+# ── Step 5: Deploy new revision to ECS ────────────────────────────────
 echo ""
 echo "→ Updating ECS service (forcing new deployment)..."
 aws ecs update-service \
   --region "$AWS_REGION" "${PROFILE_FLAG[@]}" \
   --cluster "$ECS_CLUSTER" \
   --service "$ECS_SERVICE" \
-  --task-definition proveit-backend \
+  --task-definition "${TASK_FAMILY}:${REVISION}" \
   --force-new-deployment \
   --query 'service.deployments[0].{status:status,desired:desiredCount,running:runningCount}' \
   --output table
@@ -112,7 +140,7 @@ aws ecs update-service \
 echo ""
 echo "✓ Deployment triggered. Monitoring..."
 
-# ── Step 5: Wait for deployment to stabilize ────────────────────────
+# ── Step 6: Wait for deployment to stabilize ────────────────────────
 echo "→ Waiting for service to stabilize (this may take 2-5 minutes)..."
 aws ecs wait services-stable \
   --region "$AWS_REGION" "${PROFILE_FLAG[@]}" \

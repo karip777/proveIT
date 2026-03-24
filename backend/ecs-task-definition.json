@@ -22,8 +22,7 @@
         }
       ],
       "environment": [
-        { "name": "PORT", "value": "3000" },
-        { "name": "RUN_MIGRATIONS", "value": "true" }
+        { "name": "PORT", "value": "3000" }
       ],
       "secrets": [
         { "name": "NODE_ENV", "valueFrom": "${SECRET_ARN}:NODE_ENV::" },

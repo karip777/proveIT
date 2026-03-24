@@ -5,6 +5,7 @@ import { getDisplayUrl, getSignedUrl, getOriginalFilePath, fileExists } from '..
 import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
 import { isValidUuid } from '../lib/errors';
+import { blockchainService } from '../services/blockchain';
 
 // ==================== HTML Verification Page ====================
 // Mounted at /verify/:id (app-level, serves HTML)
@@ -100,6 +101,11 @@ verifyPageRouter.get('/:id', async (req, res) => {
         c2paClaimGenerator: true,
         c2paCertIssuer: true,
         c2paTimestamp: true,
+        blockchainStatus: true,
+        blockchainTxHash: true,
+        blockchainBlockNum: true,
+        blockchainNetwork: true,
+        blockchainTimestamp: true,
         profile: {
           select: {
             username: true,
@@ -141,6 +147,11 @@ verifyPageRouter.get('/:id', async (req, res) => {
       ? (capture.profile.username || undefined)
       : undefined;
 
+    const blockchainNetwork = capture.blockchainNetwork || config.blockchain.network;
+    const explorerBaseUrl = blockchainNetwork === 'base-mainnet'
+      ? 'https://basescan.org'
+      : 'https://sepolia.basescan.org';
+
     res.send(renderVerificationPage({
       id: capture.id,
       wordCode,
@@ -162,6 +173,16 @@ verifyPageRouter.get('/:id', async (req, res) => {
         claimGenerator: capture.c2paClaimGenerator || undefined,
         certIssuer: capture.c2paCertIssuer || undefined,
         timestamp: capture.c2paTimestamp || undefined,
+      } : undefined,
+      blockchain: capture.blockchainStatus === 'CONFIRMED' && capture.blockchainTxHash ? {
+        txHash: capture.blockchainTxHash,
+        blockNumber: capture.blockchainBlockNum || undefined,
+        network: blockchainNetwork,
+        explorerUrl: `${explorerBaseUrl}/tx/${capture.blockchainTxHash}`,
+        timestamp: capture.blockchainTimestamp || undefined,
+      } : capture.blockchainStatus === 'PENDING' || capture.blockchainStatus === 'SUBMITTED' ? {
+        status: 'pending',
+        network: blockchainNetwork,
       } : undefined,
       cspNonce: res.locals.cspNonce,
     }));
@@ -202,6 +223,11 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         c2paClaimGenerator: true,
         c2paCertIssuer: true,
         c2paTimestamp: true,
+        blockchainStatus: true,
+        blockchainTxHash: true,
+        blockchainBlockNum: true,
+        blockchainNetwork: true,
+        blockchainTimestamp: true,
         profile: {
           select: { suspendedAt: true },
         },
@@ -234,6 +260,22 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
     const lat = capture.latitude !== null ? Math.round(capture.latitude * 100) / 100 : null;
     const lng = capture.longitude !== null ? Math.round(capture.longitude * 100) / 100 : null;
 
+    const bcNetwork = capture.blockchainNetwork || config.blockchain.network;
+    const bcExplorerBase = bcNetwork === 'base-mainnet'
+      ? 'https://basescan.org'
+      : 'https://sepolia.basescan.org';
+
+    // Live on-chain verification (non-blocking — falls back to DB status on RPC error)
+    let onChainVerified: boolean | null = null;
+    if (capture.blockchainStatus === 'CONFIRMED' && blockchainService.isReadEnabled()) {
+      try {
+        const onChain = await blockchainService.verifyOnChain(capture.fileHash, capture.id);
+        onChainVerified = onChain.exists && onChain.verified;
+      } catch {
+        // Non-fatal: RPC might be temporarily unreachable
+      }
+    }
+
     res.json({
       id: capture.id,
       word_code: wordCode,
@@ -254,6 +296,15 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         cert_issuer: capture.c2paCertIssuer,
         signed_at: capture.c2paTimestamp?.toISOString() || null,
       } : { enabled: false },
+      blockchain: {
+        status: capture.blockchainStatus.toLowerCase(),
+        tx_hash: capture.blockchainTxHash || null,
+        block_number: capture.blockchainBlockNum || null,
+        network: bcNetwork,
+        explorer_url: capture.blockchainTxHash ? `${bcExplorerBase}/tx/${capture.blockchainTxHash}` : null,
+        registered_at: capture.blockchainTimestamp?.toISOString() || null,
+        on_chain_verified: onChainVerified,
+      },
       verification_checks: capture.verificationLog.map((log) => ({
         check: log.checkName,
         passed: log.passed,
@@ -288,6 +339,14 @@ interface VerificationPageData {
     claimGenerator?: string;
     certIssuer?: string;
     timestamp?: Date;
+  };
+  blockchain?: {
+    txHash?: string;
+    blockNumber?: number;
+    network: string;
+    explorerUrl?: string;
+    timestamp?: Date;
+    status?: string;
   };
   cspNonce?: string;
 }
@@ -404,6 +463,57 @@ function renderVerificationPage(data: VerificationPageData): string {
       margin-top: 12px;
       border: 1px solid #262626;
     }
+    .blockchain-badge {
+      margin-top: 16px;
+      padding: 14px;
+      background: #0c0f1a;
+      border: 1px solid #3b82f630;
+      border-radius: 10px;
+    }
+    .blockchain-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .blockchain-icon { font-size: 16px; }
+    .blockchain-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #3b82f6;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .blockchain-details {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .blockchain-note {
+      margin-top: 10px;
+      font-size: 11px;
+      color: #525252;
+      line-height: 1.4;
+    }
+    .blockchain-link {
+      color: #3b82f6;
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .blockchain-link:hover { text-decoration: underline; }
+    .tx-hash {
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 11px;
+      word-break: break-all;
+    }
+    .blockchain-pending {
+      margin-top: 16px;
+      padding: 14px;
+      background: #1a1708;
+      border: 1px solid #eab30830;
+      border-radius: 10px;
+    }
+    .blockchain-pending .blockchain-title { color: #eab308; }
     .c2pa-badge {
       margin-top: 16px;
       padding: 14px;
@@ -555,6 +665,42 @@ function renderVerificationPage(data: VerificationPageData): string {
             </div>` : ''}
           </div>
           <div class="c2pa-note">This image contains an embedded C2PA manifest verifiable by Adobe Content Authenticity tools.</div>
+        </div>` : ''}
+
+        ${data.blockchain?.txHash ? `
+        <div class="blockchain-badge">
+          <div class="blockchain-header">
+            <span class="blockchain-icon">&#x26D3;</span>
+            <span class="blockchain-title">On-Chain Proof (Base L2)</span>
+          </div>
+          <div class="blockchain-details">
+            <div class="detail-row">
+              <span class="detail-label">Transaction</span>
+              <span class="detail-value"><a href="${escapeHtml(data.blockchain.explorerUrl || '')}" target="_blank" rel="noopener" class="blockchain-link tx-hash">${escapeHtml(data.blockchain.txHash.slice(0, 10))}...${escapeHtml(data.blockchain.txHash.slice(-8))}</a></span>
+            </div>
+            ${data.blockchain.blockNumber ? `
+            <div class="detail-row">
+              <span class="detail-label">Block</span>
+              <span class="detail-value"><a href="${escapeHtml((data.blockchain.explorerUrl || '').replace('/tx/', '/block/')?.replace(data.blockchain.txHash, String(data.blockchain.blockNumber)))}" target="_blank" rel="noopener" class="blockchain-link">#${data.blockchain.blockNumber.toLocaleString()}</a></span>
+            </div>` : ''}
+            <div class="detail-row">
+              <span class="detail-label">Network</span>
+              <span class="detail-value">${escapeHtml(data.blockchain.network === 'base-mainnet' ? 'Base (Mainnet)' : 'Base Sepolia (Testnet)')}</span>
+            </div>
+            ${data.blockchain.timestamp ? `
+            <div class="detail-row">
+              <span class="detail-label">Registered</span>
+              <span class="detail-value">${escapeHtml(formatDate(data.blockchain.timestamp))}</span>
+            </div>` : ''}
+          </div>
+          <div class="blockchain-note">This capture's SHA-256 hash is permanently recorded on the Base blockchain, providing tamper-proof proof of existence.</div>
+        </div>` : data.blockchain?.status === 'pending' ? `
+        <div class="blockchain-pending">
+          <div class="blockchain-header">
+            <span class="blockchain-icon">&#x23F3;</span>
+            <span class="blockchain-title">Blockchain Registration Pending</span>
+          </div>
+          <div class="blockchain-note">This capture is queued for on-chain registration. It will be recorded on the Base blockchain shortly.</div>
         </div>` : ''}
 
         ${data.isVerified ? `

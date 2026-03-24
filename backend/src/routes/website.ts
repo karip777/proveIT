@@ -607,7 +607,7 @@ function renderPrivacyPolicy(): string {
   <div class="container">
     <div class="legal">
       <h1>Privacy Policy</h1>
-      <p class="updated">Last updated: February 2026</p>
+      <p class="updated">Last updated: March 2026</p>
 
       <p>ProveIT ("we", "us", "our") operates the ProveIT mobile application and the proveit-app.com website (collectively, the "Service"). This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our Service.</p>
 
@@ -617,20 +617,23 @@ function renderPrivacyPolicy(): string {
       <ul>
         <li><strong>Account Information:</strong> When you create an account, we collect your email address, display name, and username.</li>
         <li><strong>Captures:</strong> Photos and videos you take with the in-app camera are processed for verification. You choose which captures to verify and upload.</li>
-        <li><strong>Reports:</strong> If you report content or users, we collect the details you provide in the report.</li>
+        <li><strong>Payment Information:</strong> If you subscribe to a paid plan, payment is processed by a third-party payment provider (e.g., Apple In-App Purchase, Stripe). We do not store your full payment card details; we may receive a transaction identifier and subscription status.</li>
+        <li><strong>Communications:</strong> If you contact us, submit feedback, or report content, we collect the information you provide.</li>
       </ul>
 
       <h3>1.2 Information Collected Automatically</h3>
       <ul>
-        <li><strong>Device Information:</strong> Device model, operating system version, app version, and a unique device identifier used for capture signing.</li>
+        <li><strong>Device Information:</strong> Device model, operating system version, app version, unique device identifiers, and device capabilities.</li>
         <li><strong>Capture Metadata:</strong> Timestamp of capture and, only if you enable location services, GPS coordinates at the time of capture.</li>
-        <li><strong>Cryptographic Hashes:</strong> SHA-256 fingerprints of your captures, used solely for verification.</li>
-        <li><strong>Usage Data:</strong> Anonymous analytics such as feature usage and error logs to help us improve the Service.</li>
+        <li><strong>Cryptographic Data:</strong> SHA-256 hashes and perceptual fingerprints of your captures, used for verification and reverse-image lookup.</li>
+        <li><strong>Usage &amp; Analytics Data:</strong> We may collect anonymous or pseudonymous analytics data including feature usage, session duration, crash logs, and performance metrics. This data helps us diagnose issues, understand usage patterns, and improve the Service. We may use first-party or third-party analytics tools (such as Firebase Analytics, Mixpanel, or similar services) for this purpose.</li>
+        <li><strong>Log Data:</strong> Our servers automatically record information such as IP addresses, request timestamps, referring URLs, and browser or app configuration. This data is used for security, debugging, and infrastructure monitoring.</li>
+        <li><strong>Push Notification Tokens:</strong> If you enable push notifications, we collect a device token to deliver notifications. You can disable notifications at any time in your device settings.</li>
       </ul>
 
       <h3>1.3 Information We Do Not Collect</h3>
       <ul>
-        <li>We do not access your device's photo library, contacts, or any data outside the ProveIT camera.</li>
+        <li>We do not access your device's photo library, contacts, or any data outside the ProveIT camera unless you explicitly grant permission for a specific feature.</li>
         <li>We do not use facial recognition or biometric analysis on your captures.</li>
         <li>We do not sell your personal data to third parties.</li>
       </ul>
@@ -638,53 +641,66 @@ function renderPrivacyPolicy(): string {
       <h2>2. How We Use Your Information</h2>
       <ul>
         <li><strong>Verification:</strong> To cryptographically verify the authenticity and integrity of your captures.</li>
-        <li><strong>Account Management:</strong> To create and maintain your account, authenticate your sessions, and enforce security policies.</li>
+        <li><strong>Account Management:</strong> To create and maintain your account, authenticate your sessions, process subscriptions, and enforce security policies.</li>
         <li><strong>Public Attribution:</strong> If you opt in, your username may be displayed alongside your verified captures on the public verification page.</li>
-        <li><strong>Blockchain Registration:</strong> Verified capture hashes may be recorded on a public blockchain to provide an immutable proof of authenticity. Only the cryptographic hash is stored on-chain — not the image or video content.</li>
+        <li><strong>Blockchain Registration:</strong> Verified capture hashes may be recorded on a public blockchain to provide an immutable proof of authenticity. Only cryptographic hashes are stored on-chain — not the image or video content.</li>
         <li><strong>Content Moderation:</strong> To review reported content and enforce our Terms of Service.</li>
-        <li><strong>Service Improvement:</strong> To diagnose issues, analyse trends, and improve the user experience.</li>
+        <li><strong>Analytics &amp; Improvement:</strong> To diagnose issues, analyse usage trends, monitor performance, and improve the user experience.</li>
+        <li><strong>Communications:</strong> To send you transactional messages (e.g., email confirmation, password reset), and, where permitted, to inform you about new features, updates, or promotional offers. You can opt out of non-essential communications at any time.</li>
+        <li><strong>Security &amp; Fraud Prevention:</strong> To detect, prevent, and respond to security incidents, fraud, or abuse.</li>
       </ul>
 
       <h2>3. How We Share Your Information</h2>
       <ul>
         <li><strong>Public Verification Pages:</strong> When you verify a capture, its metadata (timestamp, three-word code, verification status, and optionally your username) becomes publicly viewable.</li>
         <li><strong>Blockchain:</strong> Cryptographic hashes of verified captures are stored on a public blockchain and are inherently public and immutable.</li>
-        <li><strong>Service Providers:</strong> We use Supabase for authentication and storage, and cloud hosting providers for infrastructure. These providers process data on our behalf under strict confidentiality obligations.</li>
-        <li><strong>Legal Requirements:</strong> We may disclose information if required to do so by law or in response to valid legal process.</li>
+        <li><strong>Service Providers:</strong> We work with third-party service providers for hosting, authentication, storage, analytics, payment processing, email delivery, and other operational needs. These providers process data on our behalf under contractual confidentiality obligations.</li>
+        <li><strong>Business Transfers:</strong> In the event of a merger, acquisition, or sale of assets, your information may be transferred as part of that transaction. We will notify you of any such change.</li>
+        <li><strong>Legal Requirements:</strong> We may disclose information if required to do so by law, regulation, legal process, or governmental request, or to protect our rights, privacy, safety, or property.</li>
       </ul>
 
-      <h2>4. Data Storage &amp; Security</h2>
-      <p>Unverified captures are stored only on your device in the app's private sandbox. Verified captures are uploaded to our secure servers and stored in encrypted cloud storage. We use industry-standard security measures including TLS encryption in transit, encrypted storage at rest, and role-based access controls.</p>
-      <p>Authentication tokens are stored in the iOS Keychain with hardware-level security (<code>kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly</code>).</p>
+      <h2>4. Cookies &amp; Tracking Technologies</h2>
+      <p>Our website may use cookies, local storage, and similar technologies to maintain session state, remember preferences, and gather analytics data. The mobile app may use device-level identifiers for analytics and push notifications. You can manage cookie preferences through your browser settings. Essential cookies required for the Service to function cannot be disabled.</p>
 
-      <h2>5. Data Retention</h2>
+      <h2>5. Data Storage &amp; Security</h2>
+      <p>Unverified captures are stored only on your device in the app's private sandbox with hardware-level encryption. Verified captures are uploaded to our secure servers and stored in encrypted cloud storage. We use industry-standard security measures including TLS encryption in transit, AES-256 encryption at rest, role-based access controls, and regular security audits.</p>
+      <p>While we take commercially reasonable measures to protect your data, no method of electronic storage or transmission is 100% secure. We cannot guarantee absolute security.</p>
+
+      <h2>6. Data Retention</h2>
       <ul>
         <li><strong>Local captures:</strong> Stored on your device until you delete them or delete your account.</li>
-        <li><strong>Verified captures:</strong> Retained on our servers for the lifetime of the Service. Blockchain records are permanent and cannot be deleted.</li>
-        <li><strong>Account data:</strong> Retained until you delete your account. Upon deletion, your profile and associated data are removed from our servers, but blockchain records and publicly shared verifications persist.</li>
+        <li><strong>Verified captures:</strong> Upon account deletion, verified captures are anonymised (personal identifiers removed) and may be retained for public verification purposes. Blockchain records are permanent and cannot be deleted.</li>
+        <li><strong>Account data:</strong> Retained until you delete your account. Upon deletion, your personal data is removed from our servers as described in Section 12 of our Terms of Service.</li>
+        <li><strong>Analytics data:</strong> Aggregated and anonymised analytics data may be retained indefinitely for product improvement.</li>
+        <li><strong>Log data:</strong> Server logs are retained for a limited period for security and debugging purposes, then automatically deleted or anonymised.</li>
       </ul>
 
-      <h2>6. Your Rights</h2>
-      <p>Depending on your jurisdiction, you may have the right to:</p>
+      <h2>7. Your Rights</h2>
+      <p>Depending on your jurisdiction (including under GDPR, CCPA, or other applicable data protection laws), you may have the right to:</p>
       <ul>
         <li>Access the personal data we hold about you.</li>
         <li>Request correction of inaccurate data.</li>
-        <li>Request deletion of your account and personal data (subject to blockchain immutability).</li>
-        <li>Withdraw consent for optional features like location services or public attribution.</li>
+        <li>Request deletion of your account and personal data (subject to blockchain immutability and the retention of anonymised verified captures).</li>
+        <li>Request portability of your data in a machine-readable format.</li>
+        <li>Withdraw consent for optional features like location services, push notifications, or public attribution.</li>
         <li>Object to or restrict certain processing of your data.</li>
+        <li>Lodge a complaint with a supervisory authority.</li>
       </ul>
-      <p>To exercise these rights, contact us at <a href="mailto:privacy@proveit-app.com">privacy@proveit-app.com</a>.</p>
+      <p>To exercise these rights, contact us at <a href="mailto:privacy@proveit-app.com">privacy@proveit-app.com</a>. We will respond within 30 days or as required by applicable law.</p>
 
-      <h2>7. Location Data</h2>
-      <p>Location data is entirely optional. You can enable or disable location embedding in the app's Privacy settings at any time. When disabled, no GPS coordinates are captured or transmitted. When enabled, coordinates are embedded in the capture's C2PA metadata and stored with the verification record.</p>
+      <h2>8. Location Data</h2>
+      <p>Location data is entirely optional. You can enable or disable location embedding in the app's settings at any time. When disabled, no GPS coordinates are captured or transmitted. When enabled, coordinates are embedded in the capture's metadata and stored with the verification record.</p>
 
-      <h2>8. Children's Privacy</h2>
-      <p>The Service is not intended for children under 13 years of age. We do not knowingly collect personal information from children under 13. If we become aware that we have collected data from a child under 13, we will delete it promptly.</p>
+      <h2>9. International Data Transfers</h2>
+      <p>Your data may be processed and stored in countries outside your country of residence, including the United States. Where required by law, we ensure appropriate safeguards are in place (such as Standard Contractual Clauses) to protect your data during international transfers.</p>
 
-      <h2>9. Changes to This Policy</h2>
-      <p>We may update this Privacy Policy from time to time. We will notify you of material changes by posting the new policy on this page and updating the "Last updated" date. Continued use of the Service after changes constitutes acceptance of the revised policy.</p>
+      <h2>10. Children's Privacy</h2>
+      <p>The Service is not intended for children under 13 years of age (or the minimum age required in your jurisdiction). We do not knowingly collect personal information from children under this age. If we become aware that we have collected data from a child below the applicable minimum age, we will delete it promptly.</p>
 
-      <h2>10. Contact Us</h2>
+      <h2>11. Changes to This Policy</h2>
+      <p>We may update this Privacy Policy from time to time. We will notify you of material changes by posting the new policy on this page, updating the "Last updated" date, and where appropriate, notifying you via email or in-app notification. Continued use of the Service after changes constitutes acceptance of the revised policy.</p>
+
+      <h2>12. Contact Us</h2>
       <p>If you have questions about this Privacy Policy, please contact us at <a href="mailto:privacy@proveit-app.com">privacy@proveit-app.com</a>.</p>
     </div>
   </div>
@@ -711,15 +727,15 @@ function renderTermsOfService(): string {
   <div class="container">
     <div class="legal">
       <h1>Terms of Service</h1>
-      <p class="updated">Last updated: February 2026</p>
+      <p class="updated">Last updated: March 2026</p>
 
       <p>Welcome to ProveIT. By using the ProveIT mobile application and the proveit-app.com website (the "Service"), you agree to be bound by these Terms of Service ("Terms"). If you do not agree to these Terms, do not use the Service.</p>
 
       <h2>1. Overview</h2>
-      <p>ProveIT is a media authentication platform that allows users to capture photos and videos, cryptographically verify their authenticity, and share verifiable proof that media has not been altered. The Service includes a mobile camera application, a verification website, and blockchain-based proof of authenticity.</p>
+      <p>ProveIT is a media authentication platform that allows users to capture photos and videos, cryptographically verify their authenticity, and share verifiable proof that media has not been altered. The Service includes a mobile camera application, a verification website, blockchain-based proof of authenticity, and related features and services we may introduce from time to time.</p>
 
       <h2>2. Eligibility</h2>
-      <p>You must be at least 13 years of age to use the Service. By using the Service, you represent and warrant that you meet this requirement. If you are under 18, you must have the consent of a parent or legal guardian.</p>
+      <p>You must be at least 13 years of age (or the minimum age required in your jurisdiction) to use the Service. By using the Service, you represent and warrant that you meet this requirement. If you are under 18, you must have the consent of a parent or legal guardian.</p>
 
       <h2>3. Accounts</h2>
       <ul>
@@ -728,7 +744,7 @@ function renderTermsOfService(): string {
         <li>You must provide accurate information and keep it up to date.</li>
         <li>You may not impersonate another person or use a misleading username.</li>
         <li>Account usernames, display names, and email addresses may only be changed once every 30 days.</li>
-        <li>We reserve the right to suspend or terminate accounts that violate these Terms.</li>
+        <li>We reserve the right to suspend or terminate accounts that violate these Terms, with or without prior notice.</li>
       </ul>
 
       <h2>4. Acceptable Use</h2>
@@ -737,68 +753,99 @@ function renderTermsOfService(): string {
         <li>Upload, verify, or share content that is illegal, harmful, threatening, abusive, harassing, defamatory, obscene, or otherwise objectionable.</li>
         <li>Distribute child sexual abuse material (CSAM) or content that exploits minors.</li>
         <li>Impersonate any person or entity, or falsely state or misrepresent your affiliation.</li>
-        <li>Attempt to circumvent or manipulate the verification process.</li>
+        <li>Attempt to circumvent, reverse-engineer, or manipulate the verification process or any security measures.</li>
         <li>Interfere with or disrupt the Service, servers, or networks.</li>
-        <li>Use automated systems (bots, scrapers) to access the Service without permission.</li>
-        <li>Attempt to gain unauthorized access to other users' accounts or data.</li>
-        <li>Violate any applicable local, national, or international law.</li>
+        <li>Use automated systems (bots, scrapers) to access the Service without prior written permission.</li>
+        <li>Attempt to gain unauthorized access to other users' accounts, data, or systems.</li>
+        <li>Use the Service in any manner that could damage, disable, overburden, or impair it.</li>
+        <li>Violate any applicable local, national, or international law or regulation.</li>
       </ul>
 
       <h2>5. Content Ownership &amp; Licensing</h2>
       <ul>
         <li><strong>Your Content:</strong> You retain full ownership of the photos and videos you capture. ProveIT does not claim any intellectual property rights over your content.</li>
-        <li><strong>License to ProveIT:</strong> By verifying and uploading content, you grant ProveIT a limited, non-exclusive, worldwide license to store, process, and display the content as necessary to operate the Service (e.g., showing it on the verification page, storing the hash on the blockchain).</li>
-        <li><strong>Public Verification:</strong> Verified captures have a public verification page accessible to anyone with the three-word code, verification link, or hash. This is by design and integral to the Service.</li>
+        <li><strong>License to ProveIT:</strong> By verifying and uploading content, you grant ProveIT a non-exclusive, worldwide, royalty-free license to store, process, reproduce, and display the content as necessary to operate, maintain, and improve the Service (e.g., showing it on the verification page, storing the hash on the blockchain, generating thumbnails, and performing image analysis for verification purposes).</li>
+        <li><strong>Public Verification:</strong> Verified captures have a public verification page accessible to anyone with the three-word code, verification link, or hash. This is by design and integral to the Service. You acknowledge and agree that verified captures constitute a voluntary publication.</li>
         <li><strong>Attribution:</strong> If you opt in to public attribution, your username will be displayed on the verification page. You can control this on a per-capture basis.</li>
+        <li><strong>Feedback:</strong> Any feedback, suggestions, or ideas you submit about the Service may be used by us without obligation or compensation to you.</li>
       </ul>
 
-      <h2>6. Verification &amp; Blockchain</h2>
+      <h2>6. Subscriptions &amp; Payments</h2>
       <ul>
-        <li>ProveIT verifies that a photo or video has not been altered since the moment of capture within the app. It does <strong>not</strong> verify the truthfulness or context of the content depicted.</li>
+        <li>Certain features of the Service may require a paid subscription. Subscription plans, pricing, and features are described within the app and may change from time to time.</li>
+        <li>Payments are processed through third-party payment providers (e.g., Apple In-App Purchase). You agree to abide by the terms and conditions of the applicable payment provider.</li>
+        <li>Subscriptions automatically renew at the end of each billing period unless cancelled before the renewal date. You can manage or cancel subscriptions through your device's app store settings.</li>
+        <li>Refunds are handled in accordance with the policies of the applicable app store or payment provider.</li>
+        <li>We reserve the right to modify subscription pricing with reasonable notice. Price changes will not affect the current billing period.</li>
+      </ul>
+
+      <h2>7. Verification &amp; Blockchain</h2>
+      <ul>
+        <li>ProveIT verifies that a photo or video has not been altered since the moment of capture within the app. It does <strong>not</strong> verify the truthfulness, accuracy, or context of the content depicted.</li>
         <li>Cryptographic hashes of verified captures may be recorded on a public blockchain. Blockchain records are <strong>permanent and cannot be deleted or modified</strong>.</li>
         <li>The three-word code and verification page provide a convenient lookup, but the blockchain record serves as the ultimate proof of authenticity.</li>
+        <li>We may change the blockchain network, verification methods, or cryptographic standards used by the Service at our discretion, provided such changes maintain the integrity of existing verifications.</li>
       </ul>
 
-      <h2>7. Content Moderation</h2>
+      <h2>8. Content Moderation</h2>
       <ul>
-        <li>We reserve the right to review, hide, or remove any content that violates these Terms.</li>
+        <li>We reserve the right to review, hide, or remove any content that violates these Terms, at our sole discretion.</li>
         <li>Users may report content or profiles they believe violate these Terms.</li>
         <li>Accounts that repeatedly violate these Terms may be suspended or permanently banned.</li>
         <li>Moderation actions on our servers (hiding content, suspending accounts) do not affect blockchain records, which remain immutable.</li>
+        <li>We may use automated tools and human review to detect and address policy violations.</li>
       </ul>
 
-      <h2>8. Privacy</h2>
+      <h2>9. Privacy</h2>
       <p>Your use of the Service is also governed by our <a href="/privacy">Privacy Policy</a>, which describes how we collect, use, and protect your data. By using the Service, you consent to the practices described in the Privacy Policy.</p>
 
-      <h2>9. Disclaimer of Warranties</h2>
-      <p>The Service is provided "as is" and "as available" without warranties of any kind, either express or implied. We do not warrant that:</p>
+      <h2>10. Third-Party Services</h2>
+      <p>The Service may contain links to or integrations with third-party websites, services, or content that are not owned or controlled by ProveIT. We are not responsible for the content, privacy policies, or practices of any third-party services. Your use of third-party services is at your own risk and subject to the terms and conditions of those services.</p>
+
+      <h2>11. Intellectual Property</h2>
+      <p>The Service, including its design, branding, logos, software, and documentation, is owned by ProveIT and protected by intellectual property laws. You may not copy, modify, distribute, sell, or lease any part of the Service or its underlying technology without our prior written consent. These Terms do not grant you any rights to use ProveIT's trademarks, logos, or branding.</p>
+
+      <h2>12. Disclaimer of Warranties</h2>
+      <p>The Service is provided "as is" and "as available" without warranties of any kind, either express or implied, including but not limited to implied warranties of merchantability, fitness for a particular purpose, and non-infringement. We do not warrant that:</p>
       <ul>
         <li>The Service will be uninterrupted, timely, secure, or error-free.</li>
         <li>Verification results are infallible — while we use robust cryptographic methods, no system is immune to all forms of manipulation.</li>
         <li>Blockchain networks will remain operational or accessible indefinitely.</li>
+        <li>The Service will meet your specific requirements or expectations.</li>
       </ul>
 
-      <h2>10. Limitation of Liability</h2>
-      <p>To the maximum extent permitted by law, ProveIT and its officers, directors, employees, and agents shall not be liable for any indirect, incidental, special, consequential, or punitive damages, including but not limited to loss of profits, data, or use, arising out of or related to your use of the Service.</p>
+      <h2>13. Limitation of Liability</h2>
+      <p>To the maximum extent permitted by law, ProveIT and its officers, directors, employees, and agents shall not be liable for any indirect, incidental, special, consequential, or punitive damages, including but not limited to loss of profits, data, goodwill, or use, arising out of or related to your use of or inability to use the Service, even if we have been advised of the possibility of such damages. Our total aggregate liability for all claims related to the Service shall not exceed the amount you paid us, if any, in the twelve (12) months preceding the claim.</p>
 
-      <h2>11. Indemnification</h2>
-      <p>You agree to indemnify and hold harmless ProveIT from any claims, damages, losses, or expenses (including reasonable legal fees) arising from your use of the Service, your content, or your violation of these Terms.</p>
+      <h2>14. Indemnification</h2>
+      <p>You agree to indemnify, defend, and hold harmless ProveIT and its officers, directors, employees, agents, and affiliates from any claims, damages, losses, liabilities, or expenses (including reasonable legal fees) arising from your use of the Service, your content, your violation of these Terms, or your violation of any rights of a third party.</p>
 
-      <h2>12. Account Deletion</h2>
+      <h2>15. Account Deletion</h2>
       <ul>
         <li>You may delete your account at any time from the app's Profile settings. This requires password verification.</li>
-        <li>Upon deletion, your profile, account data, and device registrations are permanently removed from our servers.</li>
-        <li>Verified captures and their verification pages may be retained for public verification purposes.</li>
+        <li>Upon deletion, your personal data (profile, email, display name, avatar, device registrations) is permanently removed from our servers.</li>
+        <li>Unverified captures and their associated files are permanently deleted.</li>
+        <li>Verified captures are anonymised — your personal identifiers are removed, but the verification record, three-word code, and public verification page are retained. You chose to verify and publish each capture, and these records exist independently of your account.</li>
         <li>Blockchain records are immutable and cannot be deleted.</li>
+        <li>Active subscriptions should be cancelled through your app store settings before deleting your account. Account deletion does not automatically cancel external subscriptions.</li>
       </ul>
 
-      <h2>13. Changes to These Terms</h2>
-      <p>We may update these Terms from time to time. We will notify you of material changes by posting the new Terms on this page and updating the "Last updated" date. Your continued use of the Service after changes take effect constitutes acceptance of the revised Terms.</p>
+      <h2>16. Termination</h2>
+      <p>We may suspend or terminate your access to the Service at any time, with or without cause, and with or without notice. Upon termination, your right to use the Service ceases immediately. Provisions of these Terms that by their nature should survive termination (including ownership, disclaimers, indemnification, and limitations of liability) shall survive.</p>
 
-      <h2>14. Governing Law</h2>
-      <p>These Terms shall be governed by and construed in accordance with the laws of the jurisdiction in which ProveIT operates, without regard to conflict of law principles.</p>
+      <h2>17. Changes to These Terms</h2>
+      <p>We may update these Terms from time to time. We will notify you of material changes by posting the new Terms on this page, updating the "Last updated" date, and where appropriate, notifying you via email or in-app notification. Your continued use of the Service after changes take effect constitutes acceptance of the revised Terms. If you do not agree to the revised Terms, you must stop using the Service.</p>
 
-      <h2>15. Contact Us</h2>
+      <h2>18. Governing Law &amp; Disputes</h2>
+      <p>These Terms shall be governed by and construed in accordance with the laws of the jurisdiction in which ProveIT operates, without regard to conflict of law principles. Any disputes arising from these Terms or the Service shall first be attempted to be resolved through good-faith negotiation. If negotiation fails, disputes shall be resolved in the competent courts of the jurisdiction in which ProveIT operates.</p>
+
+      <h2>19. Severability</h2>
+      <p>If any provision of these Terms is found to be unenforceable or invalid, that provision shall be limited or eliminated to the minimum extent necessary, and the remaining provisions shall remain in full force and effect.</p>
+
+      <h2>20. Entire Agreement</h2>
+      <p>These Terms, together with the Privacy Policy, constitute the entire agreement between you and ProveIT regarding the Service and supersede any prior agreements or understandings.</p>
+
+      <h2>21. Contact Us</h2>
       <p>If you have questions about these Terms, please contact us at <a href="mailto:legal@proveit-app.com">legal@proveit-app.com</a>.</p>
     </div>
   </div>

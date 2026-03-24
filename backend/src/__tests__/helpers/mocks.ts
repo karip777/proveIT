@@ -22,6 +22,7 @@ export const prismaMock = {
     create: jest.fn(),
     update: jest.fn(),
     updateMany: jest.fn(),
+    deleteMany: jest.fn(),
     delete: jest.fn(),
     count: jest.fn(),
   },
@@ -119,6 +120,8 @@ jest.mock('../../lib/storage', () => ({
   getSignedUrl: jest.fn().mockResolvedValue('https://cdn.example.com/signed/test.jpg'),
   uploadFile: jest.fn().mockResolvedValue(undefined),
   deleteFile: jest.fn().mockResolvedValue(undefined),
+  deleteFiles: jest.fn().mockResolvedValue(undefined),
+  deleteUserFiles: jest.fn().mockResolvedValue(0),
   getCaptureFilePath: jest.fn().mockReturnValue('captures/user-1/cap-1.jpg'),
   getOriginalFilePath: jest.fn().mockImplementation((p: string) => {
     const dot = p.lastIndexOf('.');

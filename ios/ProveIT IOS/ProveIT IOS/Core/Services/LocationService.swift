@@ -39,16 +39,36 @@ final class LocationService: NSObject, ObservableObject {
         locationManager.requestWhenInUseAuthorization()
     }
     
-    /// Get current location (one-time)
+    private static let locationTimeoutSeconds: UInt64 = 10
+
+    /// Get current location (one-time, with timeout)
     func getCurrentLocation() async -> CaptureLocation? {
         guard AppConfiguration.Features.locationTracking else { return nil }
         
         switch authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
-            return await withCheckedContinuation { continuation in
-                self.locationContinuation = continuation
-                self.isUpdating = true
-                self.locationManager.requestLocation()
+            return await withTaskGroup(of: CaptureLocation?.self) { group in
+                group.addTask { @MainActor in
+                    await withCheckedContinuation { continuation in
+                        self.locationContinuation = continuation
+                        self.isUpdating = true
+                        self.locationManager.requestLocation()
+                    }
+                }
+                group.addTask {
+                    try? await Task.sleep(nanoseconds: Self.locationTimeoutSeconds * 1_000_000_000)
+                    return nil
+                }
+                let result = await group.next() ?? nil
+                group.cancelAll()
+                await MainActor.run {
+                    if self.locationContinuation != nil {
+                        self.locationContinuation?.resume(returning: nil)
+                        self.locationContinuation = nil
+                        self.isUpdating = false
+                    }
+                }
+                return result
             }
         default:
             return nil

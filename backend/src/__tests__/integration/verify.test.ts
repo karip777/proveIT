@@ -28,6 +28,11 @@ function mockCapture(overrides: Record<string, unknown> = {}) {
     c2paClaimGenerator: null,
     c2paCertIssuer: null,
     c2paTimestamp: null,
+    blockchainStatus: 'CONFIRMED',
+    blockchainTxHash: '0xabc123def456',
+    blockchainBlockNum: 12345,
+    blockchainNetwork: 'base-sepolia',
+    blockchainTimestamp: new Date('2025-06-02T01:00:00Z'),
     profile: { suspendedAt: null },
     verificationLog: [],
     ...overrides,
@@ -46,6 +51,10 @@ describe('GET /api/v1/verify/:id', () => {
     expect(res.body.file_hash).toBeDefined();
     expect(res.body.word_code).toBeDefined();
     expect(res.body.word_code).toContain('·');
+    expect(res.body.blockchain).toBeDefined();
+    expect(res.body.blockchain.status).toBe('confirmed');
+    expect(res.body.blockchain.tx_hash).toBe('0xabc123def456');
+    expect(res.body.blockchain.explorer_url).toContain('basescan.org');
   });
 
   it('returns 400 for invalid UUID', async () => {
