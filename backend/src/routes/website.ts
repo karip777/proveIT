@@ -94,6 +94,27 @@ websiteRouter.get('/terms', (_req, res) => {
   res.send(renderTermsOfService());
 });
 
+// ==================== Browser Upload Web App ====================
+
+websiteRouter.get('/app/upload', (req, res) => {
+  // Allow camera access for this route while keeping it blocked elsewhere.
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+  );
+
+  const queryOverride = typeof req.query.api_base_url_override === 'string'
+    ? req.query.api_base_url_override
+    : undefined;
+  const requestOrigin = `${req.protocol}://${req.get('host') || ''}`;
+  const initialApiBaseUrl = resolveApiBaseUrl(queryOverride, requestOrigin);
+
+  res.send(renderBrowserUploadPage({
+    cspNonce: res.locals.cspNonce,
+    initialApiBaseUrl,
+  }));
+});
+
 // ==================== Verification Lookup ====================
 // Accepts both POST (form) and GET (query string) so links work too.
 
@@ -222,6 +243,28 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
     if (config.nodeEnv === 'development') console.error('Lookup error:', error);
     res.status(500).send(renderSearchResultsPage(rawQuery, true));
   }
+}
+
+function normalizeApiBaseUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function resolveApiBaseUrl(override: string | undefined, requestOrigin: string): string {
+  return (
+    normalizeApiBaseUrl(override) ||
+    normalizeApiBaseUrl(requestOrigin) ||
+    normalizeApiBaseUrl(config.appBaseUrl) ||
+    'http://localhost:3000'
+  );
 }
 
 // ==================== HTML Renderers ====================
@@ -506,6 +549,23 @@ function renderLandingPage(): string {
       color: #a3a3a3;
       font-weight: 500;
     }
+    .badge-link {
+      display: inline-block;
+      padding: 10px 20px;
+      background: #22c55e;
+      border: 1px solid #22c55e;
+      border-radius: 10px;
+      font-size: 13px;
+      color: #041305;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .badge-link:hover {
+      background: #16a34a;
+      border-color: #16a34a;
+      color: #041305;
+      text-decoration: none;
+    }
 
     @media (max-width: 480px) {
       .hero { padding: 48px 0 32px; }
@@ -655,6 +715,478 @@ function renderLandingPage(): string {
   </div>
 
   ${renderFooter()}
+</body>
+</html>`;
+}
+
+function renderBrowserUploadPage(input: { cspNonce?: string; initialApiBaseUrl: string }): string {
+  const nonceAttr = input.cspNonce ? ` nonce="${input.cspNonce}"` : '';
+  const defaultProductionBase = normalizeApiBaseUrl(config.appBaseUrl) || 'https://proveit-app.com';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Browser Upload (Beta) — ProveIT</title>
+  <meta name="description" content="Upload and verify photos or videos from your browser with explicit trust-tier labeling." />
+  <style>
+    ${sharedStyles()}
+    .upload-shell {
+      padding: 32px 0 56px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .panel {
+      background: #171717;
+      border: 1px solid #262626;
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .panel h1, .panel h2 {
+      color: #fff;
+      margin: 0 0 8px;
+      letter-spacing: -0.3px;
+    }
+    .panel h1 { font-size: 27px; }
+    .panel h2 { font-size: 18px; }
+    .muted {
+      color: #a3a3a3;
+      line-height: 1.55;
+      font-size: 14px;
+    }
+    .trust-warning {
+      border-color: #f9731635;
+      background: #1f1308;
+    }
+    .trust-warning strong {
+      color: #f97316;
+      font-size: 13px;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      display: block;
+      margin-bottom: 6px;
+    }
+    .field-label {
+      display: block;
+      color: #d4d4d4;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    input[type="text"], input[type="password"], select {
+      width: 100%;
+      min-height: 40px;
+      border: 1px solid #333;
+      border-radius: 10px;
+      background: #0b0b0b;
+      color: #f5f5f5;
+      padding: 10px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus, select:focus {
+      border-color: #22c55e;
+      box-shadow: 0 0 0 2px #22c55e25;
+    }
+    .action-btn {
+      min-height: 40px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid #333;
+      background: #0f0f0f;
+      color: #e5e5e5;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+    .action-btn:hover {
+      border-color: #22c55e55;
+      color: #22c55e;
+    }
+    .action-btn.primary {
+      background: #22c55e;
+      border-color: #22c55e;
+      color: #041305;
+    }
+    .action-btn.primary:hover {
+      background: #16a34a;
+      border-color: #16a34a;
+      color: #041305;
+    }
+    .status-line {
+      margin-top: 8px;
+      font-size: 13px;
+      color: #737373;
+    }
+    .status-line.success { color: #22c55e; }
+    .status-line.error { color: #ef4444; }
+    .picker-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .picker {
+      border: 1px dashed #3a3a3a;
+      border-radius: 12px;
+      padding: 10px;
+      text-align: center;
+      background: #101010;
+    }
+    .picker input {
+      width: 100%;
+      margin-top: 8px;
+    }
+    .selected-file {
+      background: #0b0b0b;
+      border: 1px solid #2a2a2a;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      color: #a3a3a3;
+      margin-bottom: 12px;
+      word-break: break-word;
+    }
+    .result-card {
+      display: none;
+      margin-top: 14px;
+      background: #0f1310;
+      border: 1px solid #22c55e30;
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 13px;
+      color: #e5e5e5;
+    }
+    .result-card.visible { display: block; }
+    .result-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .result-row span { color: #737373; }
+    .result-row strong { color: #fff; }
+    .verify-link {
+      display: inline-block;
+      margin-top: 8px;
+      color: #22c55e;
+      font-weight: 600;
+    }
+    @media (max-width: 640px) {
+      .upload-shell { padding-top: 20px; }
+      .panel h1 { font-size: 23px; }
+      .picker-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  ${renderNav()}
+  <div class="container">
+    <div class="upload-shell">
+      <section class="panel">
+        <h1>Browser Upload (Beta)</h1>
+        <p class="muted">Upload image/video evidence directly from a desktop or mobile browser. This path is designed for wider access and realistic browser E2E automation.</p>
+      </section>
+
+      <section class="panel trust-warning">
+        <strong>Trust Tier Notice</strong>
+        <p class="muted">Browser uploads are a lower trust tier than native, device-attested captures. They should not be treated as equivalent proof guarantees.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Session</h2>
+        <label class="field-label" for="sessionToken">Supabase access token</label>
+        <input id="sessionToken" type="password" placeholder="Paste access token for API uploads" autocomplete="off" />
+        <div class="row" style="margin-top:10px;">
+          <button id="saveSessionButton" class="action-btn">Save Session</button>
+          <button id="clearSessionButton" class="action-btn">Clear Session</button>
+        </div>
+        <div id="sessionStatus" class="status-line">No saved session token.</div>
+      </section>
+
+      <section class="panel">
+        <h2>API Base URL</h2>
+        <label class="field-label" for="apiBaseUrl">Target API</label>
+        <input id="apiBaseUrl" type="text" value="${escapeHtml(input.initialApiBaseUrl)}" autocomplete="off" />
+        <div class="row" style="margin-top:10px;">
+          <button id="useCurrentOriginButton" class="action-btn">Use Current Origin</button>
+          <button id="useProductionButton" class="action-btn">Use Production</button>
+          <button id="saveApiBaseButton" class="action-btn">Save URL</button>
+        </div>
+        <div id="apiBaseStatus" class="status-line">Current target: ${escapeHtml(input.initialApiBaseUrl)}</div>
+      </section>
+
+      <section class="panel">
+        <h2>Upload Capture</h2>
+        <div class="picker-grid">
+          <div class="picker">
+            <div style="font-weight:600;color:#fff;">Image</div>
+            <div class="muted" style="font-size:12px;margin-top:4px;">Photo upload or mobile camera capture</div>
+            <input id="imageInput" type="file" accept="image/*" capture="environment" />
+          </div>
+          <div class="picker">
+            <div style="font-weight:600;color:#fff;">Video</div>
+            <div class="muted" style="font-size:12px;margin-top:4px;">Video upload or mobile camera capture</div>
+            <input id="videoInput" type="file" accept="video/*" capture="environment" />
+          </div>
+        </div>
+
+        <div id="selectedFile" class="selected-file">No file selected.</div>
+        <button id="uploadButton" class="action-btn primary" disabled>Upload And Verify</button>
+        <div id="uploadStatus" class="status-line"></div>
+
+        <div id="resultCard" class="result-card" aria-live="polite">
+          <div class="result-row"><span>Verification status</span><strong id="resultStatus">-</strong></div>
+          <div class="result-row"><span>Trust tier</span><strong id="resultTrust">-</strong></div>
+          <div class="result-row"><span>Outcome</span><strong id="resultMessage">-</strong></div>
+          <a id="resultVerifyLink" class="verify-link" href="#" target="_blank" rel="noopener" style="display:none;">Open Public Verify Page</a>
+        </div>
+      </section>
+    </div>
+  </div>
+  ${renderFooter()}
+
+  <script${nonceAttr}>
+    (function() {
+      var SESSION_KEY = 'proveit.webapp.session_token';
+      var API_BASE_KEY = 'proveit.webapp.api_base_url';
+      var DEFAULT_API_BASE = ${JSON.stringify(input.initialApiBaseUrl)};
+      var PROD_API_BASE = ${JSON.stringify(defaultProductionBase)};
+
+      var sessionToken = document.getElementById('sessionToken');
+      var saveSessionButton = document.getElementById('saveSessionButton');
+      var clearSessionButton = document.getElementById('clearSessionButton');
+      var sessionStatus = document.getElementById('sessionStatus');
+
+      var apiBaseUrl = document.getElementById('apiBaseUrl');
+      var saveApiBaseButton = document.getElementById('saveApiBaseButton');
+      var useCurrentOriginButton = document.getElementById('useCurrentOriginButton');
+      var useProductionButton = document.getElementById('useProductionButton');
+      var apiBaseStatus = document.getElementById('apiBaseStatus');
+
+      var imageInput = document.getElementById('imageInput');
+      var videoInput = document.getElementById('videoInput');
+      var selectedFile = document.getElementById('selectedFile');
+      var uploadButton = document.getElementById('uploadButton');
+      var uploadStatus = document.getElementById('uploadStatus');
+
+      var resultCard = document.getElementById('resultCard');
+      var resultStatus = document.getElementById('resultStatus');
+      var resultTrust = document.getElementById('resultTrust');
+      var resultMessage = document.getElementById('resultMessage');
+      var resultVerifyLink = document.getElementById('resultVerifyLink');
+
+      var chosenFile = null;
+
+      function normalizeApiBase(raw) {
+        try {
+          var parsed = new URL(raw);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+          return parsed.origin;
+        } catch (_err) {
+          return null;
+        }
+      }
+
+      function getApiBase() {
+        return localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE;
+      }
+
+      function setStatus(element, message, kind) {
+        element.textContent = message;
+        element.className = 'status-line' + (kind ? (' ' + kind) : '');
+      }
+
+      function trustFromPayload(payload) {
+        if (payload && payload.trust && payload.trust.label) return payload.trust;
+        return {
+          label: 'Browser Upload (Lower Trust Tier)',
+          description: 'Uploaded via browser without native device attestation guarantees.'
+        };
+      }
+
+      async function computeSha256Hex(file) {
+        if (!window.crypto || !window.crypto.subtle) {
+          return null;
+        }
+        var bytes = await file.arrayBuffer();
+        var digest = await window.crypto.subtle.digest('SHA-256', bytes);
+        var hashBytes = new Uint8Array(digest);
+        var out = '';
+        for (var i = 0; i < hashBytes.length; i += 1) {
+          out += hashBytes[i].toString(16).padStart(2, '0');
+        }
+        return out;
+      }
+
+      function loadStoredState() {
+        var storedToken = localStorage.getItem(SESSION_KEY) || '';
+        sessionToken.value = storedToken;
+        if (storedToken) {
+          setStatus(sessionStatus, 'Session token loaded from this browser.', 'success');
+        } else {
+          setStatus(sessionStatus, 'No saved session token.');
+        }
+
+        var storedApiBase = getApiBase();
+        apiBaseUrl.value = storedApiBase;
+        setStatus(apiBaseStatus, 'Current target: ' + storedApiBase);
+      }
+
+      saveSessionButton.addEventListener('click', function() {
+        var value = sessionToken.value.trim();
+        if (!value) {
+          setStatus(sessionStatus, 'Token is empty. Paste a Supabase access token first.', 'error');
+          return;
+        }
+        localStorage.setItem(SESSION_KEY, value);
+        setStatus(sessionStatus, 'Session token saved in local storage.', 'success');
+      });
+
+      clearSessionButton.addEventListener('click', function() {
+        localStorage.removeItem(SESSION_KEY);
+        sessionToken.value = '';
+        setStatus(sessionStatus, 'Saved session token cleared.');
+      });
+
+      saveApiBaseButton.addEventListener('click', function() {
+        var normalized = normalizeApiBase(apiBaseUrl.value.trim());
+        if (!normalized) {
+          setStatus(apiBaseStatus, 'Enter a valid http(s) base URL.', 'error');
+          return;
+        }
+        localStorage.setItem(API_BASE_KEY, normalized);
+        apiBaseUrl.value = normalized;
+        setStatus(apiBaseStatus, 'Current target: ' + normalized, 'success');
+      });
+
+      useCurrentOriginButton.addEventListener('click', function() {
+        var currentOrigin = window.location.origin;
+        localStorage.setItem(API_BASE_KEY, currentOrigin);
+        apiBaseUrl.value = currentOrigin;
+        setStatus(apiBaseStatus, 'Current target: ' + currentOrigin, 'success');
+      });
+
+      useProductionButton.addEventListener('click', function() {
+        localStorage.setItem(API_BASE_KEY, PROD_API_BASE);
+        apiBaseUrl.value = PROD_API_BASE;
+        setStatus(apiBaseStatus, 'Current target: ' + PROD_API_BASE, 'success');
+      });
+
+      function onFileSelected(file) {
+        chosenFile = file || null;
+        if (!chosenFile) {
+          selectedFile.textContent = 'No file selected.';
+          uploadButton.disabled = true;
+          return;
+        }
+        selectedFile.textContent = 'Selected: ' + chosenFile.name + ' (' + chosenFile.type + ', ' + chosenFile.size + ' bytes)';
+        uploadButton.disabled = false;
+      }
+
+      imageInput.addEventListener('change', function() {
+        onFileSelected(imageInput.files && imageInput.files[0] ? imageInput.files[0] : null);
+      });
+
+      videoInput.addEventListener('change', function() {
+        onFileSelected(videoInput.files && videoInput.files[0] ? videoInput.files[0] : null);
+      });
+
+      uploadButton.addEventListener('click', async function() {
+        if (!chosenFile) {
+          setStatus(uploadStatus, 'Choose a file before uploading.', 'error');
+          return;
+        }
+
+        var token = localStorage.getItem(SESSION_KEY) || sessionToken.value.trim();
+        if (!token) {
+          setStatus(uploadStatus, 'Session token required for upload.', 'error');
+          return;
+        }
+
+        var apiBase = normalizeApiBase(getApiBase()) || normalizeApiBase(apiBaseUrl.value.trim()) || DEFAULT_API_BASE;
+        var fileHash = null;
+        try {
+          fileHash = await computeSha256Hex(chosenFile);
+        } catch (_hashErr) {
+          fileHash = null;
+        }
+
+        setStatus(uploadStatus, 'Uploading...');
+        uploadButton.disabled = true;
+        resultCard.classList.remove('visible');
+        resultVerifyLink.style.display = 'none';
+
+        try {
+          var metadata = {
+            captured_at: new Date().toISOString(),
+            media_type: chosenFile.type.indexOf('video/') === 0 ? 'video' : 'image'
+          };
+          if (fileHash) {
+            metadata.client_hash = fileHash;
+          }
+
+          var formData = new FormData();
+          formData.append('file', chosenFile, chosenFile.name);
+          formData.append('metadata', JSON.stringify(metadata));
+
+          var response = await fetch(apiBase + '/api/v1/captures', {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ' + token
+            },
+            body: formData
+          });
+
+          var payload = {};
+          try {
+            payload = await response.json();
+          } catch (_parseErr) {
+            payload = {};
+          }
+
+          if (!response.ok) {
+            var errorMessage = (payload && payload.error) ? payload.error : 'Upload failed';
+            throw new Error(errorMessage);
+          }
+
+          var trust = trustFromPayload(payload);
+          var status = payload && payload.capture && payload.capture.verification_status
+            ? String(payload.capture.verification_status).toUpperCase()
+            : 'UNKNOWN';
+          var verifyId = payload && payload.capture && payload.capture.id ? payload.capture.id : null;
+          var verifyUrl = verifyId ? (apiBase + '/verify/' + verifyId) : null;
+
+          resultStatus.textContent = status;
+          resultTrust.textContent = trust.label || 'Browser Upload (Lower Trust Tier)';
+          resultMessage.textContent = payload && payload.message ? payload.message : 'Upload complete.';
+          resultCard.classList.add('visible');
+
+          if (verifyUrl) {
+            resultVerifyLink.href = verifyUrl;
+            resultVerifyLink.style.display = 'inline-block';
+          }
+
+          setStatus(uploadStatus, 'Upload completed.', 'success');
+        } catch (err) {
+          setStatus(uploadStatus, err && err.message ? err.message : 'Upload failed.', 'error');
+        } finally {
+          uploadButton.disabled = false;
+        }
+      });
+
+      loadStoredState();
+    })();
+  </script>
 </body>
 </html>`;
 }

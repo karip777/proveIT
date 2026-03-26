@@ -139,6 +139,8 @@ describe('POST /api/v1/captures', () => {
     expect(res.status).toBe(201);
     expect(res.body.capture.id).toBe('cap-new');
     expect(res.body.verification_result).toBeDefined();
+    expect(res.body.trust.level).toBe('browser_unattested');
+    expect(res.body.trust.label).toContain('Browser');
   });
 
   it('returns 401 without auth', async () => {

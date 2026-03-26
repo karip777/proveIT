@@ -1,0 +1,46 @@
+import { deriveTrustTierFromChecks, deriveTrustTierFromSignals } from '../../lib/trustTier';
+
+describe('trustTier', () => {
+  it('classifies attested captures as DEVICE_ATTESTED', () => {
+    const trust = deriveTrustTierFromSignals({
+      verificationStatus: 'VERIFIED',
+      hasValidSignature: true,
+      hasValidAttestation: true,
+    });
+
+    expect(trust.level).toBe('DEVICE_ATTESTED');
+    expect(trust.equivalentToNative).toBe(true);
+  });
+
+  it('classifies pending unsigned captures as BROWSER_UNATTESTED', () => {
+    const trust = deriveTrustTierFromSignals({
+      verificationStatus: 'PENDING',
+      hasValidSignature: false,
+      hasValidAttestation: false,
+    });
+
+    expect(trust.level).toBe('BROWSER_UNATTESTED');
+    expect(trust.equivalentToNative).toBe(false);
+  });
+
+  it('classifies failed captures as UNVERIFIED', () => {
+    const trust = deriveTrustTierFromSignals({
+      verificationStatus: 'FAILED',
+      hasValidSignature: false,
+      hasValidAttestation: false,
+    });
+
+    expect(trust.level).toBe('UNVERIFIED');
+    expect(trust.label).toContain('Failed');
+  });
+
+  it('derives trust from verification checks', () => {
+    const trust = deriveTrustTierFromChecks('VERIFIED', [
+      { checkName: 'hash_integrity', passed: true },
+      { checkName: 'ecdsa_signature', passed: true },
+    ]);
+
+    expect(trust.level).toBe('DEVICE_SIGNED');
+    expect(trust.equivalentToNative).toBe(false);
+  });
+});
