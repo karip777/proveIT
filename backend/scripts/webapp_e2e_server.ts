@@ -19,7 +19,29 @@ const app = express();
 const upload = multer({ storage: multer.memoryStorage() });
 
 const captures = new Map<string, MockCapture>();
+const issuedAccessTokens = new Map<string, string>();
+const refreshTokens = new Map<string, string>();
 let counter = 0;
+let tokenCounter = 0;
+
+function issueSession(email: string) {
+  tokenCounter += 1;
+  const accessToken = `mock-access-${tokenCounter}`;
+  const refreshToken = `mock-refresh-${tokenCounter}`;
+  issuedAccessTokens.set(accessToken, email);
+  refreshTokens.set(refreshToken, email);
+  return {
+    access_token: accessToken,
+    token_type: 'bearer',
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    refresh_token: refreshToken,
+    user: {
+      id: `mock-user-${tokenCounter}`,
+      email,
+    },
+  };
+}
 
 app.use((_, res, next) => {
   res.locals.cspNonce = 'e2e-test-nonce';
@@ -33,10 +55,54 @@ app.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok' });
 });
 
+app.post('/auth/v1/token', (req, res) => {
+  const grantType = String(req.query.grant_type || '');
+  if (grantType === 'password') {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!email || !password) {
+      res.status(400).json({ error: 'Email and password are required' });
+      return;
+    }
+    res.status(200).json(issueSession(email));
+    return;
+  }
+
+  if (grantType === 'refresh_token') {
+    const refreshToken = typeof req.body?.refresh_token === 'string'
+      ? req.body.refresh_token
+      : '';
+    const email = refreshTokens.get(refreshToken);
+    if (!email) {
+      res.status(401).json({ error: 'Invalid refresh token' });
+      return;
+    }
+    res.status(200).json(issueSession(email));
+    return;
+  }
+
+  res.status(400).json({ error: 'Unsupported grant_type' });
+});
+
+app.post('/auth/v1/signup', (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!email || !password) {
+    res.status(400).json({ error: 'Email and password are required' });
+    return;
+  }
+  res.status(200).json(issueSession(email));
+});
+
 app.post('/api/v1/captures', upload.single('file'), (req, res) => {
   const authHeader = req.header('authorization');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Missing bearer token' });
+    return;
+  }
+  const accessToken = authHeader.slice('Bearer '.length).trim();
+  if (!issuedAccessTokens.has(accessToken)) {
+    res.status(401).json({ error: 'Invalid or expired token' });
     return;
   }
 

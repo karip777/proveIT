@@ -4,26 +4,40 @@ import { test, expect } from '@playwright/test';
 const imageFixture = path.resolve(process.cwd(), 'e2e/fixtures/test-image.jpg');
 const videoFixture = path.resolve(process.cwd(), 'e2e/fixtures/test-video.mp4');
 
+async function gotoUpload(page: import('@playwright/test').Page, withApiOverride = false) {
+  const params = new URLSearchParams({
+    supabase_auth_base_override: 'http://127.0.0.1:4217',
+  });
+  if (withApiOverride) {
+    params.set('api_base_url_override', 'https://staging.example.com');
+  }
+  await page.goto('/app/upload?' + params.toString());
+}
+
+async function signIn(page: import('@playwright/test').Page, email: string) {
+  await page.fill('#emailInput', email);
+  await page.fill('#passwordInput', 'test-password-123');
+  await page.click('#signInButton');
+  await expect(page.locator('#authStatus')).toContainText('Signed in as');
+}
+
 test('supports auth/session persistence and API base override', async ({ page }) => {
-  await page.goto('/app/upload?api_base_url_override=https://staging.example.com');
+  await gotoUpload(page, true);
 
   await expect(page.locator('#apiBaseUrl')).toHaveValue('https://staging.example.com');
 
   await page.click('#useCurrentOriginButton');
   await expect(page.locator('#apiBaseUrl')).toHaveValue(/http:\/\/127\.0\.0\.1:4217/);
 
-  await page.fill('#sessionToken', 'test-session-token');
-  await page.click('#saveSessionButton');
-  await expect(page.locator('#sessionStatus')).toContainText('saved');
+  await signIn(page, 'session-test@example.com');
 
-  await page.reload();
-  await expect(page.locator('#sessionToken')).toHaveValue('test-session-token');
+  await gotoUpload(page);
+  await expect(page.locator('#authStatus')).toContainText('Signed in as session-test@example.com');
 });
 
 test('uploads an image and shows trust-tier + verify result', async ({ page }) => {
-  await page.goto('/app/upload');
-  await page.fill('#sessionToken', 'image-upload-token');
-  await page.click('#saveSessionButton');
+  await gotoUpload(page);
+  await signIn(page, 'image-upload@example.com');
 
   await page.setInputFiles('#imageInput', imageFixture);
   await page.click('#uploadButton');
@@ -42,9 +56,8 @@ test('uploads an image and shows trust-tier + verify result', async ({ page }) =
 });
 
 test('uploads a video and preserves lower-trust labeling', async ({ page }) => {
-  await page.goto('/app/upload');
-  await page.fill('#sessionToken', 'video-upload-token');
-  await page.click('#saveSessionButton');
+  await gotoUpload(page);
+  await signIn(page, 'video-upload@example.com');
 
   await page.setInputFiles('#videoInput', videoFixture);
   await page.click('#uploadButton');
