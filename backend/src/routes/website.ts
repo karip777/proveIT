@@ -1,14 +1,25 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import type { Session } from '@supabase/supabase-js';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, authPageStyles, renderNav, renderFooter, escapeHtml } from '../lib/htmlShared';
+import { supabaseAnon } from '../lib/supabase';
 
 export const websiteRouter = Router();
 
 const lookupSchema = z.object({
   q: z.string().max(256).default(''),
+});
+
+const webAuthCredentialsSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6).max(128),
+});
+
+const webAuthRefreshSchema = z.object({
+  refresh_token: z.string().min(1).max(4096),
 });
 
 // ==================== Landing Page ====================
@@ -106,19 +117,87 @@ websiteRouter.get('/app/upload', (req, res) => {
   const queryOverride = typeof req.query.api_base_url_override === 'string'
     ? req.query.api_base_url_override
     : undefined;
-  const authBaseOverride = typeof req.query.supabase_auth_base_override === 'string'
-    ? req.query.supabase_auth_base_override
-    : undefined;
   const requestOrigin = `${req.protocol}://${req.get('host') || ''}`;
   const initialApiBaseUrl = resolveApiBaseUrl(queryOverride, requestOrigin);
-  const supabaseAuthBaseUrl = resolveSupabaseAuthBaseUrl(authBaseOverride, requestOrigin);
 
   res.send(renderBrowserUploadPage({
     cspNonce: res.locals.cspNonce,
     initialApiBaseUrl,
-    supabaseAuthBaseUrl,
-    supabaseAnonKey: config.supabase.anonKey || '',
   }));
+});
+
+websiteRouter.post('/app/auth/anonymous', async (_req, res) => {
+  const { data, error } = await supabaseAnon.auth.signInAnonymously();
+  if (error || !data.session) {
+    res.status(401).json({
+      error: error?.message || 'Anonymous sign-in is unavailable',
+    });
+    return;
+  }
+  res.json({ session: mapWebSession(data.session) });
+});
+
+websiteRouter.post('/app/auth/sign-in', async (req, res) => {
+  const parsed = webAuthCredentialsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid sign-in payload' });
+    return;
+  }
+
+  const { data, error } = await supabaseAnon.auth.signInWithPassword(parsed.data);
+  if (error || !data.session) {
+    res.status(401).json({ error: error?.message || 'Sign in failed' });
+    return;
+  }
+
+  res.json({ session: mapWebSession(data.session) });
+});
+
+websiteRouter.post('/app/auth/sign-up', async (req, res) => {
+  const parsed = webAuthCredentialsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid sign-up payload' });
+    return;
+  }
+
+  const { data, error } = await supabaseAnon.auth.signUp(parsed.data);
+  if (error) {
+    res.status(400).json({ error: error.message || 'Sign up failed' });
+    return;
+  }
+
+  if (!data.session) {
+    res.json({
+      session: null,
+      needs_confirmation: true,
+      message: 'Account created. Check your email to confirm, then sign in.',
+    });
+    return;
+  }
+
+  res.json({ session: mapWebSession(data.session) });
+});
+
+websiteRouter.post('/app/auth/refresh', async (req, res) => {
+  const parsed = webAuthRefreshSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid refresh payload' });
+    return;
+  }
+
+  const { data, error } = await supabaseAnon.auth.refreshSession({
+    refresh_token: parsed.data.refresh_token,
+  });
+  if (error || !data.session) {
+    res.status(401).json({ error: error?.message || 'Session refresh failed' });
+    return;
+  }
+
+  res.json({ session: mapWebSession(data.session) });
+});
+
+websiteRouter.post('/app/auth/sign-out', async (_req, res) => {
+  res.json({ ok: true });
 });
 
 // ==================== Verification Lookup ====================
@@ -273,13 +352,18 @@ function resolveApiBaseUrl(override: string | undefined, requestOrigin: string):
   );
 }
 
-function resolveSupabaseAuthBaseUrl(override: string | undefined, requestOrigin: string): string {
-  return (
-    normalizeApiBaseUrl(override) ||
-    normalizeApiBaseUrl(config.supabase.url) ||
-    normalizeApiBaseUrl(requestOrigin) ||
-    'http://localhost:3000'
-  );
+function mapWebSession(session: Session) {
+  return {
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+    expires_at: session.expires_at ?? null,
+    expires_in: session.expires_in,
+    user: {
+      id: session.user.id,
+      email: session.user.email ?? null,
+      is_anonymous: session.user.is_anonymous ?? false,
+    },
+  };
 }
 
 // ==================== HTML Renderers ====================
@@ -737,11 +821,8 @@ function renderLandingPage(): string {
 function renderBrowserUploadPage(input: {
   cspNonce?: string;
   initialApiBaseUrl: string;
-  supabaseAuthBaseUrl: string;
-  supabaseAnonKey: string;
 }): string {
   const nonceAttr = input.cspNonce ? ` nonce="${input.cspNonce}"` : '';
-  const defaultProductionBase = normalizeApiBaseUrl(config.appBaseUrl) || 'https://proveit-app.com';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -788,6 +869,26 @@ function renderBrowserUploadPage(input: {
       display: block;
       margin-bottom: 6px;
     }
+    .feature-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .feature-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      color: #d4d4d4;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .feature-icon {
+      width: 24px;
+      text-align: center;
+      color: #22c55e;
+      font-weight: 700;
+    }
     .field-label {
       display: block;
       color: #d4d4d4;
@@ -801,7 +902,7 @@ function renderBrowserUploadPage(input: {
       align-items: center;
       flex-wrap: wrap;
     }
-    input[type="text"], input[type="password"], select {
+    input[type="text"], input[type="password"] {
       width: 100%;
       min-height: 40px;
       border: 1px solid #333;
@@ -812,7 +913,7 @@ function renderBrowserUploadPage(input: {
       font-size: 14px;
       outline: none;
     }
-    input:focus, select:focus {
+    input:focus {
       border-color: #22c55e;
       box-shadow: 0 0 0 2px #22c55e25;
     }
@@ -849,6 +950,13 @@ function renderBrowserUploadPage(input: {
     }
     .status-line.success { color: #22c55e; }
     .status-line.error { color: #ef4444; }
+    .auth-form {
+      display: none;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #262626;
+    }
+    .auth-form.visible { display: block; }
     .picker-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -914,7 +1022,12 @@ function renderBrowserUploadPage(input: {
     <div class="upload-shell">
       <section class="panel">
         <h1>Browser Upload (Beta)</h1>
-        <p class="muted">Upload image/video evidence directly from a desktop or mobile browser. This path is designed for wider access and realistic browser E2E automation.</p>
+        <p class="muted">Authentic captures, verified.</p>
+        <div class="feature-list">
+          <div class="feature-row"><span class="feature-icon">&#x1F4F7;</span><span>Capture photos or videos directly in browser.</span></div>
+          <div class="feature-row"><span class="feature-icon">&#x2713;</span><span>Get a public verification result link after upload.</span></div>
+          <div class="feature-row"><span class="feature-icon">&#x1F517;</span><span>Share proof with transparent verification status and trust tier.</span></div>
+        </div>
       </section>
 
       <section class="panel trust-warning">
@@ -923,30 +1036,25 @@ function renderBrowserUploadPage(input: {
       </section>
 
       <section class="panel">
-        <h2>Account</h2>
-        <p class="muted">Sign in with your ProveIT account. The session is stored in your browser and used automatically for uploads.</p>
-        <label class="field-label" for="emailInput" style="margin-top:10px;">Email</label>
-        <input id="emailInput" type="text" placeholder="you@example.com" autocomplete="email" />
-        <label class="field-label" for="passwordInput" style="margin-top:10px;">Password</label>
-        <input id="passwordInput" type="password" placeholder="Your password" autocomplete="current-password" />
+        <h2>Get Started</h2>
+        <p class="muted">Use ProveIT anonymously right away, or sign in to an existing account.</p>
         <div class="row" style="margin-top:10px;">
-          <button id="signInButton" class="action-btn">Sign In</button>
-          <button id="signUpButton" class="action-btn">Create Account</button>
+          <button id="continueAnonButton" class="action-btn primary">Get Started</button>
+          <button id="toggleAuthButton" class="action-btn">Sign In or Create Account</button>
           <button id="signOutButton" class="action-btn">Sign Out</button>
         </div>
         <div id="authStatus" class="status-line">Not signed in.</div>
-      </section>
-
-      <section class="panel">
-        <h2>API Base URL</h2>
-        <label class="field-label" for="apiBaseUrl">Target API</label>
-        <input id="apiBaseUrl" type="text" value="${escapeHtml(input.initialApiBaseUrl)}" autocomplete="off" />
-        <div class="row" style="margin-top:10px;">
-          <button id="useCurrentOriginButton" class="action-btn">Use Current Origin</button>
-          <button id="useProductionButton" class="action-btn">Use Production</button>
-          <button id="saveApiBaseButton" class="action-btn">Save URL</button>
+        <div id="authForm" class="auth-form">
+          <label class="field-label" for="emailInput">Email</label>
+          <input id="emailInput" type="text" placeholder="you@example.com" autocomplete="email" />
+          <label class="field-label" for="passwordInput" style="margin-top:10px;">Password</label>
+          <input id="passwordInput" type="password" placeholder="Your password" autocomplete="current-password" />
+          <div class="row" style="margin-top:10px;">
+            <button id="signInButton" class="action-btn">Sign In</button>
+            <button id="signUpButton" class="action-btn">Create Account</button>
+            <button id="cancelAuthButton" class="action-btn">Cancel</button>
+          </div>
         </div>
-        <div id="apiBaseStatus" class="status-line">Current target: ${escapeHtml(input.initialApiBaseUrl)}</div>
       </section>
 
       <section class="panel">
@@ -982,24 +1090,18 @@ function renderBrowserUploadPage(input: {
   <script${nonceAttr}>
     (function() {
       var SESSION_KEY = 'proveit.webapp.auth_session';
-      var API_BASE_KEY = 'proveit.webapp.api_base_url';
       var DEFAULT_API_BASE = ${JSON.stringify(input.initialApiBaseUrl)};
-      var SUPABASE_AUTH_BASE = ${JSON.stringify(input.supabaseAuthBaseUrl)};
-      var SUPABASE_ANON_KEY = ${JSON.stringify(input.supabaseAnonKey)};
-      var PROD_API_BASE = ${JSON.stringify(defaultProductionBase)};
 
-      var emailInput = document.getElementById('emailInput');
-      var passwordInput = document.getElementById('passwordInput');
+      var continueAnonButton = document.getElementById('continueAnonButton');
+      var toggleAuthButton = document.getElementById('toggleAuthButton');
+      var cancelAuthButton = document.getElementById('cancelAuthButton');
       var signInButton = document.getElementById('signInButton');
       var signUpButton = document.getElementById('signUpButton');
       var signOutButton = document.getElementById('signOutButton');
+      var authForm = document.getElementById('authForm');
       var authStatus = document.getElementById('authStatus');
-
-      var apiBaseUrl = document.getElementById('apiBaseUrl');
-      var saveApiBaseButton = document.getElementById('saveApiBaseButton');
-      var useCurrentOriginButton = document.getElementById('useCurrentOriginButton');
-      var useProductionButton = document.getElementById('useProductionButton');
-      var apiBaseStatus = document.getElementById('apiBaseStatus');
+      var emailInput = document.getElementById('emailInput');
+      var passwordInput = document.getElementById('passwordInput');
 
       var imageInput = document.getElementById('imageInput');
       var videoInput = document.getElementById('videoInput');
@@ -1027,7 +1129,7 @@ function renderBrowserUploadPage(input: {
       }
 
       function getApiBase() {
-        return localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE;
+        return normalizeApiBase(DEFAULT_API_BASE) || window.location.origin;
       }
 
       function nowSeconds() {
@@ -1069,101 +1171,73 @@ function renderBrowserUploadPage(input: {
         }
       }
 
-      function formatSignedInMessage() {
-        if (!sessionState || !sessionState.email) {
-          return 'Signed in.';
+      function sessionLabel() {
+        if (!sessionState) return 'Not signed in.';
+        if (sessionState.user && sessionState.user.is_anonymous) {
+          return 'Anonymous session ready.';
         }
-        return 'Signed in as ' + sessionState.email;
+        if (sessionState.user && sessionState.user.email) {
+          return 'Signed in as ' + sessionState.user.email;
+        }
+        return 'Signed in.';
       }
 
-      function upsertSessionFromAuthPayload(payload, fallbackEmail) {
-        var accessToken = payload && payload.access_token ? payload.access_token : null;
-        if (!accessToken) {
-          return false;
+      function consumeSessionPayload(payload) {
+        if (!payload || !payload.session || !payload.session.access_token) {
+          throw new Error('No session returned');
         }
-        var expiresAt = payload && payload.expires_at
-          ? Number(payload.expires_at)
-          : nowSeconds() + Number(payload && payload.expires_in ? payload.expires_in : 3600);
-        var nextSession = {
-          access_token: accessToken,
-          refresh_token: payload && payload.refresh_token ? payload.refresh_token : null,
-          expires_at: expiresAt,
-          email: (payload && payload.user && payload.user.email) ? payload.user.email : (fallbackEmail || null)
-        };
-        saveSession(nextSession);
-        return true;
+        saveSession(payload.session);
+        setStatus(authStatus, sessionLabel(), 'success');
       }
 
-      async function supabaseFetch(path, method, body) {
-        var response = await fetch(SUPABASE_AUTH_BASE + path, {
-          method: method,
+      async function webAuth(path, body) {
+        var response = await fetch(getApiBase() + path, {
+          method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
-            apikey: SUPABASE_ANON_KEY,
-            Authorization: 'Bearer ' + SUPABASE_ANON_KEY
+            'Content-Type': 'application/json'
           },
-          body: body ? JSON.stringify(body) : undefined
+          body: body ? JSON.stringify(body) : '{}'
         });
-
         var payload = {};
         try {
           payload = await response.json();
         } catch (_parseErr) {
           payload = {};
         }
-
         if (!response.ok) {
-          var message = payload && (payload.error_description || payload.msg || payload.message || payload.error)
-            ? (payload.error_description || payload.msg || payload.message || payload.error)
-            : 'Authentication failed';
-          throw new Error(String(message));
+          throw new Error((payload && payload.error) ? payload.error : 'Authentication failed');
         }
-
         return payload;
       }
 
-      async function signInWithPassword(email, password) {
-        return supabaseFetch('/auth/v1/token?grant_type=password', 'POST', {
-          email: email,
-          password: password
-        });
-      }
-
-      async function refreshSession(refreshToken) {
-        return supabaseFetch('/auth/v1/token?grant_type=refresh_token', 'POST', {
-          refresh_token: refreshToken
-        });
-      }
-
-      async function signUp(email, password) {
-        return supabaseFetch('/auth/v1/signup', 'POST', {
-          email: email,
-          password: password
-        });
+      async function refreshSession() {
+        if (!sessionState || !sessionState.refresh_token) {
+          clearSession();
+          return null;
+        }
+        try {
+          var refreshed = await webAuth('/app/auth/refresh', {
+            refresh_token: sessionState.refresh_token
+          });
+          consumeSessionPayload(refreshed);
+          return sessionState.access_token;
+        } catch (_err) {
+          clearSession();
+          setStatus(authStatus, 'Session expired. Tap Get Started again.', 'error');
+          return null;
+        }
       }
 
       async function getValidAccessToken() {
         if (!sessionState) return null;
-
         if (sessionState.expires_at && sessionState.expires_at > nowSeconds() + 30) {
           return sessionState.access_token;
         }
-
         if (!sessionState.refresh_token) {
           clearSession();
           return null;
         }
-
-        try {
-          var refreshed = await refreshSession(sessionState.refresh_token);
-          if (upsertSessionFromAuthPayload(refreshed, sessionState.email)) {
-            setStatus(authStatus, formatSignedInMessage(), 'success');
-            return sessionState.access_token;
-          }
-        } catch (_err) {
-          clearSession();
-        }
-        return null;
+        return refreshSession();
       }
 
       async function computeSha256Hex(file) {
@@ -1180,21 +1254,39 @@ function renderBrowserUploadPage(input: {
         return out;
       }
 
-      function loadStoredState() {
-        var loadedSession = loadSession();
-        if (loadedSession && loadedSession.access_token) {
-          setStatus(authStatus, formatSignedInMessage(), 'success');
-          if (loadedSession.email) {
-            emailInput.value = loadedSession.email;
-          }
+      function setAuthFormVisible(visible) {
+        if (visible) {
+          authForm.classList.add('visible');
         } else {
-          setStatus(authStatus, 'Not signed in.');
+          authForm.classList.remove('visible');
         }
-
-        var storedApiBase = getApiBase();
-        apiBaseUrl.value = storedApiBase;
-        setStatus(apiBaseStatus, 'Current target: ' + storedApiBase);
       }
+
+      function loadStoredState() {
+        loadSession();
+        setStatus(authStatus, sessionLabel(), sessionState ? 'success' : undefined);
+      }
+
+      continueAnonButton.addEventListener('click', async function() {
+        continueAnonButton.disabled = true;
+        try {
+          var payload = await webAuth('/app/auth/anonymous');
+          consumeSessionPayload(payload);
+          setAuthFormVisible(false);
+        } catch (err) {
+          setStatus(authStatus, err && err.message ? err.message : 'Anonymous sign-in failed.', 'error');
+        } finally {
+          continueAnonButton.disabled = false;
+        }
+      });
+
+      toggleAuthButton.addEventListener('click', function() {
+        setAuthFormVisible(true);
+      });
+
+      cancelAuthButton.addEventListener('click', function() {
+        setAuthFormVisible(false);
+      });
 
       signInButton.addEventListener('click', async function() {
         var email = emailInput.value.trim();
@@ -1203,14 +1295,11 @@ function renderBrowserUploadPage(input: {
           setStatus(authStatus, 'Enter email and password first.', 'error');
           return;
         }
-
         signInButton.disabled = true;
         try {
-          var payload = await signInWithPassword(email, password);
-          if (!upsertSessionFromAuthPayload(payload, email)) {
-            throw new Error('No access token returned');
-          }
-          setStatus(authStatus, formatSignedInMessage(), 'success');
+          var payload = await webAuth('/app/auth/sign-in', { email: email, password: password });
+          consumeSessionPayload(payload);
+          setAuthFormVisible(false);
         } catch (err) {
           setStatus(authStatus, err && err.message ? err.message : 'Sign in failed.', 'error');
         } finally {
@@ -1225,16 +1314,15 @@ function renderBrowserUploadPage(input: {
           setStatus(authStatus, 'Enter email and password first.', 'error');
           return;
         }
-
         signUpButton.disabled = true;
         try {
-          var payload = await signUp(email, password);
-          var hasSession = upsertSessionFromAuthPayload(payload, email);
-          if (hasSession) {
-            setStatus(authStatus, formatSignedInMessage(), 'success');
-          } else {
-            setStatus(authStatus, 'Account created. Check your email to confirm, then sign in.', 'success');
+          var payload = await webAuth('/app/auth/sign-up', { email: email, password: password });
+          if (payload.needs_confirmation) {
+            setStatus(authStatus, payload.message || 'Account created. Check email to confirm.', 'success');
+            return;
           }
+          consumeSessionPayload(payload);
+          setAuthFormVisible(false);
         } catch (err) {
           setStatus(authStatus, err && err.message ? err.message : 'Sign up failed.', 'error');
         } finally {
@@ -1242,34 +1330,11 @@ function renderBrowserUploadPage(input: {
         }
       });
 
-      signOutButton.addEventListener('click', function() {
+      signOutButton.addEventListener('click', async function() {
         clearSession();
         passwordInput.value = '';
         setStatus(authStatus, 'Signed out.');
-      });
-
-      saveApiBaseButton.addEventListener('click', function() {
-        var normalized = normalizeApiBase(apiBaseUrl.value.trim());
-        if (!normalized) {
-          setStatus(apiBaseStatus, 'Enter a valid http(s) base URL.', 'error');
-          return;
-        }
-        localStorage.setItem(API_BASE_KEY, normalized);
-        apiBaseUrl.value = normalized;
-        setStatus(apiBaseStatus, 'Current target: ' + normalized, 'success');
-      });
-
-      useCurrentOriginButton.addEventListener('click', function() {
-        var currentOrigin = window.location.origin;
-        localStorage.setItem(API_BASE_KEY, currentOrigin);
-        apiBaseUrl.value = currentOrigin;
-        setStatus(apiBaseStatus, 'Current target: ' + currentOrigin, 'success');
-      });
-
-      useProductionButton.addEventListener('click', function() {
-        localStorage.setItem(API_BASE_KEY, PROD_API_BASE);
-        apiBaseUrl.value = PROD_API_BASE;
-        setStatus(apiBaseStatus, 'Current target: ' + PROD_API_BASE, 'success');
+        await webAuth('/app/auth/sign-out');
       });
 
       function onFileSelected(file) {
@@ -1299,11 +1364,10 @@ function renderBrowserUploadPage(input: {
 
         var token = await getValidAccessToken();
         if (!token) {
-          setStatus(uploadStatus, 'Sign in first to upload.', 'error');
+          setStatus(uploadStatus, 'Tap Get Started first.', 'error');
           return;
         }
 
-        var apiBase = normalizeApiBase(getApiBase()) || normalizeApiBase(apiBaseUrl.value.trim()) || DEFAULT_API_BASE;
         var fileHash = null;
         try {
           fileHash = await computeSha256Hex(chosenFile);
@@ -1329,7 +1393,7 @@ function renderBrowserUploadPage(input: {
           formData.append('file', chosenFile, chosenFile.name);
           formData.append('metadata', JSON.stringify(metadata));
 
-          var response = await fetch(apiBase + '/api/v1/captures', {
+          var response = await fetch(getApiBase() + '/api/v1/captures', {
             method: 'POST',
             headers: {
               Authorization: 'Bearer ' + token
@@ -1354,7 +1418,7 @@ function renderBrowserUploadPage(input: {
             ? String(payload.capture.verification_status).toUpperCase()
             : 'UNKNOWN';
           var verifyId = payload && payload.capture && payload.capture.id ? payload.capture.id : null;
-          var verifyUrl = verifyId ? (apiBase + '/verify/' + verifyId) : null;
+          var verifyUrl = verifyId ? (getApiBase() + '/verify/' + verifyId) : null;
 
           resultStatus.textContent = status;
           resultTrust.textContent = trust.label || 'Browser Upload (Lower Trust Tier)';
@@ -1374,11 +1438,7 @@ function renderBrowserUploadPage(input: {
         }
       });
 
-      if (!SUPABASE_ANON_KEY) {
-        setStatus(authStatus, 'Missing SUPABASE_ANON_KEY in server config.', 'error');
-      } else {
-        loadStoredState();
-      }
+      loadStoredState();
     })();
   </script>
 </body>

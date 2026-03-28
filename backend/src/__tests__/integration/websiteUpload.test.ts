@@ -22,10 +22,10 @@ describe('GET /app/upload', () => {
     expect(res.status).toBe(200);
     expect(res.text).toContain('Browser Upload (Beta)');
     expect(res.text).toContain('Browser uploads are a lower trust tier');
-    expect(res.text).toContain('id="emailInput"');
-    expect(res.text).toContain('id="passwordInput"');
-    expect(res.text).toContain('id="signInButton"');
-    expect(res.text).toContain('id="apiBaseUrl"');
+    expect(res.text).toContain('id="continueAnonButton"');
+    expect(res.text).toContain('id="toggleAuthButton"');
+    expect(res.text).toContain('Sign In or Create Account');
+    expect(res.text).not.toContain('id="apiBaseUrl"');
     expect(res.text).toContain('id="imageInput"');
     expect(res.text).toContain('id="videoInput"');
     expect(res.text).toContain('id="uploadButton"');
@@ -39,17 +39,6 @@ describe('GET /app/upload', () => {
       .query({ api_base_url_override: 'https://staging.example.com' });
 
     expect(res.status).toBe(200);
-    expect(res.text).toContain('https://staging.example.com');
-  });
-
-  it('applies supabase_auth_base_override query parameter', async () => {
-    const app = createWebsiteApp();
-
-    const res = await request(app)
-      .get('/app/upload')
-      .query({ supabase_auth_base_override: 'https://auth-staging.example.com' });
-
-    expect(res.status).toBe(200);
-    expect(res.text).toContain('https://auth-staging.example.com');
+    expect(res.text).toContain('"https://staging.example.com"');
   });
 });

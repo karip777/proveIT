@@ -19,15 +19,16 @@ const app = express();
 const upload = multer({ storage: multer.memoryStorage() });
 
 const captures = new Map<string, MockCapture>();
-const issuedAccessTokens = new Map<string, string>();
-const refreshTokens = new Map<string, string>();
+const issuedAccessTokens = new Map<string, string | null>();
+const refreshTokens = new Map<string, string | null>();
 let counter = 0;
 let tokenCounter = 0;
 
-function issueSession(email: string) {
+function issueSession(input: { email?: string; isAnonymous: boolean }) {
   tokenCounter += 1;
   const accessToken = `mock-access-${tokenCounter}`;
   const refreshToken = `mock-refresh-${tokenCounter}`;
+  const email = input.email || null;
   issuedAccessTokens.set(accessToken, email);
   refreshTokens.set(refreshToken, email);
   return {
@@ -39,6 +40,7 @@ function issueSession(email: string) {
     user: {
       id: `mock-user-${tokenCounter}`,
       email,
+      is_anonymous: input.isAnonymous,
     },
   };
 }
@@ -55,43 +57,50 @@ app.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok' });
 });
 
-app.post('/auth/v1/token', (req, res) => {
-  const grantType = String(req.query.grant_type || '');
-  if (grantType === 'password') {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!email || !password) {
-      res.status(400).json({ error: 'Email and password are required' });
-      return;
-    }
-    res.status(200).json(issueSession(email));
-    return;
-  }
-
-  if (grantType === 'refresh_token') {
-    const refreshToken = typeof req.body?.refresh_token === 'string'
-      ? req.body.refresh_token
-      : '';
-    const email = refreshTokens.get(refreshToken);
-    if (!email) {
-      res.status(401).json({ error: 'Invalid refresh token' });
-      return;
-    }
-    res.status(200).json(issueSession(email));
-    return;
-  }
-
-  res.status(400).json({ error: 'Unsupported grant_type' });
+app.post('/app/auth/anonymous', (_req, res) => {
+  res.status(200).json({ session: issueSession({ isAnonymous: true }) });
 });
 
-app.post('/auth/v1/signup', (req, res) => {
+app.post('/app/auth/sign-in', (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   if (!email || !password) {
     res.status(400).json({ error: 'Email and password are required' });
     return;
   }
-  res.status(200).json(issueSession(email));
+  res.status(200).json({ session: issueSession({ email, isAnonymous: false }) });
+});
+
+app.post('/app/auth/sign-up', (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!email || !password) {
+    res.status(400).json({ error: 'Email and password are required' });
+    return;
+  }
+  res.status(200).json({ session: issueSession({ email, isAnonymous: false }) });
+});
+
+app.post('/app/auth/refresh', (req, res) => {
+  const refreshToken = typeof req.body?.refresh_token === 'string'
+    ? req.body.refresh_token
+    : '';
+  const email = refreshTokens.get(refreshToken);
+  if (!refreshToken || email === undefined) {
+    res.status(401).json({ error: 'Invalid refresh token' });
+    return;
+  }
+
+  res.status(200).json({
+    session: issueSession({
+      email: email || undefined,
+      isAnonymous: !email,
+    }),
+  });
+});
+
+app.post('/app/auth/sign-out', (_req, res) => {
+  res.status(200).json({ ok: true });
 });
 
 app.post('/api/v1/captures', upload.single('file'), (req, res) => {
