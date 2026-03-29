@@ -14,10 +14,23 @@ function createWebsiteApp() {
 }
 
 describe('GET /app/upload', () => {
+  it('redirects desktop browsers to the standard website experience', async () => {
+    const app = createWebsiteApp();
+
+    const res = await request(app)
+      .get('/app/upload')
+      .set('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('/');
+  });
+
   it('serves the browser upload experience with trust-tier guidance', async () => {
     const app = createWebsiteApp();
 
-    const res = await request(app).get('/app/upload');
+    const res = await request(app)
+      .get('/app/upload')
+      .set('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1');
 
     expect(res.status).toBe(200);
     expect(res.text).toContain('Browser Upload (Beta)');
@@ -36,6 +49,7 @@ describe('GET /app/upload', () => {
 
     const res = await request(app)
       .get('/app/upload')
+      .set('User-Agent', 'Mozilla/5.0 (Android 14; Mobile; rv:125.0) Gecko/125.0 Firefox/125.0')
       .query({ api_base_url_override: 'https://staging.example.com' });
 
     expect(res.status).toBe(200);

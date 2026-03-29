@@ -22,6 +22,13 @@ const webAuthRefreshSchema = z.object({
   refresh_token: z.string().min(1).max(4096),
 });
 
+const mobileUploadUserAgentRegex = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Phone|Tablet|Silk|Kindle/i;
+
+function shouldRenderMobileUploadExperience(req: Request): boolean {
+  const userAgent = req.get('user-agent') || '';
+  return mobileUploadUserAgentRegex.test(userAgent);
+}
+
 // ==================== Landing Page ====================
 
 websiteRouter.get('/', (_req, res) => {
@@ -108,6 +115,11 @@ websiteRouter.get('/terms', (_req, res) => {
 // ==================== Browser Upload Web App ====================
 
 websiteRouter.get('/app/upload', (req, res) => {
+  if (!shouldRenderMobileUploadExperience(req)) {
+    res.redirect(302, '/');
+    return;
+  }
+
   // Allow camera access for this route while keeping it blocked elsewhere.
   res.setHeader(
     'Permissions-Policy',

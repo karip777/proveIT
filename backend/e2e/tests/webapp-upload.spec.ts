@@ -1,5 +1,9 @@
 import path from 'path';
-import { test, expect } from '@playwright/test';
+import { test, expect, devices } from '@playwright/test';
+
+test.use({
+  ...devices['Pixel 5'],
+});
 
 const imageFixture = path.resolve(process.cwd(), 'e2e/fixtures/test-image.jpg');
 const videoFixture = path.resolve(process.cwd(), 'e2e/fixtures/test-video.mp4');
