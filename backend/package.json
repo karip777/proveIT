@@ -17,9 +17,10 @@
     "test": "jest --forceExit",
     "test:watch": "jest --watch",
     "test:ci": "jest --forceExit --ci --coverage",
+    "e2e:fixtures": "tsx scripts/generate_e2e_fixtures.ts",
     "e2e:serve": "tsx scripts/webapp_e2e_server.ts",
-    "test:e2e": "playwright test",
-    "test:e2e:headed": "playwright test --headed"
+    "test:e2e": "npm run e2e:fixtures && playwright test",
+    "test:e2e:headed": "npm run e2e:fixtures && playwright test --headed"
   },
   "keywords": [
     "proveit",

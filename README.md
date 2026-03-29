@@ -190,6 +190,16 @@ cd backend && npx prisma migrate dev
 cd backend && npm run build && npm start
 ```
 
+### Browser E2E Fixtures (Local Only)
+
+E2E media fixtures are generated locally and are not committed to Git.
+
+```bash
+cd backend
+npm run e2e:fixtures     # writes .tmp/e2e-fixtures/test-image.jpg + test-video.mp4
+npm run test:e2e         # auto-runs e2e:fixtures before Playwright
+```
+
 ---
 
 ## Documentation

@@ -5,8 +5,8 @@ test.use({
   ...devices['Pixel 5'],
 });
 
-const imageFixture = path.resolve(process.cwd(), 'e2e/fixtures/test-image.jpg');
-const videoFixture = path.resolve(process.cwd(), 'e2e/fixtures/test-video.mp4');
+const imageFixture = path.resolve(process.cwd(), '.tmp/e2e-fixtures/test-image.jpg');
+const videoFixture = path.resolve(process.cwd(), '.tmp/e2e-fixtures/test-video.mp4');
 
 async function gotoUpload(page: import('@playwright/test').Page, apiOverride?: string) {
   const params = new URLSearchParams();
