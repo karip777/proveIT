@@ -987,6 +987,14 @@ function renderBrowserUploadPage(input: {
       font-size: 12px;
       line-height: 1.35;
     }
+    .security-disclaimer {
+      margin: -2px 10px 0;
+      color: #52525b;
+      text-align: center;
+      font-size: 11px;
+      line-height: 1.35;
+      letter-spacing: 0.01em;
+    }
     .welcome-status {
       min-height: 16px;
       margin-top: 2px;
@@ -1107,6 +1115,17 @@ function renderBrowserUploadPage(input: {
       overflow-y: auto;
       padding: 10px 18px 24px;
     }
+    .app-content.capture-mode {
+      overflow-y: hidden;
+      padding-top: 4px;
+      padding-bottom: 8px;
+    }
+    .app-content.capture-mode .tab-screen.active {
+      height: 100%;
+    }
+    .app-content.capture-mode #captureTab {
+      overflow: hidden;
+    }
     .tab-screen {
       display: none;
       min-height: 100%;
@@ -1116,17 +1135,18 @@ function renderBrowserUploadPage(input: {
     }
 
     .capture-layout {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      min-height: 100%;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto auto auto auto;
+      gap: 5px;
+      min-height: 0;
+      height: 100%;
     }
     .capture-top-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-top: 10px;
-      margin-bottom: 8px;
+      margin-top: 2px;
+      margin-bottom: 3px;
       padding: 0 2px;
     }
     .capture-icon-btn {
@@ -1136,12 +1156,15 @@ function renderBrowserUploadPage(input: {
       border: none;
       background: transparent;
       color: #e5e7eb;
-      font-size: 22px;
       line-height: 1;
       padding: 0;
       display: flex;
       align-items: center;
       justify-content: center;
+    }
+    .capture-icon-btn .icon-svg {
+      width: 17px;
+      height: 17px;
     }
     .verified-pill {
       border-radius: 16px;
@@ -1160,17 +1183,27 @@ function renderBrowserUploadPage(input: {
     }
     .camera-frame {
       width: 100%;
-      aspect-ratio: 3 / 4;
+      height: 100%;
+      min-height: 180px;
       background: #0b0b0b;
       border-radius: 0;
       overflow: hidden;
       position: relative;
     }
-    #cameraPreview {
+    #cameraPreview,
+    .camera-still {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
       background: #070707;
+      z-index: 1;
+      transform-origin: center center;
+      transition: transform 0.16s ease;
+    }
+    .camera-still {
+      z-index: 2;
     }
     .camera-fallback {
       position: absolute;
@@ -1185,6 +1218,7 @@ function renderBrowserUploadPage(input: {
       padding: 18px;
       background: #0b0b0b;
       font-size: 13px;
+      z-index: 3;
     }
     .camera-flash {
       position: absolute;
@@ -1193,19 +1227,25 @@ function renderBrowserUploadPage(input: {
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.18s ease;
+      z-index: 4;
     }
     .camera-flash.active {
       opacity: 0.45;
+    }
+    .capture-file-input {
+      display: none;
     }
     .zoom-row {
       display: flex;
       justify-content: center;
       gap: 14px;
-      margin-top: 8px;
+      margin-top: 2px;
       color: #d4d4d8;
       align-items: center;
     }
     .zoom-chip {
+      border: none;
+      padding: 0;
       width: 38px;
       height: 38px;
       border-radius: 19px;
@@ -1215,47 +1255,59 @@ function renderBrowserUploadPage(input: {
       font-size: 16px;
       background: transparent;
       color: #d4d4d8;
+      -webkit-tap-highlight-color: transparent;
     }
     .zoom-chip.active {
       background: #3f3f46;
-      color: #fde047;
+      color: #f4f4f5;
       font-weight: 700;
+    }
+    .zoom-chip:active {
+      transform: scale(0.96);
     }
     .mode-row {
       display: flex;
       justify-content: center;
       gap: 20px;
-      margin-top: -1px;
-      margin-bottom: 8px;
-      font-size: 18px;
+      margin-top: -2px;
+      margin-bottom: 2px;
+      font-size: 14px;
       font-weight: 600;
       letter-spacing: 0.4px;
     }
-    .mode-row .active {
+    .mode-toggle {
+      border: none;
+      background: transparent;
+      color: #71717a;
+      font-size: inherit;
+      font-weight: inherit;
+      letter-spacing: inherit;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .mode-toggle.active {
       color: #facc15;
     }
-    .mode-row .inactive {
+    .mode-toggle.inactive {
       color: #71717a;
     }
     .capture-controls {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 2px 8px 0;
-      margin-top: auto;
+      padding: 0 6px 0;
     }
     .left-thumb-btn,
     .flip-btn {
-      width: 58px;
-      height: 58px;
-      border-radius: 12px;
+      width: 52px;
+      height: 52px;
+      border-radius: 11px;
       border: none;
       background: #1f2937;
       color: #e5e7eb;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 22px;
       overflow: hidden;
     }
     .left-thumb-btn img {
@@ -1263,15 +1315,28 @@ function renderBrowserUploadPage(input: {
       height: 100%;
       object-fit: cover;
     }
+    .left-thumb-btn video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .left-thumb-btn .icon-svg {
+      width: 21px;
+      height: 21px;
+    }
     .flip-btn {
       background: transparent;
-      font-size: 30px;
+    }
+    .flip-btn .icon-svg {
+      width: 23px;
+      height: 23px;
     }
     .shutter-btn {
-      width: 88px;
-      height: 88px;
-      border-radius: 44px;
-      border: 5px solid #fff;
+      width: 84px;
+      height: 84px;
+      border-radius: 42px;
+      border: 4px solid #fff;
       background: transparent;
       position: relative;
       padding: 0;
@@ -1279,23 +1344,26 @@ function renderBrowserUploadPage(input: {
     .shutter-btn::after {
       content: "";
       position: absolute;
-      inset: 10px;
+      inset: 8px;
       border-radius: 50%;
       background: #f4f4f5;
+    }
+    .shutter-btn.recording::after {
+      background: #ef4444;
     }
     .capture-status {
       min-height: 16px;
       text-align: center;
-      margin-top: 6px;
+      margin-top: 1px;
       color: #9ca3af;
-      font-size: 12px;
+      font-size: 11px;
     }
     .capture-status.error { color: #ef4444; }
     .capture-status.success { color: #22c55e; }
 
     .page-title {
       margin: 14px 2px 6px;
-      font-size: 44px;
+      font-size: 40px;
       line-height: 1;
       color: #f4f4f5;
       letter-spacing: -0.6px;
@@ -1309,7 +1377,7 @@ function renderBrowserUploadPage(input: {
     }
     .page-header-row h2 {
       margin: 0;
-      font-size: 44px;
+      font-size: 40px;
       line-height: 1;
       color: #f4f4f5;
       letter-spacing: -0.6px;
@@ -1322,11 +1390,18 @@ function renderBrowserUploadPage(input: {
       border: 1px solid #2a2c34;
       background: #111318;
       color: #d1d5db;
-      font-size: 21px;
       display: flex;
       align-items: center;
       justify-content: center;
       padding: 0;
+    }
+    .circle-icon-btn .icon-svg {
+      width: 18px;
+      height: 18px;
+      transition: transform 0.2s ease;
+    }
+    .circle-icon-btn.ascending .icon-svg {
+      transform: rotate(180deg);
     }
 
     .empty-state {
@@ -1340,14 +1415,17 @@ function renderBrowserUploadPage(input: {
       gap: 8px;
     }
     .empty-state .camera-outline {
-      font-size: 58px;
       color: #71717a;
       line-height: 1;
       margin-bottom: 4px;
     }
+    .empty-state .camera-outline .icon-svg {
+      width: 58px;
+      height: 58px;
+    }
     .empty-state h3 {
       margin: 0;
-      font-size: 38px;
+      font-size: 24px;
       color: #f4f4f5;
       line-height: 1.05;
       letter-spacing: -0.3px;
@@ -1364,10 +1442,17 @@ function renderBrowserUploadPage(input: {
       background: #3b82f6;
       color: #eaf2ff;
       border-radius: 999px;
-      font-size: 19px;
+      font-size: 16px;
       font-weight: 500;
-      padding: 9px 18px;
+      padding: 9px 17px;
       margin-top: 4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .empty-open-camera .icon-svg {
+      width: 15px;
+      height: 15px;
     }
     .gallery-grid {
       margin-top: 12px;
@@ -1391,6 +1476,12 @@ function renderBrowserUploadPage(input: {
       object-fit: cover;
       display: block;
     }
+    .gallery-item video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
     .gallery-item time {
       position: absolute;
       left: 6px;
@@ -1398,6 +1489,131 @@ function renderBrowserUploadPage(input: {
       font-size: 11px;
       color: #f9fafb;
       text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+      z-index: 2;
+    }
+    .gallery-item .media-tag {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      background: rgba(0, 0, 0, 0.62);
+      color: #f3f4f6;
+      font-size: 10px;
+      line-height: 1;
+      padding: 3px 5px;
+      border-radius: 8px;
+      letter-spacing: 0.04em;
+      z-index: 2;
+    }
+
+    .media-viewer {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.9);
+      z-index: 130;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 10px);
+    }
+    .media-viewer-panel {
+      width: 100%;
+      max-width: 410px;
+      height: 100%;
+      max-height: 96dvh;
+      background: #1a1b20;
+      border: 1px solid #2a2c34;
+      border-radius: 30px;
+      padding: 10px 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .media-viewer-top {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 42px;
+      position: relative;
+    }
+    .media-viewer-title {
+      color: #f3f4f6;
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+    }
+    .media-viewer-close {
+      border: none;
+      background: rgba(35, 37, 45, 0.95);
+      color: #f4f4f5;
+      width: 64px;
+      height: 40px;
+      border-radius: 20px;
+      font-size: 20px;
+      line-height: 1;
+      position: absolute;
+      right: 0;
+      top: 1px;
+    }
+    .media-viewer-meta {
+      color: #a1a1aa;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .media-viewer-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 30px;
+      padding: 0 4px;
+      color: #a1a1aa;
+      font-size: 13px;
+    }
+    .media-viewer-source {
+      color: #a1a1aa;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .media-viewer-index {
+      text-align: center;
+      color: #a1a1aa;
+      font-size: 13px;
+      line-height: 1.2;
+      min-height: 20px;
+    }
+    .media-viewer-stage {
+      flex: 1;
+      min-height: 0;
+      border-radius: 0;
+      background: #080808;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .media-viewer-stage img,
+    .media-viewer-stage video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #080808;
+    }
+    .media-viewer-verify {
+      min-height: 54px;
+      border: none;
+      border-radius: 15px;
+      background: #478adf;
+      color: #eff6ff;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .media-viewer-delete {
+      min-height: 54px;
+      border: none;
+      border-radius: 15px;
+      background: #32343c;
+      color: #ef4444;
+      font-size: 16px;
+      font-weight: 600;
     }
 
     .profile-scroll {
@@ -1415,14 +1631,23 @@ function renderBrowserUploadPage(input: {
       align-items: center;
       gap: 10px;
       color: #f4f4f5;
-      font-size: 32px;
+      font-size: 17px;
       font-weight: 600;
       margin-bottom: 10px;
       line-height: 1.05;
     }
     .upgrade-title .icon {
       color: #3b82f6;
-      font-size: 24px;
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .upgrade-title .icon .icon-svg {
+      width: 100%;
+      height: 100%;
     }
     .benefit {
       display: flex;
@@ -1466,8 +1691,8 @@ function renderBrowserUploadPage(input: {
       flex-shrink: 0;
     }
     .profile-user-title {
-      font-size: 40px;
-      line-height: 1.05;
+      font-size: 19px;
+      line-height: 1.12;
       color: #f4f4f5;
       font-weight: 600;
       letter-spacing: -0.4px;
@@ -1481,9 +1706,9 @@ function renderBrowserUploadPage(input: {
     .section-label {
       margin: 16px 10px 7px;
       color: #71717a;
-      font-size: 32px;
+      font-size: 14px;
       font-weight: 600;
-      line-height: 1.05;
+      line-height: 1.2;
       letter-spacing: -0.2px;
     }
     .list-card {
@@ -1514,9 +1739,17 @@ function renderBrowserUploadPage(input: {
     }
     .list-row .icon {
       width: 18px;
+      height: 18px;
       text-align: center;
       color: #3b82f6;
-      font-size: 17px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .list-row .icon .icon-svg {
+      width: 100%;
+      height: 100%;
     }
     .list-row .value {
       color: #a1a1aa;
@@ -1580,8 +1813,15 @@ function renderBrowserUploadPage(input: {
       font-weight: 600;
     }
     .tab-btn .icon {
-      font-size: 20px;
-      line-height: 1;
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tab-btn .icon .icon-svg {
+      width: 100%;
+      height: 100%;
     }
     .tab-btn.active {
       background: #3f3f46;
@@ -1592,13 +1832,16 @@ function renderBrowserUploadPage(input: {
       .welcome-screen { padding-left: 16px; padding-right: 16px; }
       .hero h1 { font-size: 36px; }
       .page-title, .page-header-row h2 { font-size: 38px; }
-      .empty-state h3, .profile-user-title, .section-label, .upgrade-title { font-size: 33px; }
+      .empty-state h3 { font-size: 22px; }
     }
     @media (max-height: 740px) {
       .hero { margin-top: 6px; }
       .onboarding-stack { gap: 22px; }
       .feature-list { gap: 14px; }
-      .capture-top-row { margin-top: 4px; }
+      .capture-top-row { margin-top: 0; }
+      .tabbar-pill { padding-top: 4px; padding-bottom: 4px; }
+      .tab-btn { min-height: 44px; }
+      .mode-row { font-size: 15px; }
     }
     button:disabled {
       opacity: 0.65;
@@ -1656,46 +1899,66 @@ function renderBrowserUploadPage(input: {
           <button id="continueAnonButton" class="primary-btn">Get Started</button>
           <button id="toggleAuthButton" class="secondary-btn">Sign In or Create Account</button>
           <p class="helper-text">You can create an account later at any time.</p>
+          <p class="security-disclaimer">Browser capture is lower trust than native, device-attested capture.</p>
           <div id="welcomeStatus" class="welcome-status"></div>
         </div>
       </div>
     </section>
 
     <section id="appShell" class="app-shell hidden">
-      <div class="app-content">
+      <div id="appContent" class="app-content">
         <section id="captureTab" class="tab-screen active">
           <div class="capture-layout">
             <div class="capture-top-row">
-              <button id="flashToggleButton" class="capture-icon-btn" aria-label="Toggle flash">⚡︎</button>
+              <button id="flashToggleButton" class="capture-icon-btn" aria-label="Toggle flash">
+                <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"></path>
+                </svg>
+              </button>
               <div class="verified-pill"><span class="dot">●</span><span>Verified Capture</span></div>
               <div style="width:34px;"></div>
             </div>
 
             <div class="camera-frame">
               <video id="cameraPreview" autoplay playsinline muted></video>
+              <img id="cameraStillPreview" class="camera-still hidden" alt="Latest capture preview" />
               <div id="cameraFallback" class="camera-fallback hidden">
-                <strong>Camera unavailable</strong>
-                <span>Enable camera access in Safari settings to match native capture flow.</span>
+                <strong>Live camera preview unavailable</strong>
+                <span id="cameraFallbackMessage">Tap the shutter button to open your iPhone camera.</span>
               </div>
               <div id="cameraFlash" class="camera-flash"></div>
             </div>
+            <input id="captureFileInput" class="capture-file-input" type="file" accept="image/*" capture="environment" />
 
             <div class="zoom-row">
-              <span class="zoom-chip">.5</span>
-              <span class="zoom-chip active">1</span>
-              <span class="zoom-chip">2</span>
-              <span class="zoom-chip">5</span>
+              <button type="button" class="zoom-chip" data-zoom="0.5">.5</button>
+              <button type="button" class="zoom-chip active" data-zoom="1">1</button>
+              <button type="button" class="zoom-chip" data-zoom="2">2</button>
+              <button type="button" class="zoom-chip" data-zoom="5">5</button>
             </div>
 
             <div class="mode-row">
-              <span class="active">PHOTO</span>
-              <span class="inactive">VIDEO</span>
+              <button id="modePhotoButton" type="button" class="mode-toggle active">PHOTO</button>
+              <button id="modeVideoButton" type="button" class="mode-toggle inactive">VIDEO</button>
             </div>
 
             <div class="capture-controls">
-              <button id="openGalleryFromCamera" class="left-thumb-btn" aria-label="Open captures">🖼️</button>
+              <button id="openGalleryFromCamera" class="left-thumb-btn" aria-label="Open captures">
+                <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="14" rx="3"></rect>
+                  <circle cx="8" cy="10" r="1.5"></circle>
+                  <path d="m21 15-4.5-4.5L8 19"></path>
+                </svg>
+              </button>
               <button id="shutterButton" class="shutter-btn" aria-label="Take photo"></button>
-              <button id="flipCameraButton" class="flip-btn" aria-label="Switch camera">⟳</button>
+              <button id="flipCameraButton" class="flip-btn" aria-label="Switch camera">
+                <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 7h11a5 5 0 1 1-4.6 7"></path>
+                  <path d="m11 4 4 3-4 3"></path>
+                  <path d="M20 17H9a5 5 0 1 1 4.6-7"></path>
+                  <path d="m13 20-4-3 4-3"></path>
+                </svg>
+              </button>
             </div>
             <div id="captureStatus" class="capture-status"></div>
           </div>
@@ -1704,13 +1967,31 @@ function renderBrowserUploadPage(input: {
         <section id="galleryTab" class="tab-screen">
           <div class="page-header-row">
             <h2>My Captures</h2>
-            <button id="sortCapturesButton" class="circle-icon-btn" aria-label="Sort captures">⇅</button>
+            <button id="sortCapturesButton" class="circle-icon-btn" aria-label="Sort captures">
+              <svg id="sortCapturesIcon" class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 4v16"></path>
+                <path d="m5 7 3-3 3 3"></path>
+                <path d="M16 20V4"></path>
+                <path d="m13 17 3 3 3-3"></path>
+              </svg>
+            </button>
           </div>
           <div id="galleryEmptyState" class="empty-state">
-            <div class="camera-outline">📷</div>
+            <div class="camera-outline">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 8h3l1.5-2h7L17.5 8H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"></path>
+                <circle cx="12" cy="14" r="3.2"></circle>
+              </svg>
+            </div>
             <h3>No Captures Yet</h3>
             <p>Start capturing verified moments with the camera.</p>
-            <button id="emptyOpenCameraButton" class="empty-open-camera">📷&nbsp; Open Camera</button>
+            <button id="emptyOpenCameraButton" class="empty-open-camera">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 8h3l1.5-2h7L17.5 8H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"></path>
+                <circle cx="12" cy="14" r="3.2"></circle>
+              </svg>
+              <span>Open Camera</span>
+            </button>
           </div>
           <div id="galleryGrid" class="gallery-grid hidden"></div>
         </section>
@@ -1720,7 +2001,17 @@ function renderBrowserUploadPage(input: {
             <h2 class="page-title">Profile</h2>
 
             <div id="profileUpgradeCard" class="card">
-              <div class="upgrade-title"><span class="icon">👥</span><span>Create an Account</span></div>
+              <div class="upgrade-title">
+                <span class="icon">
+                  <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="9" cy="9" r="2.8"></circle>
+                    <path d="M4.8 17.5c.8-2.3 2.4-3.4 4.2-3.4 1.9 0 3.5 1.1 4.2 3.4"></path>
+                    <circle cx="16.5" cy="9.3" r="2.2"></circle>
+                    <path d="M13.7 17.2c.5-1.4 1.7-2.7 3.5-2.7"></path>
+                  </svg>
+                </span>
+                <span>Create an Account</span>
+              </div>
               <div class="benefit"><span class="tick">●</span><span>Your identity shown on verification pages</span></div>
               <div class="benefit"><span class="tick">●</span><span>Link captures to your profile</span></div>
               <div class="benefit"><span class="tick">●</span><span>Access your captures on any device</span></div>
@@ -1753,13 +2044,29 @@ function renderBrowserUploadPage(input: {
             <div class="list-card">
               <button class="row-btn" id="openPrivacyButton">
                 <div class="list-row">
-                  <span class="left"><span class="icon">🔒</span><span>Privacy</span></span>
+                  <span class="left">
+                    <span class="icon">
+                      <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="5" y="10" width="14" height="10" rx="2"></rect>
+                        <path d="M8 10V7a4 4 0 1 1 8 0v3"></path>
+                      </svg>
+                    </span>
+                    <span>Privacy</span>
+                  </span>
                   <span class="chev">›</span>
                 </div>
               </button>
               <button class="row-btn" id="openAppearanceButton">
                 <div class="list-row">
-                  <span class="left"><span class="icon">🖌</span><span>Appearance</span></span>
+                  <span class="left">
+                    <span class="icon">
+                      <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m14.8 5.2 4 4"></path>
+                        <path d="m3.7 20.3 5.5-1.5 9.3-9.3a1.8 1.8 0 0 0 0-2.6l-1.4-1.4a1.8 1.8 0 0 0-2.6 0l-9.3 9.3z"></path>
+                      </svg>
+                    </span>
+                    <span>Appearance</span>
+                  </span>
                   <span class="chev">›</span>
                 </div>
               </button>
@@ -1772,14 +2079,39 @@ function renderBrowserUploadPage(input: {
                 <span class="value">1.0</span>
               </div>
               <a class="list-row link-row" href="/privacy" target="_blank" rel="noopener">
-                <span class="left"><span class="icon">📄</span><span>Privacy Policy</span></span>
+                <span class="left">
+                  <span class="icon">
+                    <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 3h7l4 4v14H5V3z"></path>
+                      <path d="M15 3v5h4"></path>
+                    </svg>
+                  </span>
+                  <span>Privacy Policy</span>
+                </span>
               </a>
               <a class="list-row link-row" href="/terms" target="_blank" rel="noopener">
-                <span class="left"><span class="icon">📄</span><span>Terms of Service</span></span>
+                <span class="left">
+                  <span class="icon">
+                    <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 3h7l4 4v14H5V3z"></path>
+                      <path d="M15 3v5h4"></path>
+                    </svg>
+                  </span>
+                  <span>Terms of Service</span>
+                </span>
               </a>
               <button class="row-btn" id="openHelpButton">
                 <div class="list-row">
-                  <span class="left"><span class="icon">❔</span><span>Help &amp; Support</span></span>
+                  <span class="left">
+                    <span class="icon">
+                      <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <path d="M9.4 9.2a2.8 2.8 0 0 1 5.1 1.5c0 1.7-2.2 2.1-2.2 3.6"></path>
+                        <circle cx="12" cy="16.8" r="0.9" fill="currentColor" stroke="none"></circle>
+                      </svg>
+                    </span>
+                    <span>Help &amp; Support</span>
+                  </span>
                   <span class="chev">›</span>
                 </div>
               </button>
@@ -1788,12 +2120,30 @@ function renderBrowserUploadPage(input: {
             <div class="list-card">
               <button id="profileCreateAccountInlineButton" class="row-btn">
                 <div class="list-row link-row">
-                  <span class="left"><span class="icon">👥</span><span>Create Account</span></span>
+                  <span class="left">
+                    <span class="icon">
+                      <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="9" cy="9" r="2.8"></circle>
+                        <path d="M4.8 17.5c.8-2.3 2.4-3.4 4.2-3.4 1.9 0 3.5 1.1 4.2 3.4"></path>
+                        <circle cx="16.5" cy="9.3" r="2.2"></circle>
+                        <path d="M13.7 17.2c.5-1.4 1.7-2.7 3.5-2.7"></path>
+                      </svg>
+                    </span>
+                    <span>Create Account</span>
+                  </span>
                 </div>
               </button>
               <button id="resetAppButton" class="row-btn">
                 <div class="list-row danger">
-                  <span class="left"><span class="icon">↺</span><span>Reset App</span></span>
+                  <span class="left">
+                    <span class="icon">
+                      <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 12a8 8 0 1 0 2.3-5.7"></path>
+                        <path d="M4 4v5h5"></path>
+                      </svg>
+                    </span>
+                    <span>Reset App</span>
+                  </span>
                 </div>
               </button>
             </div>
@@ -1804,21 +2154,54 @@ function renderBrowserUploadPage(input: {
       <nav class="tabbar" aria-label="Main tabs">
         <div class="tabbar-pill">
           <button id="tabButtonCapture" class="tab-btn active" data-tab="capture">
-            <span class="icon">📷</span>
+            <span class="icon">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 8h3l1.5-2h7L17.5 8H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"></path>
+                <circle cx="12" cy="14" r="3.2"></circle>
+              </svg>
+            </span>
             <span>Capture</span>
           </button>
           <button id="tabButtonGallery" class="tab-btn" data-tab="gallery">
-            <span class="icon">🖼️</span>
+            <span class="icon">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="3"></rect>
+                <circle cx="8" cy="10" r="1.5"></circle>
+                <path d="m21 15-4.5-4.5L8 19"></path>
+              </svg>
+            </span>
             <span>My Captures</span>
           </button>
           <button id="tabButtonProfile" class="tab-btn" data-tab="profile">
-            <span class="icon">👤</span>
+            <span class="icon">
+              <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="8.5" r="3.3"></circle>
+                <path d="M5.2 19.2C6.4 15.8 8.8 14 12 14s5.6 1.8 6.8 5.2"></path>
+              </svg>
+            </span>
             <span>Profile</span>
           </button>
         </div>
       </nav>
     </section>
   </main>
+
+  <div id="mediaViewer" class="media-viewer hidden" role="dialog" aria-modal="true" aria-label="Capture preview">
+    <div class="media-viewer-panel">
+      <div class="media-viewer-top">
+        <div class="media-viewer-title">Capture Details</div>
+        <button id="mediaViewerCloseButton" class="media-viewer-close" type="button" aria-label="Close preview">Done</button>
+      </div>
+      <div id="mediaViewerStage" class="media-viewer-stage"></div>
+      <div id="mediaViewerIndex" class="media-viewer-index"></div>
+      <div class="media-viewer-meta-row">
+        <span id="mediaViewerSource" class="media-viewer-source">Local</span>
+        <span id="mediaViewerMeta" class="media-viewer-meta"></span>
+      </div>
+      <button id="mediaViewerVerifyButton" class="media-viewer-verify" type="button">Verify &amp; Share</button>
+      <button id="mediaViewerDeleteButton" class="media-viewer-delete" type="button">Delete</button>
+    </div>
+  </div>
 
   <div id="authModal" class="auth-modal hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
     <div class="auth-sheet">
@@ -1850,6 +2233,7 @@ function renderBrowserUploadPage(input: {
 
       var welcomeScreen = document.getElementById('welcomeScreen');
       var appShell = document.getElementById('appShell');
+      var appContent = document.getElementById('appContent');
       var continueAnonButton = document.getElementById('continueAnonButton');
       var toggleAuthButton = document.getElementById('toggleAuthButton');
       var welcomeStatus = document.getElementById('welcomeStatus');
@@ -1871,12 +2255,19 @@ function renderBrowserUploadPage(input: {
       var openGalleryFromCamera = document.getElementById('openGalleryFromCamera');
       var shutterButton = document.getElementById('shutterButton');
       var flipCameraButton = document.getElementById('flipCameraButton');
+      var zoomChips = Array.prototype.slice.call(document.querySelectorAll('.zoom-chip'));
+      var modePhotoButton = document.getElementById('modePhotoButton');
+      var modeVideoButton = document.getElementById('modeVideoButton');
       var captureStatus = document.getElementById('captureStatus');
       var cameraPreview = document.getElementById('cameraPreview');
+      var cameraStillPreview = document.getElementById('cameraStillPreview');
       var cameraFallback = document.getElementById('cameraFallback');
+      var cameraFallbackMessage = document.getElementById('cameraFallbackMessage');
       var cameraFlash = document.getElementById('cameraFlash');
+      var captureFileInput = document.getElementById('captureFileInput');
 
       var sortCapturesButton = document.getElementById('sortCapturesButton');
+      var sortCapturesIcon = document.getElementById('sortCapturesIcon');
       var galleryEmptyState = document.getElementById('galleryEmptyState');
       var galleryGrid = document.getElementById('galleryGrid');
       var emptyOpenCameraButton = document.getElementById('emptyOpenCameraButton');
@@ -1890,6 +2281,14 @@ function renderBrowserUploadPage(input: {
       var profileVerifiedCount = document.getElementById('profileVerifiedCount');
       var profileMemberSince = document.getElementById('profileMemberSince');
       var resetAppButton = document.getElementById('resetAppButton');
+      var mediaViewer = document.getElementById('mediaViewer');
+      var mediaViewerStage = document.getElementById('mediaViewerStage');
+      var mediaViewerMeta = document.getElementById('mediaViewerMeta');
+      var mediaViewerIndex = document.getElementById('mediaViewerIndex');
+      var mediaViewerSource = document.getElementById('mediaViewerSource');
+      var mediaViewerCloseButton = document.getElementById('mediaViewerCloseButton');
+      var mediaViewerVerifyButton = document.getElementById('mediaViewerVerifyButton');
+      var mediaViewerDeleteButton = document.getElementById('mediaViewerDeleteButton');
 
       var sessionState = null;
       var captures = [];
@@ -1897,7 +2296,16 @@ function renderBrowserUploadPage(input: {
       var activeTab = 'capture';
       var mediaStream = null;
       var usingFrontCamera = false;
+      var usingFileCaptureFallback = false;
       var memberSinceIso = null;
+      var activeZoom = 1;
+      var captureMode = 'photo';
+      var mediaRecorder = null;
+      var pendingVideoChunks = [];
+      var recordingTickTimer = null;
+      var recordingStartedAt = null;
+      var activeMediaViewerCaptureId = null;
+      var GALLERY_ICON_SVG = "<svg class='icon-svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='5' width='18' height='14' rx='3'></rect><circle cx='8' cy='10' r='1.5'></circle><path d='m21 15-4.5-4.5L8 19'></path></svg>";
 
       function normalizeApiBase(raw) {
         try {
@@ -1918,11 +2326,131 @@ function renderBrowserUploadPage(input: {
         element.className = (baseClass || 'welcome-status') + (kind ? (' ' + kind) : '');
       }
 
+      function isRecordingVideo() {
+        return !!(mediaRecorder && mediaRecorder.state === 'recording');
+      }
+
+      function formatElapsed(seconds) {
+        var safeSeconds = Math.max(0, Math.floor(seconds));
+        var mm = String(Math.floor(safeSeconds / 60)).padStart(2, '0');
+        var ss = String(safeSeconds % 60).padStart(2, '0');
+        return mm + ':' + ss;
+      }
+
+      function updateRecordingStatusTick() {
+        if (!recordingStartedAt || !isRecordingVideo()) return;
+        var elapsed = Math.floor((Date.now() - recordingStartedAt) / 1000);
+        setStatus(captureStatus, 'Recording ' + formatElapsed(elapsed), undefined, 'capture-status');
+      }
+
+      function updateShutterAppearance() {
+        var isRecording = isRecordingVideo();
+        shutterButton.classList.toggle('recording', isRecording);
+        shutterButton.setAttribute('aria-label', isRecording ? 'Stop recording' : (captureMode === 'video' ? 'Start recording' : 'Take photo'));
+      }
+
+      function updateCaptureModeUi() {
+        var isPhoto = captureMode === 'photo';
+        modePhotoButton.classList.toggle('active', isPhoto);
+        modePhotoButton.classList.toggle('inactive', !isPhoto);
+        modeVideoButton.classList.toggle('active', !isPhoto);
+        modeVideoButton.classList.toggle('inactive', isPhoto);
+        updateShutterAppearance();
+      }
+
+      function applyPreviewZoom() {
+        var scaleValue = String(activeZoom);
+        cameraPreview.style.transform = 'scale(' + scaleValue + ')';
+        cameraStillPreview.style.transform = 'scale(' + scaleValue + ')';
+      }
+
+      function setZoomLevel(nextZoom) {
+        if (!Number.isFinite(nextZoom) || nextZoom <= 0) return;
+        activeZoom = nextZoom;
+        zoomChips.forEach(function(chip) {
+          var value = Number(chip.getAttribute('data-zoom') || '1');
+          chip.classList.toggle('active', Math.abs(value - activeZoom) < 0.001);
+        });
+        applyPreviewZoom();
+      }
+
+      function setCaptureMode(nextMode) {
+        if (nextMode !== 'photo' && nextMode !== 'video') return;
+        if (captureMode === nextMode) return;
+        if (isRecordingVideo()) {
+          stopVideoRecording();
+        }
+        captureMode = nextMode;
+        setCaptureInputFacingMode();
+        updateCaptureModeUi();
+      }
+
+      function pickSupportedRecordingMimeType() {
+        if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+        var candidates = [
+          'video/mp4;codecs=h264',
+          'video/webm;codecs=vp9',
+          'video/webm;codecs=vp8',
+          'video/webm'
+        ];
+        for (var i = 0; i < candidates.length; i += 1) {
+          if (MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
+        }
+        return '';
+      }
+
+      function convertBlobToDataUrl(blob) {
+        return new Promise(function(resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function() {
+            if (typeof reader.result === 'string') {
+              resolve(reader.result);
+            } else {
+              reject(new Error('Unable to read media blob.'));
+            }
+          };
+          reader.onerror = function() {
+            reject(new Error('Unable to read media blob.'));
+          };
+          reader.readAsDataURL(blob);
+        });
+      }
+
       function formatDate(dateIso) {
         if (!dateIso) return 'Unknown';
         var date = new Date(dateIso);
         if (Number.isNaN(date.getTime())) return 'Unknown';
         return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(date);
+      }
+
+      function estimateDataUrlSizeBytes(dataUrl) {
+        if (!dataUrl || dataUrl.indexOf('data:') !== 0) return 0;
+        var parts = dataUrl.split(',');
+        if (parts.length < 2 || !parts[1]) return 0;
+        var base64 = parts[1];
+        var padding = 0;
+        if (base64.endsWith('==')) padding = 2;
+        else if (base64.endsWith('=')) padding = 1;
+        return Math.max(0, Math.floor((base64.length * 3) / 4) - padding);
+      }
+
+      function formatBytes(bytes) {
+        if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+        if (bytes < 1024) return bytes + ' B';
+        var kb = bytes / 1024;
+        if (kb < 1024) return kb.toFixed(1) + ' KB';
+        var mb = kb / 1024;
+        return mb.toFixed(1) + ' MB';
+      }
+
+      function getSortedCaptures() {
+        var sorted = captures.slice();
+        sorted.sort(function(a, b) {
+          return sortNewestFirst
+            ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        });
+        return sorted;
       }
 
       function saveSession(session) {
@@ -2123,13 +2651,79 @@ function renderBrowserUploadPage(input: {
           // non-fatal
         }
         setStatus(welcomeStatus, '', undefined, 'welcome-status');
+        clearStillPreview();
+        clearFileCaptureFallback();
         showWelcomeScreen();
       }
 
+      function setCaptureInputFacingMode() {
+        if (!captureFileInput) return;
+        captureFileInput.setAttribute('accept', captureMode === 'video' ? 'video/*' : 'image/*');
+        captureFileInput.setAttribute('capture', usingFrontCamera ? 'user' : 'environment');
+      }
+
+      function refreshCameraFallbackOverlay() {
+        if (!usingFileCaptureFallback) {
+          cameraFallback.classList.add('hidden');
+          return;
+        }
+        var hasStillPreview = !cameraStillPreview.classList.contains('hidden') && !!cameraStillPreview.getAttribute('src');
+        cameraFallback.classList.toggle('hidden', hasStillPreview);
+      }
+
+      function clearStillPreview() {
+        cameraStillPreview.classList.add('hidden');
+        cameraStillPreview.removeAttribute('src');
+      }
+
+      function showStillPreview(dataUrl) {
+        if (!dataUrl || dataUrl.indexOf('data:image/') !== 0) return;
+        cameraStillPreview.src = dataUrl;
+        cameraStillPreview.classList.remove('hidden');
+        applyPreviewZoom();
+        refreshCameraFallbackOverlay();
+      }
+
+      function clearFileCaptureFallback() {
+        usingFileCaptureFallback = false;
+        cameraPreview.classList.remove('hidden');
+        cameraFallback.classList.add('hidden');
+      }
+
+      function setFileCaptureFallback(fallbackMessage, statusMessage, statusKind) {
+        usingFileCaptureFallback = true;
+        cameraPreview.classList.add('hidden');
+        if (fallbackMessage) {
+          cameraFallbackMessage.textContent = fallbackMessage;
+        }
+        if (!cameraStillPreview.getAttribute('src') && captures.length > 0 && captures[0].dataUrl && captures[0].mediaType === 'photo') {
+          showStillPreview(captures[0].dataUrl);
+        }
+        refreshCameraFallbackOverlay();
+        setStatus(
+          captureStatus,
+          statusMessage || 'Live preview is unavailable. Tap shutter to open the iPhone camera.',
+          statusKind,
+          'capture-status'
+        );
+      }
+
       async function startCamera() {
+        setCaptureInputFacingMode();
+        if (!window.isSecureContext) {
+          setFileCaptureFallback(
+            'Live preview needs HTTPS (or localhost). Using camera picker for local parity testing.',
+            'Using iPhone camera picker for capture.',
+            undefined
+          );
+          return;
+        }
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          cameraFallback.classList.remove('hidden');
-          setStatus(captureStatus, 'Camera API unavailable in this browser.', 'error', 'capture-status');
+          setFileCaptureFallback(
+            'This browser context cannot open a live camera stream.',
+            'Using iPhone camera picker for capture.',
+            undefined
+          );
           return;
         }
         if (mediaStream) return;
@@ -2153,18 +2747,26 @@ function renderBrowserUploadPage(input: {
             });
           } catch (err) {
             mediaStream = null;
-            cameraFallback.classList.remove('hidden');
-            setStatus(captureStatus, err && err.message ? err.message : 'Camera permission is required.', 'error', 'capture-status');
+            setFileCaptureFallback(
+              'Grant camera access in Safari settings, or continue using shutter-based photo picker.',
+              err && err.message ? err.message : 'Camera permission is required for live preview.',
+              'error'
+            );
             return;
           }
         }
 
+        clearFileCaptureFallback();
+        clearStillPreview();
         cameraPreview.srcObject = mediaStream;
-        cameraFallback.classList.add('hidden');
+        applyPreviewZoom();
         setStatus(captureStatus, '', undefined, 'capture-status');
       }
 
       function stopCamera() {
+        if (isRecordingVideo()) {
+          stopVideoRecording();
+        }
         if (mediaStream) {
           var tracks = mediaStream.getTracks();
           for (var i = 0; i < tracks.length; i += 1) {
@@ -2177,6 +2779,11 @@ function renderBrowserUploadPage(input: {
 
       async function toggleCameraFacing() {
         usingFrontCamera = !usingFrontCamera;
+        setCaptureInputFacingMode();
+        if (usingFileCaptureFallback && !mediaStream) {
+          setStatus(captureStatus, 'Capture picker set to ' + (usingFrontCamera ? 'front' : 'back') + ' camera preference.', undefined, 'capture-status');
+          return;
+        }
         stopCamera();
         await startCamera();
       }
@@ -2188,34 +2795,14 @@ function renderBrowserUploadPage(input: {
         }, 140);
       }
 
-      function createCaptureFromVideoFrame() {
-        if (!cameraPreview.videoWidth || !cameraPreview.videoHeight) {
-          setStatus(captureStatus, 'Camera not ready yet.', 'error', 'capture-status');
-          return;
-        }
-
-        var maxWidth = 1280;
-        var sourceWidth = cameraPreview.videoWidth;
-        var sourceHeight = cameraPreview.videoHeight;
-        var scale = Math.min(1, maxWidth / sourceWidth);
-        var targetWidth = Math.round(sourceWidth * scale);
-        var targetHeight = Math.round(sourceHeight * scale);
-
-        var canvas = document.createElement('canvas');
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
-        var ctx = canvas.getContext('2d');
-        if (!ctx) {
-          setStatus(captureStatus, 'Unable to process captured frame.', 'error', 'capture-status');
-          return;
-        }
-        ctx.drawImage(cameraPreview, 0, 0, targetWidth, targetHeight);
-
-        var dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+      function persistCaptureRecord(dataUrl, mediaType, extra) {
+        if (!dataUrl) return;
+        var media = mediaType === 'video' ? 'video' : 'photo';
         var captureRecord = {
           id: String(Date.now()) + '-' + Math.random().toString(16).slice(2),
           createdAt: new Date().toISOString(),
-          mediaType: 'photo',
+          mediaType: media,
+          mimeType: (extra && extra.mimeType) || (media === 'video' ? 'video/mp4' : 'image/jpeg'),
           dataUrl: dataUrl,
           verified: false
         };
@@ -2226,13 +2813,206 @@ function renderBrowserUploadPage(input: {
         renderGallery();
         renderProfile();
         updateThumbnailButton();
+      }
+
+      function stopVideoRecording() {
+        if (!isRecordingVideo()) return;
+        if (recordingTickTimer) {
+          clearInterval(recordingTickTimer);
+          recordingTickTimer = null;
+        }
+        recordingStartedAt = null;
+        try {
+          mediaRecorder.stop();
+        } catch (_stopErr) {
+          mediaRecorder = null;
+          updateShutterAppearance();
+        }
+      }
+
+      function startVideoRecording() {
+        if (!mediaStream || usingFileCaptureFallback) {
+          openFileCapturePicker();
+          return;
+        }
+        if (typeof MediaRecorder === 'undefined') {
+          openFileCapturePicker();
+          return;
+        }
+
+        var recorder;
+        var preferredMime = pickSupportedRecordingMimeType();
+        try {
+          recorder = preferredMime ? new MediaRecorder(mediaStream, { mimeType: preferredMime }) : new MediaRecorder(mediaStream);
+        } catch (_preferredErr) {
+          try {
+            recorder = new MediaRecorder(mediaStream);
+          } catch (_fallbackErr) {
+            openFileCapturePicker();
+            return;
+          }
+        }
+
+        pendingVideoChunks = [];
+        recorder.ondataavailable = function(event) {
+          if (event.data && event.data.size > 0) {
+            pendingVideoChunks.push(event.data);
+          }
+        };
+        recorder.onstop = function() {
+          if (recordingTickTimer) {
+            clearInterval(recordingTickTimer);
+            recordingTickTimer = null;
+          }
+          recordingStartedAt = null;
+          mediaRecorder = null;
+          updateShutterAppearance();
+
+          if (!pendingVideoChunks.length) {
+            setStatus(captureStatus, 'No video data captured.', 'error', 'capture-status');
+            return;
+          }
+
+          var blob = new Blob(pendingVideoChunks, { type: recorder.mimeType || 'video/mp4' });
+          pendingVideoChunks = [];
+          if (blob.size > 28 * 1024 * 1024) {
+            setStatus(captureStatus, 'Video is too large for local web storage. Keep clips under ~28MB.', 'error', 'capture-status');
+            return;
+          }
+
+          setStatus(captureStatus, 'Saving video…', undefined, 'capture-status');
+          convertBlobToDataUrl(blob).then(function(dataUrl) {
+            persistCaptureRecord(dataUrl, 'video', { mimeType: blob.type || recorder.mimeType || 'video/mp4' });
+            setStatus(captureStatus, 'Video saved to My Captures.', 'success', 'capture-status');
+          }).catch(function(err) {
+            setStatus(captureStatus, err && err.message ? err.message : 'Could not save video capture.', 'error', 'capture-status');
+          });
+        };
+        recorder.onerror = function() {
+          if (recordingTickTimer) {
+            clearInterval(recordingTickTimer);
+            recordingTickTimer = null;
+          }
+          recordingStartedAt = null;
+          mediaRecorder = null;
+          updateShutterAppearance();
+          setStatus(captureStatus, 'Video recording failed in this browser.', 'error', 'capture-status');
+        };
+
+        mediaRecorder = recorder;
+        recordingStartedAt = Date.now();
+        recorder.start(350);
+        updateShutterAppearance();
+        updateRecordingStatusTick();
+        recordingTickTimer = setInterval(updateRecordingStatusTick, 500);
+      }
+
+      function openFileCapturePicker() {
+        if (!captureFileInput) {
+          setStatus(captureStatus, 'Capture picker unavailable in this browser.', 'error', 'capture-status');
+          return;
+        }
+        setCaptureInputFacingMode();
+        captureFileInput.value = '';
+        captureFileInput.click();
+      }
+
+      function createCaptureFromVideoFrame() {
+        if (!cameraPreview.videoWidth || !cameraPreview.videoHeight) {
+          openFileCapturePicker();
+          return;
+        }
+
+        var maxWidth = 1280;
+        var sourceWidth = cameraPreview.videoWidth;
+        var sourceHeight = cameraPreview.videoHeight;
+        var effectiveZoom = Math.max(1, activeZoom);
+        var cropWidth = Math.round(sourceWidth / effectiveZoom);
+        var cropHeight = Math.round(sourceHeight / effectiveZoom);
+        var cropX = Math.floor((sourceWidth - cropWidth) / 2);
+        var cropY = Math.floor((sourceHeight - cropHeight) / 2);
+
+        var scale = Math.min(1, maxWidth / cropWidth);
+        var targetWidth = Math.round(cropWidth * scale);
+        var targetHeight = Math.round(cropHeight * scale);
+
+        var canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setStatus(captureStatus, 'Unable to process captured frame.', 'error', 'capture-status');
+          return;
+        }
+        ctx.drawImage(cameraPreview, cropX, cropY, cropWidth, cropHeight, 0, 0, targetWidth, targetHeight);
+
+        var dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+        persistCaptureRecord(dataUrl, 'photo', { mimeType: 'image/jpeg' });
         triggerCameraFlash();
         setStatus(captureStatus, 'Saved to My Captures.', 'success', 'capture-status');
+      }
+
+      function handleShutterPress() {
+        if (captureMode === 'video') {
+          if (isRecordingVideo()) {
+            stopVideoRecording();
+          } else {
+            startVideoRecording();
+          }
+          return;
+        }
+        if (mediaStream && !usingFileCaptureFallback) {
+          createCaptureFromVideoFrame();
+          return;
+        }
+        openFileCapturePicker();
+      }
+
+      function handleCaptureFileSelection(event) {
+        var file = event.target.files && event.target.files[0];
+        if (!file) return;
+        var detectedMediaType = file.type && file.type.indexOf('video/') === 0 ? 'video' : 'photo';
+        if (file.type && file.type.indexOf('image/') !== 0 && file.type.indexOf('video/') !== 0) {
+          setStatus(captureStatus, 'Only image or video capture is supported.', 'error', 'capture-status');
+          return;
+        }
+        if (detectedMediaType === 'video' && file.size > 28 * 1024 * 1024) {
+          setStatus(captureStatus, 'Video is too large for local web storage. Keep clips under ~28MB.', 'error', 'capture-status');
+          return;
+        }
+
+        var reader = new FileReader();
+        reader.onload = function() {
+          var result = reader.result;
+          if (typeof result !== 'string' || !result) {
+            setStatus(captureStatus, 'Could not process selected media.', 'error', 'capture-status');
+            return;
+          }
+          setFileCaptureFallback(
+            'Live preview unavailable. Continue capturing with shutter-based iPhone camera.',
+            '',
+            undefined
+          );
+          if (detectedMediaType === 'photo') {
+            showStillPreview(result);
+            triggerCameraFlash();
+          } else {
+            clearStillPreview();
+            refreshCameraFallbackOverlay();
+          }
+          persistCaptureRecord(result, detectedMediaType, { mimeType: file.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg') });
+          setStatus(captureStatus, detectedMediaType === 'video' ? 'Video saved to My Captures.' : 'Saved to My Captures.', 'success', 'capture-status');
+        };
+        reader.onerror = function() {
+          setStatus(captureStatus, 'Could not read selected media.', 'error', 'capture-status');
+        };
+        reader.readAsDataURL(file);
       }
 
       function selectTab(tabName, skipPersist) {
         activeTab = tabName;
         if (!skipPersist) persistActiveTab();
+        closeMediaViewer();
 
         var tabs = {
           capture: captureTab,
@@ -2252,6 +3032,10 @@ function renderBrowserUploadPage(input: {
           btn.classList.toggle('active', btn.getAttribute('data-tab') === activeTab);
         });
 
+        if (appContent) {
+          appContent.classList.toggle('capture-mode', activeTab === 'capture');
+        }
+
         if (activeTab === 'capture') {
           startCamera();
         } else {
@@ -2265,15 +3049,84 @@ function renderBrowserUploadPage(input: {
         }
       }
 
-      function renderGallery() {
-        var sorted = captures.slice();
-        sorted.sort(function(a, b) {
-          return sortNewestFirst
-            ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-            : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-        });
+      function findCaptureById(captureId) {
+        for (var i = 0; i < captures.length; i += 1) {
+          if (captures[i].id === captureId) return captures[i];
+        }
+        return null;
+      }
 
-        sortCapturesButton.textContent = sortNewestFirst ? '⇅' : '⇵';
+      function closeMediaViewer() {
+        if (!mediaViewer || mediaViewer.classList.contains('hidden')) return;
+        var videos = mediaViewerStage.querySelectorAll('video');
+        for (var i = 0; i < videos.length; i += 1) {
+          videos[i].pause();
+        }
+        mediaViewerStage.innerHTML = '';
+        activeMediaViewerCaptureId = null;
+        mediaViewer.classList.add('hidden');
+      }
+
+      function deleteCaptureById(captureId) {
+        if (!captureId) return;
+        captures = captures.filter(function(capture) {
+          return capture.id !== captureId;
+        });
+        saveCaptures();
+        renderGallery();
+        renderProfile();
+        updateThumbnailButton();
+
+        if (captures.length > 0 && captures[0].mediaType === 'photo') {
+          showStillPreview(captures[0].dataUrl);
+        } else {
+          clearStillPreview();
+          refreshCameraFallbackOverlay();
+        }
+      }
+
+      function openMediaViewer(captureId) {
+        if (!mediaViewer || !mediaViewerStage || !mediaViewerMeta) return;
+        var capture = findCaptureById(captureId);
+        if (!capture || !capture.dataUrl) return;
+
+        activeMediaViewerCaptureId = captureId;
+        mediaViewerStage.innerHTML = '';
+        var when = new Date(capture.createdAt);
+        var prettyWhen = Number.isNaN(when.getTime()) ? 'Unknown date' : when.toLocaleString();
+        var sortedCaptures = getSortedCaptures();
+        var index = sortedCaptures.findIndex(function(item) { return item.id === captureId; });
+        if (mediaViewerIndex) {
+          mediaViewerIndex.textContent = index >= 0 ? String(index + 1) + ' of ' + String(sortedCaptures.length) : '';
+        }
+        if (mediaViewerSource) {
+          mediaViewerSource.textContent = 'Local';
+        }
+        var bytes = estimateDataUrlSizeBytes(capture.dataUrl);
+        mediaViewerMeta.textContent = formatBytes(bytes);
+
+        if (capture.mediaType === 'video') {
+          var video = document.createElement('video');
+          video.src = capture.dataUrl;
+          video.controls = true;
+          video.autoplay = true;
+          video.playsInline = true;
+          mediaViewerStage.appendChild(video);
+        } else {
+          var img = document.createElement('img');
+          img.src = capture.dataUrl;
+          img.alt = 'Capture from ' + prettyWhen;
+          mediaViewerStage.appendChild(img);
+        }
+        mediaViewer.classList.remove('hidden');
+      }
+
+      function renderGallery() {
+        var sorted = getSortedCaptures();
+
+        sortCapturesButton.classList.toggle('ascending', !sortNewestFirst);
+        sortCapturesButton.setAttribute('aria-label', sortNewestFirst ? 'Sort oldest first' : 'Sort newest first');
+        if (sortCapturesIcon) sortCapturesIcon.setAttribute('aria-hidden', 'true');
         galleryGrid.innerHTML = '';
 
         if (!sorted.length) {
@@ -2289,16 +3142,34 @@ function renderBrowserUploadPage(input: {
           var button = document.createElement('button');
           button.className = 'gallery-item';
           button.type = 'button';
+          button.setAttribute('aria-label', 'Open ' + (item.mediaType === 'video' ? 'video' : 'photo') + ' capture');
 
-          var img = document.createElement('img');
-          img.src = item.dataUrl;
-          img.alt = 'Capture ' + new Date(item.createdAt).toLocaleString();
+          if (item.mediaType === 'video') {
+            var previewVideo = document.createElement('video');
+            previewVideo.src = item.dataUrl;
+            previewVideo.muted = true;
+            previewVideo.playsInline = true;
+            previewVideo.preload = 'metadata';
+            button.appendChild(previewVideo);
+
+            var mediaTag = document.createElement('span');
+            mediaTag.className = 'media-tag';
+            mediaTag.textContent = 'VIDEO';
+            button.appendChild(mediaTag);
+          } else {
+            var img = document.createElement('img');
+            img.src = item.dataUrl;
+            img.alt = 'Capture ' + new Date(item.createdAt).toLocaleString();
+            button.appendChild(img);
+          }
 
           var time = document.createElement('time');
           time.textContent = new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-          button.appendChild(img);
           button.appendChild(time);
+
+          button.addEventListener('click', function() {
+            openMediaViewer(item.id);
+          });
           galleryGrid.appendChild(button);
         });
       }
@@ -2306,13 +3177,22 @@ function renderBrowserUploadPage(input: {
       function updateThumbnailButton() {
         openGalleryFromCamera.innerHTML = '';
         if (captures.length > 0 && captures[0].dataUrl) {
-          var img = document.createElement('img');
-          img.src = captures[0].dataUrl;
-          img.alt = 'Latest capture';
-          openGalleryFromCamera.appendChild(img);
+          if (captures[0].mediaType === 'video') {
+            var thumbVideo = document.createElement('video');
+            thumbVideo.src = captures[0].dataUrl;
+            thumbVideo.muted = true;
+            thumbVideo.playsInline = true;
+            thumbVideo.preload = 'metadata';
+            openGalleryFromCamera.appendChild(thumbVideo);
+          } else {
+            var img = document.createElement('img');
+            img.src = captures[0].dataUrl;
+            img.alt = 'Latest capture';
+            openGalleryFromCamera.appendChild(img);
+          }
           return;
         }
-        openGalleryFromCamera.textContent = '🖼️';
+        openGalleryFromCamera.innerHTML = GALLERY_ICON_SVG;
       }
 
       function renderProfile() {
@@ -2394,9 +3274,29 @@ function renderBrowserUploadPage(input: {
           renderGallery();
         });
 
-        shutterButton.addEventListener('click', function() {
-          createCaptureFromVideoFrame();
+        zoomChips.forEach(function(chip) {
+          chip.addEventListener('click', function() {
+            var nextZoom = Number(chip.getAttribute('data-zoom') || '1');
+            setZoomLevel(nextZoom);
+          });
         });
+
+        modePhotoButton.addEventListener('click', function() {
+          setCaptureMode('photo');
+        });
+        modeVideoButton.addEventListener('click', function() {
+          setCaptureMode('video');
+        });
+
+        shutterButton.addEventListener('click', function() {
+          handleShutterPress();
+        });
+
+        if (captureFileInput) {
+          captureFileInput.addEventListener('change', function(event) {
+            handleCaptureFileSelection(event);
+          });
+        }
 
         flipCameraButton.addEventListener('click', function() {
           toggleCameraFacing();
@@ -2404,6 +3304,39 @@ function renderBrowserUploadPage(input: {
 
         flashToggleButton.addEventListener('click', function() {
           setStatus(captureStatus, 'Flash control is limited in mobile browsers.', undefined, 'capture-status');
+        });
+
+        if (mediaViewerCloseButton) {
+          mediaViewerCloseButton.addEventListener('click', function() {
+            closeMediaViewer();
+          });
+        }
+        if (mediaViewer) {
+          mediaViewer.addEventListener('click', function(event) {
+            if (event.target === mediaViewer) {
+              closeMediaViewer();
+            }
+          });
+        }
+        if (mediaViewerVerifyButton) {
+          mediaViewerVerifyButton.addEventListener('click', function() {
+            window.alert('Verify & Share is available in native iOS. Web parity hookup is pending.');
+          });
+        }
+        if (mediaViewerDeleteButton) {
+          mediaViewerDeleteButton.addEventListener('click', function() {
+            if (!activeMediaViewerCaptureId) return;
+            var shouldDelete = window.confirm('Delete this capture?');
+            if (!shouldDelete) return;
+            deleteCaptureById(activeMediaViewerCaptureId);
+            closeMediaViewer();
+          });
+        }
+        document.addEventListener('keydown', function(event) {
+          if (event.key === 'Escape') {
+            closeMediaViewer();
+            closeAuthModal();
+          }
         });
 
         profileCreateAccountButton.addEventListener('click', function() {
@@ -2434,6 +3367,9 @@ function renderBrowserUploadPage(input: {
         loadCaptures();
         ensureMemberSince();
         loadActiveTab();
+        updateCaptureModeUi();
+        setZoomLevel(1);
+        setCaptureInputFacingMode();
         renderGallery();
         renderProfile();
         updateThumbnailButton();

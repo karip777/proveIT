@@ -8,6 +8,11 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   appVersion: process.env.APP_VERSION || '1.0.0',
   appBaseUrl: process.env.APP_BASE_URL || 'https://proveit-app.com',
+  https: {
+    enabled: process.env.HTTPS_ENABLED === 'true',
+    certPath: process.env.HTTPS_CERT_PATH || '',
+    keyPath: process.env.HTTPS_KEY_PATH || '',
+  },
   
   // CORS
   corsOrigins: process.env.CORS_ORIGINS?.split(',') || ['http://localhost:3000'],

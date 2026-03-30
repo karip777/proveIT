@@ -1,5 +1,8 @@
 import express from 'express';
 import crypto from 'crypto';
+import fs from 'fs';
+import http from 'http';
+import https from 'https';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -71,7 +74,7 @@ app.use(
 // Permissions-Policy: restrict access to sensitive browser APIs
 app.use((_req, res, next) => {
   res.setHeader('Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+    'camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()');
   next();
 });
 
@@ -214,9 +217,8 @@ app.use('/', websiteRouter);
 // Error handling
 app.use(errorHandler);
 
-// Start server
-const server = app.listen(config.port, '0.0.0.0', async () => {
-  console.log(`ProveIT API running on port ${config.port} [${config.nodeEnv}]`);
+async function onServerStarted(protocol: 'http' | 'https'): Promise<void> {
+  console.log(`ProveIT API running on ${protocol}://0.0.0.0:${config.port} [${config.nodeEnv}]`);
 
   // Backfill wordCode for captures that pre-date the column
   try {
@@ -247,7 +249,31 @@ const server = app.listen(config.port, '0.0.0.0', async () => {
   // Start CloudWatch monitoring in production
   const { startMonitoring } = await import('./services/monitoring');
   startMonitoring();
-});
+}
+
+function createServer(): http.Server | https.Server {
+  if (config.https.enabled) {
+    if (!config.https.certPath || !config.https.keyPath) {
+      throw new Error('HTTPS_ENABLED=true but HTTPS_CERT_PATH or HTTPS_KEY_PATH is missing.');
+    }
+    const server = https.createServer({
+      cert: fs.readFileSync(config.https.certPath),
+      key: fs.readFileSync(config.https.keyPath),
+    }, app);
+    server.listen(config.port, '0.0.0.0', () => {
+      void onServerStarted('https');
+    });
+    return server;
+  }
+
+  const server = app.listen(config.port, '0.0.0.0', () => {
+    void onServerStarted('http');
+  });
+  return server;
+}
+
+// Start server
+const server = createServer();
 
 // Graceful shutdown — close HTTP server and DB connections
 const shutdown = () => {
@@ -268,4 +294,3 @@ process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
 export { app };
-
