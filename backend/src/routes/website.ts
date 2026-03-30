@@ -840,295 +840,1064 @@ function renderBrowserUploadPage(input: {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Browser Upload (Beta) — ProveIT</title>
-  <meta name="description" content="Upload and verify photos or videos from your browser with explicit trust-tier labeling." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>ProveIT</title>
+  <meta name="description" content="ProveIT mobile web experience aligned with native iOS flow." />
   <style>
     ${sharedStyles()}
-    .upload-shell {
-      padding: 32px 0 56px;
+    body.upload-page {
+      background: #000;
+      color: #f4f4f5;
+      min-height: 100vh;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .mobile-shell {
+      max-width: 430px;
+      margin: 0 auto;
+      height: 100vh;
+      height: 100dvh;
+      position: relative;
+      overflow: hidden;
+      background: #000;
+    }
+    .hidden {
+      display: none !important;
+    }
+
+    .welcome-screen {
+      height: 100%;
+      overflow-y: auto;
+      padding: calc(env(safe-area-inset-top) + 20px) 22px calc(env(safe-area-inset-bottom) + 32px);
+    }
+    .onboarding-stack {
+      min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 52px);
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      justify-content: space-between;
+      gap: 34px;
     }
-    .panel {
-      background: #171717;
-      border: 1px solid #262626;
-      border-radius: 14px;
-      padding: 18px;
+    .hero {
+      text-align: center;
+      margin-top: 24px;
     }
-    .panel h1, .panel h2 {
-      color: #fff;
-      margin: 0 0 8px;
-      letter-spacing: -0.3px;
+    .shield-mark {
+      width: 80px;
+      height: 90px;
+      margin: 0 auto 16px;
+      background: linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%);
+      clip-path: polygon(50% 0%, 88% 16%, 88% 56%, 50% 100%, 12% 56%, 12% 16%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      filter: drop-shadow(0 10px 24px rgba(59, 130, 246, 0.28));
     }
-    .panel h1 { font-size: 27px; }
-    .panel h2 { font-size: 18px; }
-    .muted {
-      color: #a3a3a3;
-      line-height: 1.55;
-      font-size: 14px;
+    .shield-mark::before {
+      content: "✓";
+      color: #020817;
+      font-size: 50px;
+      font-weight: 800;
+      transform: translateY(-2px);
     }
-    .trust-warning {
-      border-color: #f9731635;
-      background: #1f1308;
+    .hero h1 {
+      margin: 0;
+      color: #fafafa;
+      font-size: 40px;
+      line-height: 1;
+      letter-spacing: -0.9px;
+      font-weight: 700;
     }
-    .trust-warning strong {
-      color: #f97316;
-      font-size: 13px;
-      letter-spacing: 0.4px;
-      text-transform: uppercase;
-      display: block;
-      margin-bottom: 6px;
+    .hero .tagline {
+      margin: 10px 0 0;
+      color: #71717a;
+      font-size: 16px;
+      line-height: 1.4;
     }
     .feature-list {
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      margin-top: 12px;
+      gap: 20px;
+      padding: 0 2px;
     }
     .feature-row {
       display: flex;
-      gap: 12px;
       align-items: flex-start;
-      color: #d4d4d4;
-      font-size: 13px;
-      line-height: 1.45;
+      gap: 13px;
     }
     .feature-icon {
       width: 24px;
+      height: 24px;
+      flex: 0 0 24px;
+      margin-top: 2px;
+      color: #3b82f6;
+    }
+    .feature-copy strong {
+      display: block;
+      margin: 0;
+      color: #f4f4f5;
+      font-size: 15px;
+      line-height: 1.05;
+      letter-spacing: -0.2px;
+      font-weight: 600;
+    }
+    .feature-copy p {
+      margin: 2px 0 0;
+      color: #71717a;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .onboarding-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .primary-btn,
+    .secondary-btn {
+      width: 100%;
+      min-height: 54px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      font-size: 15px;
+      line-height: 1;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.12s ease, filter 0.12s ease, background 0.12s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .primary-btn:active,
+    .secondary-btn:active {
+      transform: scale(0.99);
+      filter: brightness(0.96);
+    }
+    .primary-btn {
+      border-color: #478adf;
+      background: #478adf;
+      color: #fff;
+    }
+    .secondary-btn {
+      background: #1a1b20;
+      border-color: #2a2c34;
+      color: #f5f5f5;
+    }
+    .helper-text {
+      margin: 4px 0 0;
+      color: #6b7280;
       text-align: center;
-      color: #22c55e;
-      font-weight: 700;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+    .welcome-status {
+      min-height: 16px;
+      margin-top: 2px;
+      color: #71717a;
+      text-align: center;
+      font-size: 12px;
+      line-height: 1.3;
+    }
+    .welcome-status.success { color: #22c55e; }
+    .welcome-status.error { color: #ef4444; }
+
+    .auth-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.62);
+      z-index: 120;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 0 14px calc(env(safe-area-inset-bottom) + 14px);
+    }
+    .auth-sheet {
+      width: 100%;
+      max-width: 430px;
+      background: #111217;
+      border: 1px solid #2a2c34;
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+    }
+    .auth-sheet h2 {
+      margin: 0;
+      font-size: 22px;
+      color: #fff;
+      letter-spacing: -0.3px;
+    }
+    .auth-sheet p {
+      margin: 6px 0 14px;
+      color: #9ca3af;
+      font-size: 13px;
+      line-height: 1.35;
     }
     .field-label {
       display: block;
-      color: #d4d4d4;
+      margin: 10px 0 6px;
+      color: #d1d5db;
       font-size: 13px;
       font-weight: 600;
-      margin-bottom: 8px;
     }
-    .row {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-    input[type="text"], input[type="password"] {
+    .auth-input {
       width: 100%;
-      min-height: 40px;
-      border: 1px solid #333;
+      min-height: 42px;
+      border: 1px solid #334155;
       border-radius: 10px;
-      background: #0b0b0b;
-      color: #f5f5f5;
+      background: #020617;
+      color: #f8fafc;
       padding: 10px 12px;
       font-size: 14px;
       outline: none;
     }
-    input:focus {
-      border-color: #22c55e;
-      box-shadow: 0 0 0 2px #22c55e25;
+    .auth-input:focus {
+      border-color: #60a5fa;
+      box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.2);
     }
-    .action-btn {
-      min-height: 40px;
-      padding: 10px 14px;
-      border-radius: 10px;
-      border: 1px solid #333;
-      background: #0f0f0f;
-      color: #e5e5e5;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: border-color 0.15s, color 0.15s, background 0.15s;
-    }
-    .action-btn:hover {
-      border-color: #22c55e55;
-      color: #22c55e;
-    }
-    .action-btn.primary {
-      background: #22c55e;
-      border-color: #22c55e;
-      color: #041305;
-    }
-    .action-btn.primary:hover {
-      background: #16a34a;
-      border-color: #16a34a;
-      color: #041305;
-    }
-    .status-line {
-      margin-top: 8px;
-      font-size: 13px;
-      color: #737373;
-    }
-    .status-line.success { color: #22c55e; }
-    .status-line.error { color: #ef4444; }
-    .auth-form {
-      display: none;
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px solid #262626;
-    }
-    .auth-form.visible { display: block; }
-    .picker-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .auth-row {
+      display: flex;
       gap: 10px;
-      margin-bottom: 10px;
+      margin-top: 12px;
     }
-    .picker {
-      border: 1px dashed #3a3a3a;
-      border-radius: 12px;
-      padding: 10px;
-      text-align: center;
-      background: #101010;
-    }
-    .picker input {
-      width: 100%;
-      margin-top: 8px;
-    }
-    .selected-file {
-      background: #0b0b0b;
-      border: 1px solid #2a2a2a;
+    .sheet-btn {
+      min-height: 40px;
       border-radius: 10px;
       padding: 10px 12px;
       font-size: 13px;
-      color: #a3a3a3;
-      margin-bottom: 12px;
-      word-break: break-word;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      flex: 1;
     }
-    .result-card {
-      display: none;
-      margin-top: 14px;
-      background: #0f1310;
-      border: 1px solid #22c55e30;
-      border-radius: 12px;
-      padding: 14px;
-      font-size: 13px;
-      color: #e5e5e5;
+    .sheet-btn.primary {
+      background: #478adf;
+      color: #fff;
+      border-color: #478adf;
     }
-    .result-card.visible { display: block; }
-    .result-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 6px;
+    .sheet-btn.secondary {
+      background: #1a1b20;
+      color: #f3f4f6;
+      border-color: #2a2c34;
     }
-    .result-row span { color: #737373; }
-    .result-row strong { color: #fff; }
-    .verify-link {
-      display: inline-block;
+    .sheet-btn.ghost {
+      margin-top: 10px;
+      width: 100%;
+      background: transparent;
+      border-color: #374151;
+      color: #9ca3af;
+    }
+    .auth-sheet-status {
+      min-height: 16px;
       margin-top: 8px;
-      color: #22c55e;
+      text-align: center;
+      font-size: 12px;
+      color: #9ca3af;
+    }
+    .auth-sheet-status.success { color: #22c55e; }
+    .auth-sheet-status.error { color: #ef4444; }
+
+    .app-shell {
+      height: 100%;
+      padding-top: env(safe-area-inset-top);
+      position: relative;
+      overflow: hidden;
+    }
+    .app-content {
+      position: absolute;
+      inset: 0;
+      top: env(safe-area-inset-top);
+      bottom: calc(env(safe-area-inset-bottom) + 88px);
+      overflow-y: auto;
+      padding: 10px 18px 24px;
+    }
+    .tab-screen {
+      display: none;
+      min-height: 100%;
+    }
+    .tab-screen.active {
+      display: block;
+    }
+
+    .capture-layout {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 100%;
+    }
+    .capture-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 10px;
+      margin-bottom: 8px;
+      padding: 0 2px;
+    }
+    .capture-icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 17px;
+      border: none;
+      background: transparent;
+      color: #e5e7eb;
+      font-size: 22px;
+      line-height: 1;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .verified-pill {
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.18);
+      padding: 6px 12px;
+      color: #f8fafc;
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .verified-pill .dot {
+      color: #4ade80;
+      font-size: 11px;
+    }
+    .camera-frame {
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      background: #0b0b0b;
+      border-radius: 0;
+      overflow: hidden;
+      position: relative;
+    }
+    #cameraPreview {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #070707;
+    }
+    .camera-fallback {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: #9ca3af;
+      text-align: center;
+      padding: 18px;
+      background: #0b0b0b;
+      font-size: 13px;
+    }
+    .camera-flash {
+      position: absolute;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+    .camera-flash.active {
+      opacity: 0.45;
+    }
+    .zoom-row {
+      display: flex;
+      justify-content: center;
+      gap: 14px;
+      margin-top: 8px;
+      color: #d4d4d8;
+      align-items: center;
+    }
+    .zoom-chip {
+      width: 38px;
+      height: 38px;
+      border-radius: 19px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      background: transparent;
+      color: #d4d4d8;
+    }
+    .zoom-chip.active {
+      background: #3f3f46;
+      color: #fde047;
+      font-weight: 700;
+    }
+    .mode-row {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      margin-top: -1px;
+      margin-bottom: 8px;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+    }
+    .mode-row .active {
+      color: #facc15;
+    }
+    .mode-row .inactive {
+      color: #71717a;
+    }
+    .capture-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 8px 0;
+      margin-top: auto;
+    }
+    .left-thumb-btn,
+    .flip-btn {
+      width: 58px;
+      height: 58px;
+      border-radius: 12px;
+      border: none;
+      background: #1f2937;
+      color: #e5e7eb;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      overflow: hidden;
+    }
+    .left-thumb-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .flip-btn {
+      background: transparent;
+      font-size: 30px;
+    }
+    .shutter-btn {
+      width: 88px;
+      height: 88px;
+      border-radius: 44px;
+      border: 5px solid #fff;
+      background: transparent;
+      position: relative;
+      padding: 0;
+    }
+    .shutter-btn::after {
+      content: "";
+      position: absolute;
+      inset: 10px;
+      border-radius: 50%;
+      background: #f4f4f5;
+    }
+    .capture-status {
+      min-height: 16px;
+      text-align: center;
+      margin-top: 6px;
+      color: #9ca3af;
+      font-size: 12px;
+    }
+    .capture-status.error { color: #ef4444; }
+    .capture-status.success { color: #22c55e; }
+
+    .page-title {
+      margin: 14px 2px 6px;
+      font-size: 44px;
+      line-height: 1;
+      color: #f4f4f5;
+      letter-spacing: -0.6px;
+      font-weight: 700;
+    }
+    .page-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 14px 2px 8px;
+    }
+    .page-header-row h2 {
+      margin: 0;
+      font-size: 44px;
+      line-height: 1;
+      color: #f4f4f5;
+      letter-spacing: -0.6px;
+      font-weight: 700;
+    }
+    .circle-icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 20px;
+      border: 1px solid #2a2c34;
+      background: #111318;
+      color: #d1d5db;
+      font-size: 21px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .empty-state {
+      min-height: calc(100dvh - 270px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      text-align: center;
+      color: #9ca3af;
+      gap: 8px;
+    }
+    .empty-state .camera-outline {
+      font-size: 58px;
+      color: #71717a;
+      line-height: 1;
+      margin-bottom: 4px;
+    }
+    .empty-state h3 {
+      margin: 0;
+      font-size: 38px;
+      color: #f4f4f5;
+      line-height: 1.05;
+      letter-spacing: -0.3px;
+    }
+    .empty-state p {
+      margin: 0;
+      font-size: 14px;
+      max-width: 270px;
+      line-height: 1.4;
+      color: #71717a;
+    }
+    .empty-open-camera {
+      border: none;
+      background: #3b82f6;
+      color: #eaf2ff;
+      border-radius: 999px;
+      font-size: 19px;
+      font-weight: 500;
+      padding: 9px 18px;
+      margin-top: 4px;
+    }
+    .gallery-grid {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 3px;
+    }
+    .gallery-item {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border: none;
+      padding: 0;
+      background: #111318;
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+    }
+    .gallery-item img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .gallery-item time {
+      position: absolute;
+      left: 6px;
+      bottom: 5px;
+      font-size: 11px;
+      color: #f9fafb;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    }
+
+    .profile-scroll {
+      padding-bottom: 6px;
+    }
+    .card {
+      background: #1a1b20;
+      border: 1px solid #23262f;
+      border-radius: 22px;
+      padding: 16px;
+      margin: 12px 0;
+    }
+    .upgrade-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #f4f4f5;
+      font-size: 32px;
+      font-weight: 600;
+      margin-bottom: 10px;
+      line-height: 1.05;
+    }
+    .upgrade-title .icon {
+      color: #3b82f6;
+      font-size: 24px;
+    }
+    .benefit {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: #9ca3af;
+      margin-bottom: 5px;
+    }
+    .benefit .tick {
+      color: #4ade80;
+      font-size: 13px;
+    }
+    .upgrade-btn {
+      margin-top: 12px;
+      width: 100%;
+      min-height: 46px;
+      border-radius: 999px;
+      border: none;
+      background: #478adf;
+      color: #fff;
+      font-size: 16px;
       font-weight: 600;
     }
-    @media (max-width: 640px) {
-      .upload-shell { padding-top: 20px; }
-      .panel h1 { font-size: 23px; }
-      .picker-grid { grid-template-columns: 1fr; }
+    .profile-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .profile-avatar {
+      width: 66px;
+      height: 66px;
+      border-radius: 33px;
+      background: linear-gradient(145deg, #60a5fa, #3b82f6);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #dbeafe;
+      font-size: 34px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .profile-user-title {
+      font-size: 40px;
+      line-height: 1.05;
+      color: #f4f4f5;
+      font-weight: 600;
+      letter-spacing: -0.4px;
+      margin: 0;
+    }
+    .profile-user-sub {
+      margin: 4px 0 0;
+      color: #71717a;
+      font-size: 14px;
+    }
+    .section-label {
+      margin: 16px 10px 7px;
+      color: #71717a;
+      font-size: 32px;
+      font-weight: 600;
+      line-height: 1.05;
+      letter-spacing: -0.2px;
+    }
+    .list-card {
+      background: #1a1b20;
+      border: 1px solid #23262f;
+      border-radius: 18px;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .list-row {
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 14px;
+      font-size: 15px;
+      color: #e5e7eb;
+      border-bottom: 1px solid #2a2c34;
+    }
+    .list-row:last-child {
+      border-bottom: none;
+    }
+    .list-row .left {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .list-row .icon {
+      width: 18px;
+      text-align: center;
+      color: #3b82f6;
+      font-size: 17px;
+    }
+    .list-row .value {
+      color: #a1a1aa;
+    }
+    .list-row .chev {
+      color: #4b5563;
+      font-size: 13px;
+    }
+    .list-row.link-row {
+      color: #3b82f6;
+      text-decoration: none;
+    }
+    .list-row.danger {
+      color: #ef4444;
+    }
+    .row-btn {
+      width: 100%;
+      border: none;
+      background: transparent;
+      text-align: left;
+      padding: 0;
+      margin: 0;
+      font: inherit;
+      color: inherit;
+    }
+
+    .tabbar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 8px);
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 50;
+    }
+    .tabbar-pill {
+      pointer-events: auto;
+      width: calc(100% - 32px);
+      max-width: 360px;
+      background: #111318;
+      border: 1px solid #2a2c34;
+      border-radius: 30px;
+      padding: 6px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .tab-btn {
+      border: none;
+      border-radius: 23px;
+      min-height: 48px;
+      background: transparent;
+      color: #d4d4d8;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .tab-btn .icon {
+      font-size: 20px;
+      line-height: 1;
+    }
+    .tab-btn.active {
+      background: #3f3f46;
+      color: #60a5fa;
+    }
+
+    @media (max-width: 380px) {
+      .welcome-screen { padding-left: 16px; padding-right: 16px; }
+      .hero h1 { font-size: 36px; }
+      .page-title, .page-header-row h2 { font-size: 38px; }
+      .empty-state h3, .profile-user-title, .section-label, .upgrade-title { font-size: 33px; }
+    }
+    @media (max-height: 740px) {
+      .hero { margin-top: 6px; }
+      .onboarding-stack { gap: 22px; }
+      .feature-list { gap: 14px; }
+      .capture-top-row { margin-top: 4px; }
+    }
+    button:disabled {
+      opacity: 0.65;
+      cursor: default;
     }
   </style>
 </head>
-<body>
-  ${renderNav()}
-  <div class="container">
-    <div class="upload-shell">
-      <section class="panel">
-        <h1>Browser Upload (Beta)</h1>
-        <p class="muted">Authentic captures, verified.</p>
+<body class="upload-page">
+  <main class="mobile-shell">
+    <section id="welcomeScreen" class="welcome-screen">
+      <div class="onboarding-stack">
+        <div class="hero">
+          <div class="shield-mark" aria-hidden="true"></div>
+          <h1>ProveIT</h1>
+          <p class="tagline">Authentic captures, verified.</p>
+        </div>
+
         <div class="feature-list">
-          <div class="feature-row"><span class="feature-icon">&#x1F4F7;</span><span>Capture photos or videos directly in browser.</span></div>
-          <div class="feature-row"><span class="feature-icon">&#x2713;</span><span>Get a public verification result link after upload.</span></div>
-          <div class="feature-row"><span class="feature-icon">&#x1F517;</span><span>Share proof with transparent verification status and trust tier.</span></div>
-        </div>
-      </section>
-
-      <section class="panel trust-warning">
-        <strong>Trust Tier Notice</strong>
-        <p class="muted">Browser uploads are a lower trust tier than native, device-attested captures. They should not be treated as equivalent proof guarantees.</p>
-      </section>
-
-      <section class="panel">
-        <h2>Get Started</h2>
-        <p class="muted">Use ProveIT anonymously right away, or sign in to an existing account.</p>
-        <div class="row" style="margin-top:10px;">
-          <button id="continueAnonButton" class="action-btn primary">Get Started</button>
-          <button id="toggleAuthButton" class="action-btn">Sign In or Create Account</button>
-          <button id="signOutButton" class="action-btn">Sign Out</button>
-        </div>
-        <div id="authStatus" class="status-line">Not signed in.</div>
-        <div id="authForm" class="auth-form">
-          <label class="field-label" for="emailInput">Email</label>
-          <input id="emailInput" type="text" placeholder="you@example.com" autocomplete="email" />
-          <label class="field-label" for="passwordInput" style="margin-top:10px;">Password</label>
-          <input id="passwordInput" type="password" placeholder="Your password" autocomplete="current-password" />
-          <div class="row" style="margin-top:10px;">
-            <button id="signInButton" class="action-btn">Sign In</button>
-            <button id="signUpButton" class="action-btn">Create Account</button>
-            <button id="cancelAuthButton" class="action-btn">Cancel</button>
+          <div class="feature-row">
+            <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 8h3l1.5-2h7L17.5 8H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"></path>
+              <circle cx="12" cy="14" r="3.2"></circle>
+            </svg>
+            <div class="feature-copy">
+              <strong>Capture moments</strong>
+              <p>Take photos with cryptographic proof of authenticity</p>
+            </div>
           </div>
-        </div>
-      </section>
 
-      <section class="panel">
-        <h2>Upload Capture</h2>
-        <div class="picker-grid">
-          <div class="picker">
-            <div style="font-weight:600;color:#fff;">Image</div>
-            <div class="muted" style="font-size:12px;margin-top:4px;">Photo upload or mobile camera capture</div>
-            <input id="imageInput" type="file" accept="image/*" capture="environment" />
+          <div class="feature-row">
+            <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m12 2 2.4 2.4 3.4-.4.4 3.4L20.6 10l-2.4 2 0.4 3.6-3.4.4L12 18.4l-3.2-2.4-3.4-.4.4-3.6L3.4 10l2.4-2.6.4-3.4 3.4.4L12 2z"></path>
+              <path d="m8.8 11.9 2.2 2.2 4.1-4.3"></path>
+            </svg>
+            <div class="feature-copy">
+              <strong>Verify instantly</strong>
+              <p>Each capture gets a unique 3-word verification code</p>
+            </div>
           </div>
-          <div class="picker">
-            <div style="font-weight:600;color:#fff;">Video</div>
-            <div class="muted" style="font-size:12px;margin-top:4px;">Video upload or mobile camera capture</div>
-            <input id="videoInput" type="file" accept="video/*" capture="environment" />
+
+          <div class="feature-row">
+            <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 15V3"></path>
+              <path d="m8 7 4-4 4 4"></path>
+              <rect x="4" y="13" width="16" height="8" rx="2"></rect>
+            </svg>
+            <div class="feature-copy">
+              <strong>Share proof</strong>
+              <p>Anyone can verify your photos are unaltered</p>
+            </div>
           </div>
         </div>
 
-        <div id="selectedFile" class="selected-file">No file selected.</div>
-        <button id="uploadButton" class="action-btn primary" disabled>Upload And Verify</button>
-        <div id="uploadStatus" class="status-line"></div>
-
-        <div id="resultCard" class="result-card" aria-live="polite">
-          <div class="result-row"><span>Verification status</span><strong id="resultStatus">-</strong></div>
-          <div class="result-row"><span>Trust tier</span><strong id="resultTrust">-</strong></div>
-          <div class="result-row"><span>Outcome</span><strong id="resultMessage">-</strong></div>
-          <a id="resultVerifyLink" class="verify-link" href="#" target="_blank" rel="noopener" style="display:none;">Open Public Verify Page</a>
+        <div class="onboarding-actions">
+          <button id="continueAnonButton" class="primary-btn">Get Started</button>
+          <button id="toggleAuthButton" class="secondary-btn">Sign In or Create Account</button>
+          <p class="helper-text">You can create an account later at any time.</p>
+          <div id="welcomeStatus" class="welcome-status"></div>
         </div>
-      </section>
+      </div>
+    </section>
+
+    <section id="appShell" class="app-shell hidden">
+      <div class="app-content">
+        <section id="captureTab" class="tab-screen active">
+          <div class="capture-layout">
+            <div class="capture-top-row">
+              <button id="flashToggleButton" class="capture-icon-btn" aria-label="Toggle flash">⚡︎</button>
+              <div class="verified-pill"><span class="dot">●</span><span>Verified Capture</span></div>
+              <div style="width:34px;"></div>
+            </div>
+
+            <div class="camera-frame">
+              <video id="cameraPreview" autoplay playsinline muted></video>
+              <div id="cameraFallback" class="camera-fallback hidden">
+                <strong>Camera unavailable</strong>
+                <span>Enable camera access in Safari settings to match native capture flow.</span>
+              </div>
+              <div id="cameraFlash" class="camera-flash"></div>
+            </div>
+
+            <div class="zoom-row">
+              <span class="zoom-chip">.5</span>
+              <span class="zoom-chip active">1</span>
+              <span class="zoom-chip">2</span>
+              <span class="zoom-chip">5</span>
+            </div>
+
+            <div class="mode-row">
+              <span class="active">PHOTO</span>
+              <span class="inactive">VIDEO</span>
+            </div>
+
+            <div class="capture-controls">
+              <button id="openGalleryFromCamera" class="left-thumb-btn" aria-label="Open captures">🖼️</button>
+              <button id="shutterButton" class="shutter-btn" aria-label="Take photo"></button>
+              <button id="flipCameraButton" class="flip-btn" aria-label="Switch camera">⟳</button>
+            </div>
+            <div id="captureStatus" class="capture-status"></div>
+          </div>
+        </section>
+
+        <section id="galleryTab" class="tab-screen">
+          <div class="page-header-row">
+            <h2>My Captures</h2>
+            <button id="sortCapturesButton" class="circle-icon-btn" aria-label="Sort captures">⇅</button>
+          </div>
+          <div id="galleryEmptyState" class="empty-state">
+            <div class="camera-outline">📷</div>
+            <h3>No Captures Yet</h3>
+            <p>Start capturing verified moments with the camera.</p>
+            <button id="emptyOpenCameraButton" class="empty-open-camera">📷&nbsp; Open Camera</button>
+          </div>
+          <div id="galleryGrid" class="gallery-grid hidden"></div>
+        </section>
+
+        <section id="profileTab" class="tab-screen">
+          <div class="profile-scroll">
+            <h2 class="page-title">Profile</h2>
+
+            <div id="profileUpgradeCard" class="card">
+              <div class="upgrade-title"><span class="icon">👥</span><span>Create an Account</span></div>
+              <div class="benefit"><span class="tick">●</span><span>Your identity shown on verification pages</span></div>
+              <div class="benefit"><span class="tick">●</span><span>Link captures to your profile</span></div>
+              <div class="benefit"><span class="tick">●</span><span>Access your captures on any device</span></div>
+              <button id="profileCreateAccountButton" class="upgrade-btn">Create Account</button>
+            </div>
+
+            <div class="card">
+              <div class="profile-head">
+                <div class="profile-avatar" id="profileAvatar">?</div>
+                <div>
+                  <h3 id="profileName" class="profile-user-title">Anonymous User</h3>
+                  <p id="profileSubtext" class="profile-user-sub">No account linked</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-label">Statistics</div>
+            <div class="list-card">
+              <div class="list-row">
+                <span>Verified</span>
+                <span id="profileVerifiedCount" class="value">0</span>
+              </div>
+              <div class="list-row">
+                <span>Member Since</span>
+                <span id="profileMemberSince" class="value">Unknown</span>
+              </div>
+            </div>
+
+            <div class="section-label">Settings</div>
+            <div class="list-card">
+              <button class="row-btn" id="openPrivacyButton">
+                <div class="list-row">
+                  <span class="left"><span class="icon">🔒</span><span>Privacy</span></span>
+                  <span class="chev">›</span>
+                </div>
+              </button>
+              <button class="row-btn" id="openAppearanceButton">
+                <div class="list-row">
+                  <span class="left"><span class="icon">🖌</span><span>Appearance</span></span>
+                  <span class="chev">›</span>
+                </div>
+              </button>
+            </div>
+
+            <div class="section-label">About</div>
+            <div class="list-card">
+              <div class="list-row">
+                <span>Version</span>
+                <span class="value">1.0</span>
+              </div>
+              <a class="list-row link-row" href="/privacy" target="_blank" rel="noopener">
+                <span class="left"><span class="icon">📄</span><span>Privacy Policy</span></span>
+              </a>
+              <a class="list-row link-row" href="/terms" target="_blank" rel="noopener">
+                <span class="left"><span class="icon">📄</span><span>Terms of Service</span></span>
+              </a>
+              <button class="row-btn" id="openHelpButton">
+                <div class="list-row">
+                  <span class="left"><span class="icon">❔</span><span>Help &amp; Support</span></span>
+                  <span class="chev">›</span>
+                </div>
+              </button>
+            </div>
+
+            <div class="list-card">
+              <button id="profileCreateAccountInlineButton" class="row-btn">
+                <div class="list-row link-row">
+                  <span class="left"><span class="icon">👥</span><span>Create Account</span></span>
+                </div>
+              </button>
+              <button id="resetAppButton" class="row-btn">
+                <div class="list-row danger">
+                  <span class="left"><span class="icon">↺</span><span>Reset App</span></span>
+                </div>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <nav class="tabbar" aria-label="Main tabs">
+        <div class="tabbar-pill">
+          <button id="tabButtonCapture" class="tab-btn active" data-tab="capture">
+            <span class="icon">📷</span>
+            <span>Capture</span>
+          </button>
+          <button id="tabButtonGallery" class="tab-btn" data-tab="gallery">
+            <span class="icon">🖼️</span>
+            <span>My Captures</span>
+          </button>
+          <button id="tabButtonProfile" class="tab-btn" data-tab="profile">
+            <span class="icon">👤</span>
+            <span>Profile</span>
+          </button>
+        </div>
+      </nav>
+    </section>
+  </main>
+
+  <div id="authModal" class="auth-modal hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="auth-sheet">
+      <h2 id="authModalTitle">Sign In</h2>
+      <p>Use your ProveIT account, or create one now.</p>
+
+      <label class="field-label" for="emailInput">Email</label>
+      <input id="emailInput" class="auth-input" type="text" placeholder="you@example.com" autocomplete="email" />
+
+      <label class="field-label" for="passwordInput">Password</label>
+      <input id="passwordInput" class="auth-input" type="password" placeholder="Your password" autocomplete="current-password" />
+
+      <div class="auth-row">
+        <button id="signInButton" class="sheet-btn primary">Sign In</button>
+        <button id="signUpButton" class="sheet-btn secondary">Create Account</button>
+      </div>
+      <button id="cancelAuthButton" class="sheet-btn ghost">Cancel</button>
+      <div id="authSheetStatus" class="auth-sheet-status"></div>
     </div>
   </div>
-  ${renderFooter()}
 
   <script${nonceAttr}>
     (function() {
       var SESSION_KEY = 'proveit.webapp.auth_session';
+      var CAPTURES_KEY = 'proveit.webapp.local_captures';
+      var MEMBER_SINCE_KEY = 'proveit.webapp.member_since';
+      var ACTIVE_TAB_KEY = 'proveit.webapp.active_tab';
       var DEFAULT_API_BASE = ${JSON.stringify(input.initialApiBaseUrl)};
 
+      var welcomeScreen = document.getElementById('welcomeScreen');
+      var appShell = document.getElementById('appShell');
       var continueAnonButton = document.getElementById('continueAnonButton');
       var toggleAuthButton = document.getElementById('toggleAuthButton');
-      var cancelAuthButton = document.getElementById('cancelAuthButton');
-      var signInButton = document.getElementById('signInButton');
-      var signUpButton = document.getElementById('signUpButton');
-      var signOutButton = document.getElementById('signOutButton');
-      var authForm = document.getElementById('authForm');
-      var authStatus = document.getElementById('authStatus');
+      var welcomeStatus = document.getElementById('welcomeStatus');
+
+      var authModal = document.getElementById('authModal');
       var emailInput = document.getElementById('emailInput');
       var passwordInput = document.getElementById('passwordInput');
+      var signInButton = document.getElementById('signInButton');
+      var signUpButton = document.getElementById('signUpButton');
+      var cancelAuthButton = document.getElementById('cancelAuthButton');
+      var authSheetStatus = document.getElementById('authSheetStatus');
 
-      var imageInput = document.getElementById('imageInput');
-      var videoInput = document.getElementById('videoInput');
-      var selectedFile = document.getElementById('selectedFile');
-      var uploadButton = document.getElementById('uploadButton');
-      var uploadStatus = document.getElementById('uploadStatus');
+      var captureTab = document.getElementById('captureTab');
+      var galleryTab = document.getElementById('galleryTab');
+      var profileTab = document.getElementById('profileTab');
+      var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));
 
-      var resultCard = document.getElementById('resultCard');
-      var resultStatus = document.getElementById('resultStatus');
-      var resultTrust = document.getElementById('resultTrust');
-      var resultMessage = document.getElementById('resultMessage');
-      var resultVerifyLink = document.getElementById('resultVerifyLink');
+      var flashToggleButton = document.getElementById('flashToggleButton');
+      var openGalleryFromCamera = document.getElementById('openGalleryFromCamera');
+      var shutterButton = document.getElementById('shutterButton');
+      var flipCameraButton = document.getElementById('flipCameraButton');
+      var captureStatus = document.getElementById('captureStatus');
+      var cameraPreview = document.getElementById('cameraPreview');
+      var cameraFallback = document.getElementById('cameraFallback');
+      var cameraFlash = document.getElementById('cameraFlash');
 
-      var chosenFile = null;
+      var sortCapturesButton = document.getElementById('sortCapturesButton');
+      var galleryEmptyState = document.getElementById('galleryEmptyState');
+      var galleryGrid = document.getElementById('galleryGrid');
+      var emptyOpenCameraButton = document.getElementById('emptyOpenCameraButton');
+
+      var profileUpgradeCard = document.getElementById('profileUpgradeCard');
+      var profileCreateAccountButton = document.getElementById('profileCreateAccountButton');
+      var profileCreateAccountInlineButton = document.getElementById('profileCreateAccountInlineButton');
+      var profileAvatar = document.getElementById('profileAvatar');
+      var profileName = document.getElementById('profileName');
+      var profileSubtext = document.getElementById('profileSubtext');
+      var profileVerifiedCount = document.getElementById('profileVerifiedCount');
+      var profileMemberSince = document.getElementById('profileMemberSince');
+      var resetAppButton = document.getElementById('resetAppButton');
+
       var sessionState = null;
+      var captures = [];
+      var sortNewestFirst = true;
+      var activeTab = 'capture';
+      var mediaStream = null;
+      var usingFrontCamera = false;
+      var memberSinceIso = null;
 
       function normalizeApiBase(raw) {
         try {
@@ -1144,21 +1913,16 @@ function renderBrowserUploadPage(input: {
         return normalizeApiBase(DEFAULT_API_BASE) || window.location.origin;
       }
 
-      function nowSeconds() {
-        return Math.floor(Date.now() / 1000);
-      }
-
-      function setStatus(element, message, kind) {
+      function setStatus(element, message, kind, baseClass) {
         element.textContent = message;
-        element.className = 'status-line' + (kind ? (' ' + kind) : '');
+        element.className = (baseClass || 'welcome-status') + (kind ? (' ' + kind) : '');
       }
 
-      function trustFromPayload(payload) {
-        if (payload && payload.trust && payload.trust.label) return payload.trust;
-        return {
-          label: 'Browser Upload (Lower Trust Tier)',
-          description: 'Uploaded via browser without native device attestation guarantees.'
-        };
+      function formatDate(dateIso) {
+        if (!dateIso) return 'Unknown';
+        var date = new Date(dateIso);
+        if (Number.isNaN(date.getTime())) return 'Unknown';
+        return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(date);
       }
 
       function saveSession(session) {
@@ -1183,23 +1947,76 @@ function renderBrowserUploadPage(input: {
         }
       }
 
-      function sessionLabel() {
-        if (!sessionState) return 'Not signed in.';
-        if (sessionState.user && sessionState.user.is_anonymous) {
-          return 'Anonymous session ready.';
+      function loadCaptures() {
+        var raw = localStorage.getItem(CAPTURES_KEY);
+        if (!raw) {
+          captures = [];
+          return;
         }
-        if (sessionState.user && sessionState.user.email) {
-          return 'Signed in as ' + sessionState.user.email;
+        try {
+          var parsed = JSON.parse(raw);
+          captures = Array.isArray(parsed) ? parsed : [];
+        } catch (_err) {
+          captures = [];
         }
-        return 'Signed in.';
       }
 
-      function consumeSessionPayload(payload) {
-        if (!payload || !payload.session || !payload.session.access_token) {
-          throw new Error('No session returned');
+      function saveCaptures() {
+        localStorage.setItem(CAPTURES_KEY, JSON.stringify(captures));
+      }
+
+      function ensureMemberSince() {
+        var raw = localStorage.getItem(MEMBER_SINCE_KEY);
+        if (!raw) {
+          raw = new Date().toISOString();
+          localStorage.setItem(MEMBER_SINCE_KEY, raw);
         }
-        saveSession(payload.session);
-        setStatus(authStatus, sessionLabel(), 'success');
+        memberSinceIso = raw;
+      }
+
+      function loadActiveTab() {
+        var stored = localStorage.getItem(ACTIVE_TAB_KEY);
+        if (stored === 'capture' || stored === 'gallery' || stored === 'profile') {
+          activeTab = stored;
+        } else {
+          activeTab = 'capture';
+        }
+      }
+
+      function persistActiveTab() {
+        localStorage.setItem(ACTIVE_TAB_KEY, activeTab);
+      }
+
+      function isAnonymousSession() {
+        return !!(sessionState && sessionState.user && sessionState.user.is_anonymous);
+      }
+
+      function openAuthModal() {
+        authModal.classList.remove('hidden');
+        setStatus(authSheetStatus, '', undefined, 'auth-sheet-status');
+        setTimeout(function() {
+          emailInput.focus();
+        }, 10);
+      }
+
+      function closeAuthModal() {
+        authModal.classList.add('hidden');
+        setStatus(authSheetStatus, '', undefined, 'auth-sheet-status');
+      }
+
+      function showWelcomeScreen() {
+        stopCamera();
+        welcomeScreen.classList.remove('hidden');
+        appShell.classList.add('hidden');
+      }
+
+      function showAppShell() {
+        welcomeScreen.classList.add('hidden');
+        appShell.classList.remove('hidden');
+        renderProfile();
+        renderGallery();
+        updateThumbnailButton();
+        selectTab(activeTab, true);
       }
 
       async function webAuth(path, body) {
@@ -1210,253 +2027,430 @@ function renderBrowserUploadPage(input: {
           },
           body: body ? JSON.stringify(body) : '{}'
         });
+
         var payload = {};
         try {
           payload = await response.json();
         } catch (_parseErr) {
           payload = {};
         }
+
         if (!response.ok) {
           throw new Error((payload && payload.error) ? payload.error : 'Authentication failed');
         }
         return payload;
       }
 
-      async function refreshSession() {
-        if (!sessionState || !sessionState.refresh_token) {
-          clearSession();
-          return null;
+      function consumeSessionPayload(payload) {
+        if (!payload || !payload.session || !payload.session.access_token) {
+          throw new Error('No session returned');
         }
-        try {
-          var refreshed = await webAuth('/app/auth/refresh', {
-            refresh_token: sessionState.refresh_token
-          });
-          consumeSessionPayload(refreshed);
-          return sessionState.access_token;
-        } catch (_err) {
-          clearSession();
-          setStatus(authStatus, 'Session expired. Tap Get Started again.', 'error');
-          return null;
-        }
+        saveSession(payload.session);
+        ensureMemberSince();
       }
 
-      async function getValidAccessToken() {
-        if (!sessionState) return null;
-        if (sessionState.expires_at && sessionState.expires_at > nowSeconds() + 30) {
-          return sessionState.access_token;
-        }
-        if (!sessionState.refresh_token) {
-          clearSession();
-          return null;
-        }
-        return refreshSession();
-      }
-
-      async function computeSha256Hex(file) {
-        if (!window.crypto || !window.crypto.subtle) {
-          return null;
-        }
-        var bytes = await file.arrayBuffer();
-        var digest = await window.crypto.subtle.digest('SHA-256', bytes);
-        var hashBytes = new Uint8Array(digest);
-        var out = '';
-        for (var i = 0; i < hashBytes.length; i += 1) {
-          out += hashBytes[i].toString(16).padStart(2, '0');
-        }
-        return out;
-      }
-
-      function setAuthFormVisible(visible) {
-        if (visible) {
-          authForm.classList.add('visible');
-        } else {
-          authForm.classList.remove('visible');
-        }
-      }
-
-      function loadStoredState() {
-        loadSession();
-        setStatus(authStatus, sessionLabel(), sessionState ? 'success' : undefined);
-      }
-
-      continueAnonButton.addEventListener('click', async function() {
+      async function signInAnonymous() {
         continueAnonButton.disabled = true;
+        setStatus(welcomeStatus, '', undefined, 'welcome-status');
         try {
           var payload = await webAuth('/app/auth/anonymous');
           consumeSessionPayload(payload);
-          setAuthFormVisible(false);
+          setStatus(welcomeStatus, 'Anonymous session ready.', 'success', 'welcome-status');
+          showAppShell();
         } catch (err) {
-          setStatus(authStatus, err && err.message ? err.message : 'Anonymous sign-in failed.', 'error');
+          setStatus(welcomeStatus, err && err.message ? err.message : 'Could not start anonymous session.', 'error', 'welcome-status');
         } finally {
           continueAnonButton.disabled = false;
         }
-      });
+      }
 
-      toggleAuthButton.addEventListener('click', function() {
-        setAuthFormVisible(true);
-      });
-
-      cancelAuthButton.addEventListener('click', function() {
-        setAuthFormVisible(false);
-      });
-
-      signInButton.addEventListener('click', async function() {
+      async function submitSignIn() {
         var email = emailInput.value.trim();
         var password = passwordInput.value;
         if (!email || !password) {
-          setStatus(authStatus, 'Enter email and password first.', 'error');
+          setStatus(authSheetStatus, 'Enter email and password first.', 'error', 'auth-sheet-status');
           return;
         }
         signInButton.disabled = true;
         try {
           var payload = await webAuth('/app/auth/sign-in', { email: email, password: password });
           consumeSessionPayload(payload);
-          setAuthFormVisible(false);
+          closeAuthModal();
+          showAppShell();
         } catch (err) {
-          setStatus(authStatus, err && err.message ? err.message : 'Sign in failed.', 'error');
+          setStatus(authSheetStatus, err && err.message ? err.message : 'Sign in failed.', 'error', 'auth-sheet-status');
         } finally {
           signInButton.disabled = false;
         }
-      });
+      }
 
-      signUpButton.addEventListener('click', async function() {
+      async function submitSignUp() {
         var email = emailInput.value.trim();
         var password = passwordInput.value;
         if (!email || !password) {
-          setStatus(authStatus, 'Enter email and password first.', 'error');
+          setStatus(authSheetStatus, 'Enter email and password first.', 'error', 'auth-sheet-status');
           return;
         }
         signUpButton.disabled = true;
         try {
           var payload = await webAuth('/app/auth/sign-up', { email: email, password: password });
           if (payload.needs_confirmation) {
-            setStatus(authStatus, payload.message || 'Account created. Check email to confirm.', 'success');
+            setStatus(authSheetStatus, payload.message || 'Account created. Check your email to confirm.', 'success', 'auth-sheet-status');
             return;
           }
           consumeSessionPayload(payload);
-          setAuthFormVisible(false);
+          closeAuthModal();
+          showAppShell();
         } catch (err) {
-          setStatus(authStatus, err && err.message ? err.message : 'Sign up failed.', 'error');
+          setStatus(authSheetStatus, err && err.message ? err.message : 'Sign up failed.', 'error', 'auth-sheet-status');
         } finally {
           signUpButton.disabled = false;
         }
-      });
-
-      signOutButton.addEventListener('click', async function() {
-        clearSession();
-        passwordInput.value = '';
-        setStatus(authStatus, 'Signed out.');
-        await webAuth('/app/auth/sign-out');
-      });
-
-      function onFileSelected(file) {
-        chosenFile = file || null;
-        if (!chosenFile) {
-          selectedFile.textContent = 'No file selected.';
-          uploadButton.disabled = true;
-          return;
-        }
-        selectedFile.textContent = 'Selected: ' + chosenFile.name + ' (' + chosenFile.type + ', ' + chosenFile.size + ' bytes)';
-        uploadButton.disabled = false;
       }
 
-      imageInput.addEventListener('change', function() {
-        onFileSelected(imageInput.files && imageInput.files[0] ? imageInput.files[0] : null);
-      });
+      async function resetApp() {
+        var shouldReset = window.confirm('Reset app and sign out?');
+        if (!shouldReset) return;
+        captures = [];
+        saveCaptures();
+        clearSession();
+        memberSinceIso = null;
+        localStorage.removeItem(MEMBER_SINCE_KEY);
+        localStorage.removeItem(ACTIVE_TAB_KEY);
+        try {
+          await webAuth('/app/auth/sign-out');
+        } catch (_err) {
+          // non-fatal
+        }
+        setStatus(welcomeStatus, '', undefined, 'welcome-status');
+        showWelcomeScreen();
+      }
 
-      videoInput.addEventListener('change', function() {
-        onFileSelected(videoInput.files && videoInput.files[0] ? videoInput.files[0] : null);
-      });
-
-      uploadButton.addEventListener('click', async function() {
-        if (!chosenFile) {
-          setStatus(uploadStatus, 'Choose a file before uploading.', 'error');
+      async function startCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          cameraFallback.classList.remove('hidden');
+          setStatus(captureStatus, 'Camera API unavailable in this browser.', 'error', 'capture-status');
           return;
         }
+        if (mediaStream) return;
 
-        var token = await getValidAccessToken();
-        if (!token) {
-          setStatus(uploadStatus, 'Tap Get Started first.', 'error');
-          return;
-        }
-
-        var fileHash = null;
-        try {
-          fileHash = await computeSha256Hex(chosenFile);
-        } catch (_hashErr) {
-          fileHash = null;
-        }
-
-        setStatus(uploadStatus, 'Uploading...');
-        uploadButton.disabled = true;
-        resultCard.classList.remove('visible');
-        resultVerifyLink.style.display = 'none';
+        var primaryConstraints = {
+          video: {
+            facingMode: usingFrontCamera ? 'user' : { exact: 'environment' },
+            width: { ideal: 1080 },
+            height: { ideal: 1440 }
+          },
+          audio: false
+        };
 
         try {
-          var metadata = {
-            captured_at: new Date().toISOString(),
-            media_type: chosenFile.type.indexOf('video/') === 0 ? 'video' : 'image'
-          };
-          if (fileHash) {
-            metadata.client_hash = fileHash;
-          }
-
-          var formData = new FormData();
-          formData.append('file', chosenFile, chosenFile.name);
-          formData.append('metadata', JSON.stringify(metadata));
-
-          var response = await fetch(getApiBase() + '/api/v1/captures', {
-            method: 'POST',
-            headers: {
-              Authorization: 'Bearer ' + token
-            },
-            body: formData
-          });
-
-          var payload = {};
+          mediaStream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
+        } catch (_exactErr) {
           try {
-            payload = await response.json();
-          } catch (_parseErr) {
-            payload = {};
+            mediaStream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: usingFrontCamera ? 'user' : 'environment' },
+              audio: false
+            });
+          } catch (err) {
+            mediaStream = null;
+            cameraFallback.classList.remove('hidden');
+            setStatus(captureStatus, err && err.message ? err.message : 'Camera permission is required.', 'error', 'capture-status');
+            return;
           }
-
-          if (!response.ok) {
-            var errorMessage = (payload && payload.error) ? payload.error : 'Upload failed';
-            throw new Error(errorMessage);
-          }
-
-          var trust = trustFromPayload(payload);
-          var status = payload && payload.capture && payload.capture.verification_status
-            ? String(payload.capture.verification_status).toUpperCase()
-            : 'UNKNOWN';
-          var verifyId = payload && payload.capture && payload.capture.id ? payload.capture.id : null;
-          var verifyUrl = verifyId ? (getApiBase() + '/verify/' + verifyId) : null;
-
-          resultStatus.textContent = status;
-          resultTrust.textContent = trust.label || 'Browser Upload (Lower Trust Tier)';
-          resultMessage.textContent = payload && payload.message ? payload.message : 'Upload complete.';
-          resultCard.classList.add('visible');
-
-          if (verifyUrl) {
-            resultVerifyLink.href = verifyUrl;
-            resultVerifyLink.style.display = 'inline-block';
-          }
-
-          setStatus(uploadStatus, 'Upload completed.', 'success');
-        } catch (err) {
-          setStatus(uploadStatus, err && err.message ? err.message : 'Upload failed.', 'error');
-        } finally {
-          uploadButton.disabled = false;
         }
-      });
 
-      loadStoredState();
+        cameraPreview.srcObject = mediaStream;
+        cameraFallback.classList.add('hidden');
+        setStatus(captureStatus, '', undefined, 'capture-status');
+      }
+
+      function stopCamera() {
+        if (mediaStream) {
+          var tracks = mediaStream.getTracks();
+          for (var i = 0; i < tracks.length; i += 1) {
+            tracks[i].stop();
+          }
+        }
+        mediaStream = null;
+        cameraPreview.srcObject = null;
+      }
+
+      async function toggleCameraFacing() {
+        usingFrontCamera = !usingFrontCamera;
+        stopCamera();
+        await startCamera();
+      }
+
+      function triggerCameraFlash() {
+        cameraFlash.classList.add('active');
+        setTimeout(function() {
+          cameraFlash.classList.remove('active');
+        }, 140);
+      }
+
+      function createCaptureFromVideoFrame() {
+        if (!cameraPreview.videoWidth || !cameraPreview.videoHeight) {
+          setStatus(captureStatus, 'Camera not ready yet.', 'error', 'capture-status');
+          return;
+        }
+
+        var maxWidth = 1280;
+        var sourceWidth = cameraPreview.videoWidth;
+        var sourceHeight = cameraPreview.videoHeight;
+        var scale = Math.min(1, maxWidth / sourceWidth);
+        var targetWidth = Math.round(sourceWidth * scale);
+        var targetHeight = Math.round(sourceHeight * scale);
+
+        var canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setStatus(captureStatus, 'Unable to process captured frame.', 'error', 'capture-status');
+          return;
+        }
+        ctx.drawImage(cameraPreview, 0, 0, targetWidth, targetHeight);
+
+        var dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+        var captureRecord = {
+          id: String(Date.now()) + '-' + Math.random().toString(16).slice(2),
+          createdAt: new Date().toISOString(),
+          mediaType: 'photo',
+          dataUrl: dataUrl,
+          verified: false
+        };
+
+        captures.unshift(captureRecord);
+        if (captures.length > 80) captures = captures.slice(0, 80);
+        saveCaptures();
+        renderGallery();
+        renderProfile();
+        updateThumbnailButton();
+        triggerCameraFlash();
+        setStatus(captureStatus, 'Saved to My Captures.', 'success', 'capture-status');
+      }
+
+      function selectTab(tabName, skipPersist) {
+        activeTab = tabName;
+        if (!skipPersist) persistActiveTab();
+
+        var tabs = {
+          capture: captureTab,
+          gallery: galleryTab,
+          profile: profileTab
+        };
+
+        Object.keys(tabs).forEach(function(key) {
+          if (key === activeTab) {
+            tabs[key].classList.add('active');
+          } else {
+            tabs[key].classList.remove('active');
+          }
+        });
+
+        tabButtons.forEach(function(btn) {
+          btn.classList.toggle('active', btn.getAttribute('data-tab') === activeTab);
+        });
+
+        if (activeTab === 'capture') {
+          startCamera();
+        } else {
+          stopCamera();
+        }
+
+        if (activeTab === 'gallery') {
+          renderGallery();
+        } else if (activeTab === 'profile') {
+          renderProfile();
+        }
+      }
+
+      function renderGallery() {
+        var sorted = captures.slice();
+        sorted.sort(function(a, b) {
+          return sortNewestFirst
+            ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        });
+
+        sortCapturesButton.textContent = sortNewestFirst ? '⇅' : '⇵';
+        galleryGrid.innerHTML = '';
+
+        if (!sorted.length) {
+          galleryEmptyState.classList.remove('hidden');
+          galleryGrid.classList.add('hidden');
+          return;
+        }
+
+        galleryEmptyState.classList.add('hidden');
+        galleryGrid.classList.remove('hidden');
+
+        sorted.forEach(function(item) {
+          var button = document.createElement('button');
+          button.className = 'gallery-item';
+          button.type = 'button';
+
+          var img = document.createElement('img');
+          img.src = item.dataUrl;
+          img.alt = 'Capture ' + new Date(item.createdAt).toLocaleString();
+
+          var time = document.createElement('time');
+          time.textContent = new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+          button.appendChild(img);
+          button.appendChild(time);
+          galleryGrid.appendChild(button);
+        });
+      }
+
+      function updateThumbnailButton() {
+        openGalleryFromCamera.innerHTML = '';
+        if (captures.length > 0 && captures[0].dataUrl) {
+          var img = document.createElement('img');
+          img.src = captures[0].dataUrl;
+          img.alt = 'Latest capture';
+          openGalleryFromCamera.appendChild(img);
+          return;
+        }
+        openGalleryFromCamera.textContent = '🖼️';
+      }
+
+      function renderProfile() {
+        var isAnon = isAnonymousSession();
+        profileUpgradeCard.classList.toggle('hidden', !isAnon);
+
+        if (isAnon) {
+          profileAvatar.textContent = '?';
+          profileName.textContent = 'Anonymous User';
+          profileSubtext.textContent = 'No account linked';
+        } else if (sessionState && sessionState.user && sessionState.user.email) {
+          profileAvatar.textContent = sessionState.user.email.slice(0, 1).toUpperCase();
+          profileName.textContent = sessionState.user.email;
+          profileSubtext.textContent = 'Signed in account';
+        } else {
+          profileAvatar.textContent = 'U';
+          profileName.textContent = 'User';
+          profileSubtext.textContent = 'Signed in account';
+        }
+
+        var verifiedCount = captures.filter(function(capture) { return !!capture.verified; }).length;
+        profileVerifiedCount.textContent = String(verifiedCount);
+        profileMemberSince.textContent = formatDate(memberSinceIso);
+
+        profileCreateAccountInlineButton.classList.toggle('hidden', !isAnon);
+      }
+
+      function showPlaceholderAlert(title) {
+        window.alert(title + ' settings are available in native iOS and are not fully implemented in web yet.');
+      }
+
+      function bindEvents() {
+        continueAnonButton.addEventListener('click', function() {
+          signInAnonymous();
+        });
+
+        toggleAuthButton.addEventListener('click', function() {
+          openAuthModal();
+        });
+
+        signInButton.addEventListener('click', function() {
+          submitSignIn();
+        });
+
+        signUpButton.addEventListener('click', function() {
+          submitSignUp();
+        });
+
+        cancelAuthButton.addEventListener('click', function() {
+          closeAuthModal();
+        });
+
+        authModal.addEventListener('click', function(event) {
+          if (event.target === authModal) {
+            closeAuthModal();
+          }
+        });
+
+        document.getElementById('tabButtonCapture').addEventListener('click', function() {
+          selectTab('capture');
+        });
+        document.getElementById('tabButtonGallery').addEventListener('click', function() {
+          selectTab('gallery');
+        });
+        document.getElementById('tabButtonProfile').addEventListener('click', function() {
+          selectTab('profile');
+        });
+
+        openGalleryFromCamera.addEventListener('click', function() {
+          selectTab('gallery');
+        });
+
+        emptyOpenCameraButton.addEventListener('click', function() {
+          selectTab('capture');
+        });
+
+        sortCapturesButton.addEventListener('click', function() {
+          sortNewestFirst = !sortNewestFirst;
+          renderGallery();
+        });
+
+        shutterButton.addEventListener('click', function() {
+          createCaptureFromVideoFrame();
+        });
+
+        flipCameraButton.addEventListener('click', function() {
+          toggleCameraFacing();
+        });
+
+        flashToggleButton.addEventListener('click', function() {
+          setStatus(captureStatus, 'Flash control is limited in mobile browsers.', undefined, 'capture-status');
+        });
+
+        profileCreateAccountButton.addEventListener('click', function() {
+          openAuthModal();
+        });
+        profileCreateAccountInlineButton.addEventListener('click', function() {
+          openAuthModal();
+        });
+
+        resetAppButton.addEventListener('click', function() {
+          resetApp();
+        });
+
+        document.getElementById('openPrivacyButton').addEventListener('click', function() {
+          showPlaceholderAlert('Privacy');
+        });
+        document.getElementById('openAppearanceButton').addEventListener('click', function() {
+          showPlaceholderAlert('Appearance');
+        });
+        document.getElementById('openHelpButton').addEventListener('click', function() {
+          showPlaceholderAlert('Help & Support');
+        });
+      }
+
+      function bootstrap() {
+        bindEvents();
+        loadSession();
+        loadCaptures();
+        ensureMemberSince();
+        loadActiveTab();
+        renderGallery();
+        renderProfile();
+        updateThumbnailButton();
+
+        if (sessionState) {
+          showAppShell();
+        } else {
+          showWelcomeScreen();
+        }
+      }
+
+      bootstrap();
     })();
   </script>
 </body>
 </html>`;
 }
-
 function legalPageStyles(): string {
   return `
     .legal { padding: 48px 0 64px; }
