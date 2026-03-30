@@ -241,6 +241,8 @@ function renderLandingPage(): string {
   <link rel="canonical" href="${config.appBaseUrl}" />
   <style>
     ${sharedStyles()}
+
+    /* Hero */
     .hero {
       text-align: center;
       padding: 80px 0 48px;
@@ -259,20 +261,44 @@ function renderLandingPage(): string {
       box-shadow: 0 8px 32px rgba(34, 197, 94, 0.25);
     }
     .hero h1 {
-      font-size: 40px;
+      font-size: 42px;
       font-weight: 800;
       color: #fff;
-      letter-spacing: -1px;
-      line-height: 1.1;
-      margin-bottom: 12px;
+      letter-spacing: -1.5px;
+      line-height: 1.08;
+      margin-bottom: 16px;
     }
     .hero h1 .accent { color: #22c55e; }
-    .hero p {
+    .hero .hero-sub {
       font-size: 17px;
       color: #a3a3a3;
-      max-width: 480px;
+      max-width: 540px;
       margin: 0 auto 32px;
-      line-height: 1.6;
+      line-height: 1.65;
+    }
+    .trust-bar {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-top: 20px;
+    }
+    .trust-bar span {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #525252;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .trust-bar .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #22c55e;
+      display: inline-block;
     }
 
     /* Search */
@@ -316,8 +342,8 @@ function renderLandingPage(): string {
       text-align: center;
     }
 
-    /* How it works */
-    .section { padding: 48px 0; }
+    /* Sections */
+    .section { padding: 56px 0; }
     .section-title {
       text-align: center;
       font-size: 13px;
@@ -332,9 +358,47 @@ function renderLandingPage(): string {
       font-size: 28px;
       font-weight: 700;
       color: #fff;
-      margin-bottom: 40px;
+      margin-bottom: 16px;
       letter-spacing: -0.5px;
     }
+    .section .section-desc {
+      text-align: center;
+      font-size: 15px;
+      color: #737373;
+      max-width: 480px;
+      margin: 0 auto 40px;
+      line-height: 1.6;
+    }
+
+    /* Use cases */
+    .use-cases {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+    }
+    .use-case {
+      padding: 20px;
+      background: #171717;
+      border: 1px solid #262626;
+      border-radius: 14px;
+    }
+    .use-case-icon {
+      font-size: 22px;
+      margin-bottom: 10px;
+    }
+    .use-case h3 {
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      margin-bottom: 5px;
+    }
+    .use-case p {
+      font-size: 12px;
+      color: #737373;
+      line-height: 1.55;
+    }
+
+    /* How it works */
     .steps {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -344,7 +408,7 @@ function renderLandingPage(): string {
       background: #171717;
       border: 1px solid #262626;
       border-radius: 14px;
-      padding: 24px;
+      padding: 28px 24px;
       text-align: center;
     }
     .step-num {
@@ -365,67 +429,67 @@ function renderLandingPage(): string {
       font-size: 15px;
       font-weight: 600;
       color: #fff;
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
     .step p {
       font-size: 13px;
       color: #737373;
-      line-height: 1.5;
+      line-height: 1.55;
     }
 
-    /* Features */
-    .features {
+    /* Trust pillars */
+    .pillars {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
       gap: 16px;
     }
-    .feature {
+    .pillar {
       display: flex;
       align-items: flex-start;
-      gap: 14px;
-      padding: 20px;
+      gap: 16px;
+      padding: 22px;
       background: #171717;
       border: 1px solid #262626;
       border-radius: 14px;
     }
-    .feature-icon {
+    .pillar-icon {
       flex-shrink: 0;
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 18px;
+      font-size: 20px;
     }
-    .feature h3 {
+    .pillar h3 {
       font-size: 14px;
       font-weight: 600;
       color: #fff;
-      margin-bottom: 3px;
+      margin-bottom: 4px;
     }
-    .feature p {
-      font-size: 12px;
+    .pillar p {
+      font-size: 13px;
       color: #737373;
       line-height: 1.5;
     }
-
     /* CTA */
     .cta {
       text-align: center;
-      padding: 48px 0 32px;
+      padding: 56px 0 32px;
       border-top: 1px solid #1a1a1a;
     }
     .cta h2 {
-      font-size: 24px;
+      font-size: 26px;
       font-weight: 700;
       color: #fff;
       margin-bottom: 8px;
+      letter-spacing: -0.5px;
     }
     .cta p {
       font-size: 14px;
       color: #737373;
-      margin-bottom: 20px;
+      margin-bottom: 24px;
     }
     .cta-badges {
       display: flex;
@@ -445,10 +509,13 @@ function renderLandingPage(): string {
 
     @media (max-width: 480px) {
       .hero { padding: 48px 0 32px; }
-      .hero h1 { font-size: 30px; }
-      .hero p { font-size: 15px; }
+      .hero h1 { font-size: 30px; letter-spacing: -1px; }
+      .hero .hero-sub { font-size: 15px; }
       .search-box input { padding: 12px 14px; font-size: 14px; }
       .search-box button { padding: 12px 16px; font-size: 14px; }
+      .trust-bar { gap: 12px; }
+      .trust-bar span { font-size: 10px; }
+      .pillars { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -459,72 +526,118 @@ function renderLandingPage(): string {
     <!-- Hero -->
     <div class="hero">
       <div class="hero-shield">&#x1F6E1;</div>
-      <h1>Prove any photo or<br>video is <span class="accent">real</span></h1>
-      <p>ProveIT cryptographically verifies that photos and videos haven't been altered, edited, or generated by AI.</p>
+      <h1>Verify any photo or<br>video is <span class="accent">real</span></h1>
+      <p class="hero-sub">ProveIT uses cryptographic verification to prove photos and videos haven't been tampered with. Verify any capture instantly.</p>
 
       <div class="search-box">
         <form action="/lookup" method="POST">
           <input type="text" name="q" placeholder="Enter word code, hash, or verification link..." autocomplete="off" />
           <button type="submit">Verify</button>
         </form>
-        <div class="search-hint">Try: ocean-bright-summit &nbsp;|&nbsp; ocean bright summit &nbsp;|&nbsp; ocean,bright,summit &nbsp;|&nbsp; a SHA-256 hash</div>
+        <div class="search-hint">Try: room-tooled-macro &nbsp;|&nbsp; room tooled macro &nbsp;|&nbsp; room,tooled,macro &nbsp;|&nbsp; a SHA-256 hash</div>
+      </div>
+
+      <div class="trust-bar">
+        <span><span class="dot"></span> Hardware-signed</span>
+        <span><span class="dot"></span> Server-verified</span>
+        <span><span class="dot"></span> Blockchain-sealed</span>
       </div>
     </div>
 
     <!-- How it works -->
-    <div class="section">
+    <div class="section" id="how-it-works">
       <div class="section-title">How it works</div>
-      <h2>Three steps to truth</h2>
+      <h2>Three steps to proof</h2>
       <div class="steps">
         <div class="step">
           <div class="step-num">1</div>
-          <h3>Capture</h3>
-          <p>Take a photo or video with the ProveIT app. A cryptographic fingerprint is generated instantly.</p>
+          <h3>Snap</h3>
+          <p>Take a photo or video with the ProveIT app. Your phone's security chip instantly signs it with a key that can never be copied or extracted.</p>
         </div>
         <div class="step">
           <div class="step-num">2</div>
-          <h3>Verify</h3>
-          <p>The fingerprint is sent to our servers and independently re-computed. If it matches, the media is certified authentic.</p>
+          <h3>Seal</h3>
+          <p>The signed capture is verified by our servers, stamped with industry-standard credentials, and registered on the blockchain &mdash; permanently.</p>
         </div>
         <div class="step">
           <div class="step-num">3</div>
           <h3>Share</h3>
-          <p>Share a watermarked version with a unique three-word code. Anyone can look it up here to confirm authenticity.</p>
+          <p>Get a unique three-word code like <em>room&middot;tooled&middot;macro</em>. Anyone can verify your capture right here &mdash; no app needed.</p>
         </div>
       </div>
     </div>
 
-    <!-- Features -->
+    <!-- Who needs proof? -->
+    <div class="section" id="use-cases">
+      <div class="section-title">Who needs proof?</div>
+      <h2>When seeing isn't believing</h2>
+      <p class="section-desc">In an era of deepfakes and AI-generated media, anyone who needs to prove a photo is real needs ProveIT.</p>
+      <div class="use-cases">
+        <div class="use-case">
+          <div class="use-case-icon">&#x1F4F0;</div>
+          <h3>Journalists</h3>
+          <p>Prove your footage is unedited and was taken where and when you say it was.</p>
+        </div>
+        <div class="use-case">
+          <div class="use-case-icon">&#x2696;</div>
+          <h3>Legal teams</h3>
+          <p>Submit photo evidence with cryptographic proof of integrity that stands up to scrutiny.</p>
+        </div>
+        <div class="use-case">
+          <div class="use-case-icon">&#x1F3E0;</div>
+          <h3>Insurance</h3>
+          <p>Document damage with photos that can't be disputed, backdated, or manipulated.</p>
+        </div>
+        <div class="use-case">
+          <div class="use-case-icon">&#x1F3A8;</div>
+          <h3>Creators</h3>
+          <p>Prove your content is original and human-made, not generated by AI.</p>
+        </div>
+        <div class="use-case">
+          <div class="use-case-icon">&#x1F4BC;</div>
+          <h3>SMEs</h3>
+          <p>Protect your business with verified visual records for audits, compliance, and disputes.</p>
+        </div>
+        <div class="use-case">
+          <div class="use-case-icon">&#x1F464;</div>
+          <h3>Anyone</h3>
+          <p>Settle any dispute about whether a photo is real with a link anyone can check.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Built on layers of proof -->
     <div class="section">
-      <div class="section-title">Why ProveIT</div>
-      <h2>Built for trust</h2>
-      <div class="features">
-        <div class="feature">
-          <div class="feature-icon" style="background:#22c55e15;color:#22c55e;">&#x1F512;</div>
+      <div class="section-title">Under the hood</div>
+      <h2>Built on layers of proof</h2>
+      <p class="section-desc">Every ProveIT capture passes through multiple independent layers of verification. No single point of trust.</p>
+      <div class="pillars">
+        <div class="pillar">
+          <div class="pillar-icon" style="background:#22c55e15;color:#22c55e;">&#x1F510;</div>
           <div>
-            <h3>SHA-256 Hashing</h3>
-            <p>Every pixel is fingerprinted using the same algorithm that secures blockchains and banking.</p>
+            <h3>Hardware-Secured</h3>
+            <p>Every capture is cryptographically bound to the device that took it, originating from tamper-resistant hardware.</p>
           </div>
         </div>
-        <div class="feature">
-          <div class="feature-icon" style="background:#3b82f620;color:#3b82f6;">&#x1F4F1;</div>
+        <div class="pillar">
+          <div class="pillar-icon" style="background:#3b82f620;color:#3b82f6;">&#x2705;</div>
           <div>
-            <h3>Capture at Source</h3>
-            <p>Hashing happens at the moment of capture, before any editing or transfer is possible.</p>
+            <h3>Independently Verified</h3>
+            <p>Multiple layers of automated verification confirm each capture's authenticity before it is certified.</p>
           </div>
         </div>
-        <div class="feature">
-          <div class="feature-icon" style="background:#a855f720;color:#a855f7;">&#x1F3F7;</div>
+        <div class="pillar">
+          <div class="pillar-icon" style="background:#a855f720;color:#a855f7;">&#x26D3;</div>
           <div>
-            <h3>Three-Word Codes</h3>
-            <p>Every verified capture gets a unique, memorable word code like <em>ocean&middot;bright&middot;summit</em>.</p>
+            <h3>Blockchain-Recorded</h3>
+            <p>A permanent, public record that no one &mdash; not even us &mdash; can alter or erase.</p>
           </div>
         </div>
-        <div class="feature">
-          <div class="feature-icon" style="background:#f59e0b20;color:#f59e0b;">&#x1F30D;</div>
+        <div class="pillar">
+          <div class="pillar-icon" style="background:#f59e0b20;color:#f59e0b;">&#x1F4DC;</div>
           <div>
-            <h3>Public Verification</h3>
-            <p>Anyone can verify authenticity right here — no app or account needed.</p>
+            <h3>Industry-Standard Credentials</h3>
+            <p>Every capture carries C2PA content credentials &mdash; the same standard used by Adobe, Microsoft, and the BBC.</p>
           </div>
         </div>
       </div>
@@ -532,11 +645,11 @@ function renderLandingPage(): string {
 
     <!-- CTA -->
     <div class="cta">
-      <h2>Get the app</h2>
-      <p>Start proving your photos and videos are real.</p>
+      <h2>Start proving what's real</h2>
+      <p>Download ProveIT and make every photo and video you take verifiable.</p>
       <div class="cta-badges">
-        <span class="badge-placeholder">iOS — Coming Soon</span>
-        <span class="badge-placeholder">Android — Coming Soon</span>
+        <span class="badge-placeholder">iOS &mdash; Coming Soon</span>
+        <span class="badge-placeholder">Android &mdash; Coming Soon</span>
       </div>
     </div>
   </div>
