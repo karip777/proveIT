@@ -10,11 +10,11 @@ enum AppConfiguration {
         case staging
         case production
         
-        var baseURL: String {
+        var defaultBaseURL: String {
             switch self {
             case .development:
                 #if DEBUG && targetEnvironment(simulator)
-                return "http://localhost:3000/api/v1"
+                return "http://localhost:3000"
                 #else
                 return "https://proveit-app.com/api/v1"
                 #endif
@@ -35,16 +35,16 @@ enum AppConfiguration {
     #endif
     
     // MARK: - Supabase Configuration
-    // Values can be overridden via Info.plist keys (populated from Secrets.xcconfig).
+    // Values can be overridden via Info.plist keys (populated from AppConfig.xcconfig / Secrets.xcconfig).
     // Fallback to built-in defaults if not set.
     
     static let supabaseURL: String = {
-        Bundle.main.infoDictionary?["SUPABASE_URL"] as? String
+        infoString(forKey: "SUPABASE_URL")
             ?? "https://twwloqyceqhzwnqbauhz.supabase.co"
     }()
     
     static let supabaseAnonKey: String = {
-        Bundle.main.infoDictionary?["SUPABASE_ANON_KEY"] as? String
+        infoString(forKey: "SUPABASE_ANON_KEY")
             ?? "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU"
     }()
     
@@ -69,7 +69,8 @@ enum AppConfiguration {
     // MARK: - API Configuration
     
     static var baseURL: String {
-        current.baseURL
+        let override = infoString(forKey: "API_BASE_URL")
+        return normalizedAPIBaseURL(override ?? current.defaultBaseURL)
     }
     
     static let apiTimeout: TimeInterval = 30
@@ -115,5 +116,38 @@ enum AppConfiguration {
         static let deviceId = "device_id"
         static let signingKey = "signing_key"
         static let userId = "user_id"
+    }
+
+    // MARK: - Helpers
+
+    static func normalizedAPIBaseURL(_ rawValue: String) -> String {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              var components = URLComponents(string: trimmed),
+              components.scheme != nil,
+              components.host != nil else {
+            return trimmed
+        }
+
+        if components.path.isEmpty || components.path == "/" {
+            components.path = "/api/v1"
+        } else if components.path.count > 1 && components.path.hasSuffix("/") {
+            components.path.removeLast()
+        }
+
+        return components.string ?? trimmed
+    }
+
+    private static func infoString(forKey key: String) -> String? {
+        guard let value = Bundle.main.infoDictionary?[key] as? String else {
+            return nil
+        }
+
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("$(") else {
+            return nil
+        }
+
+        return trimmed
     }
 }

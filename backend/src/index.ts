@@ -51,7 +51,7 @@ app.use(
         scriptSrc: ["'self'", 'https://cdn.jsdelivr.net', (_req, res) => `'nonce-${(res as express.Response).locals.cspNonce}'`],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', ...(supabaseOrigin ? [supabaseOrigin] : [])],
-        mediaSrc: ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : [])],
+        mediaSrc: ["'self'", 'blob:', 'data:', ...(supabaseOrigin ? [supabaseOrigin] : [])],
         connectSrc: ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : []), 'https://*.supabase.co'],
         fontSrc: ["'self'"],
         formAction: ["'self'"],

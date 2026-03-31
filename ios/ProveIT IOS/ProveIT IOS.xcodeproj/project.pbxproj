@@ -28,6 +28,7 @@
 /* Begin PBXFileReference section */
 		8B7539D22F27A76000AC5F5F /* ProveIT IOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ProveIT IOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA000002000000000000000A /* ProveIT IOSTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "ProveIT IOSTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA00000D000000000000000A /* AppConfig.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AppConfig.xcconfig; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -351,16 +352,22 @@
 		};
 		8B7539DE2F27A76000AC5F5F /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA00000D000000000000000A /* AppConfig.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = VPWVBRZ8D9;
+				DEVELOPMENT_TEAM = "$(PROVEIT_DEVELOPMENT_TEAM)";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ProveIT-IOS-Info.plist";
+				INFOPLIST_KEY_NSCameraUsageDescription = "ProveIT needs camera access to capture verified photos that prove when and where they were taken.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "ProveIT uses your location to verify where photos were taken, adding an extra layer of authenticity.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "ProveIT needs microphone access to record audio with your verified video captures.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "ProveIT needs permission to save verified photos to your library.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "ProveIT needs access to your photo library to save verified captures.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -371,7 +378,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "karip.ProveIT-IOS";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PROVEIT_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -386,15 +393,21 @@
 		};
 		8B7539DF2F27A76000AC5F5F /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA00000D000000000000000A /* AppConfig.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = VPWVBRZ8D9;
+				DEVELOPMENT_TEAM = "$(PROVEIT_DEVELOPMENT_TEAM)";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ProveIT-IOS-Info.plist";
+				INFOPLIST_KEY_NSCameraUsageDescription = "ProveIT needs camera access to capture verified photos that prove when and where they were taken.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "ProveIT uses your location to verify where photos were taken, adding an extra layer of authenticity.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "ProveIT needs microphone access to record audio with your verified video captures.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "ProveIT needs permission to save verified photos to your library.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "ProveIT needs access to your photo library to save verified captures.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -405,7 +418,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "karip.ProveIT-IOS";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PROVEIT_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;

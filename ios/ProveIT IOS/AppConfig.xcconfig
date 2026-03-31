@@ -1,0 +1,11 @@
+// Shared iOS build settings with optional local overrides.
+// Copy Secrets.xcconfig.example to Secrets.xcconfig for machine-specific values.
+
+PROVEIT_DEVELOPMENT_TEAM = VPWVBRZ8D9
+PROVEIT_BUNDLE_IDENTIFIER = karip.ProveIT-IOS
+PROVEIT_URL_SLASH = /
+API_BASE_URL =
+SUPABASE_URL =
+SUPABASE_ANON_KEY =
+
+#include? "Secrets.xcconfig"

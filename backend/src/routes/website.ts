@@ -951,8 +951,7 @@ function renderBrowserUploadPage(input: {
       flex-direction: column;
       gap: 12px;
     }
-    .primary-btn,
-    .secondary-btn {
+    .primary-btn {
       width: 100%;
       min-height: 54px;
       padding: 14px 16px;
@@ -965,8 +964,7 @@ function renderBrowserUploadPage(input: {
       transition: transform 0.12s ease, filter 0.12s ease, background 0.12s ease;
       -webkit-tap-highlight-color: transparent;
     }
-    .primary-btn:active,
-    .secondary-btn:active {
+    .primary-btn:active {
       transform: scale(0.99);
       filter: brightness(0.96);
     }
@@ -974,26 +972,6 @@ function renderBrowserUploadPage(input: {
       border-color: #478adf;
       background: #478adf;
       color: #fff;
-    }
-    .secondary-btn {
-      background: #1a1b20;
-      border-color: #2a2c34;
-      color: #f5f5f5;
-    }
-    .helper-text {
-      margin: 4px 0 0;
-      color: #6b7280;
-      text-align: center;
-      font-size: 12px;
-      line-height: 1.35;
-    }
-    .security-disclaimer {
-      margin: -2px 10px 0;
-      color: #52525b;
-      text-align: center;
-      font-size: 11px;
-      line-height: 1.35;
-      letter-spacing: 0.01em;
     }
     .welcome-status {
       min-height: 16px;
@@ -1309,11 +1287,24 @@ function renderBrowserUploadPage(input: {
       align-items: center;
       justify-content: center;
       overflow: hidden;
+      position: relative;
     }
     .left-thumb-btn img {
       width: 100%;
       height: 100%;
       object-fit: cover;
+    }
+    .left-thumb-btn .video-chip {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      background: rgba(10, 10, 10, 0.72);
+      color: #e5e7eb;
+      font-size: 8px;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 999px;
+      letter-spacing: 0.05em;
     }
     .left-thumb-btn video {
       width: 100%;
@@ -1475,12 +1466,25 @@ function renderBrowserUploadPage(input: {
       height: 100%;
       object-fit: cover;
       display: block;
+      pointer-events: none;
     }
     .gallery-item video {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
+      pointer-events: none;
+    }
+    .gallery-item .gallery-video-placeholder {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #171a22;
+      color: #a1a1aa;
+      font-size: 24px;
+      pointer-events: none;
     }
     .gallery-item time {
       position: absolute;
@@ -1596,6 +1600,34 @@ function renderBrowserUploadPage(input: {
       height: 100%;
       object-fit: contain;
       background: #080808;
+    }
+    .media-viewer-stage .video-preview-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      object-fit: contain;
+      background: #080808;
+    }
+    .media-viewer-stage .video-fallback-copy {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      text-align: center;
+      color: #d4d4d8;
+      font-size: 12px;
+      line-height: 1.3;
+      background: rgba(10, 10, 10, 0.72);
+      border-radius: 10px;
+      padding: 8px;
+    }
+    .media-viewer-stage .video-preview-unavailable {
+      color: #a1a1aa;
+      font-size: 13px;
+      text-align: center;
+      padding: 0 20px;
+      line-height: 1.35;
     }
     .media-viewer-verify {
       min-height: 54px;
@@ -1897,9 +1929,6 @@ function renderBrowserUploadPage(input: {
 
         <div class="onboarding-actions">
           <button id="continueAnonButton" class="primary-btn">Get Started</button>
-          <button id="toggleAuthButton" class="secondary-btn">Sign In or Create Account</button>
-          <p class="helper-text">You can create an account later at any time.</p>
-          <p class="security-disclaimer">Browser capture is lower trust than native, device-attested capture.</p>
           <div id="welcomeStatus" class="welcome-status"></div>
         </div>
       </div>
@@ -2235,7 +2264,6 @@ function renderBrowserUploadPage(input: {
       var appShell = document.getElementById('appShell');
       var appContent = document.getElementById('appContent');
       var continueAnonButton = document.getElementById('continueAnonButton');
-      var toggleAuthButton = document.getElementById('toggleAuthButton');
       var welcomeStatus = document.getElementById('welcomeStatus');
 
       var authModal = document.getElementById('authModal');
@@ -2304,8 +2332,230 @@ function renderBrowserUploadPage(input: {
       var pendingVideoChunks = [];
       var recordingTickTimer = null;
       var recordingStartedAt = null;
+      var lastRecordingPreviewDataUrl = '';
       var activeMediaViewerCaptureId = null;
+      var verifyingCaptureId = null;
+      var generatingPreviewByCaptureId = {};
       var GALLERY_ICON_SVG = "<svg class='icon-svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='5' width='18' height='14' rx='3'></rect><circle cx='8' cy='10' r='1.5'></circle><path d='m21 15-4.5-4.5L8 19'></path></svg>";
+      var ALLOWED_VERIFY_MIME_TYPES = {
+        'image/jpeg': true,
+        'image/png': true,
+        'image/heic': true,
+        'image/heif': true,
+        'image/webp': true,
+        'video/mp4': true,
+        'video/quicktime': true,
+        'video/mov': true
+      };
+
+      function sanitizeCaptureDate(rawIso) {
+        if (typeof rawIso !== 'string' || !rawIso) return new Date().toISOString();
+        var parsed = new Date(rawIso);
+        if (Number.isNaN(parsed.getTime())) return new Date().toISOString();
+        return parsed.toISOString();
+      }
+
+      function normalizeCaptureRecord(raw) {
+        if (!raw || typeof raw !== 'object' || typeof raw.dataUrl !== 'string' || !raw.dataUrl) {
+          return null;
+        }
+        var mediaType = raw.mediaType === 'video' ? 'video' : 'photo';
+        var defaultMime = mediaType === 'video' ? 'video/mp4' : 'image/jpeg';
+        var normalizedMime = typeof raw.mimeType === 'string' && raw.mimeType ? raw.mimeType : defaultMime;
+        var normalized = {
+          id: typeof raw.id === 'string' && raw.id ? raw.id : String(Date.now()) + '-' + Math.random().toString(16).slice(2),
+          createdAt: sanitizeCaptureDate(raw.createdAt),
+          mediaType: mediaType,
+          mimeType: normalizedMime,
+          dataUrl: raw.dataUrl,
+          previewDataUrl: typeof raw.previewDataUrl === 'string' ? raw.previewDataUrl : '',
+          durationSeconds: Number.isFinite(Number(raw.durationSeconds)) ? Number(raw.durationSeconds) : null,
+          verified: !!raw.verified,
+          verificationStatus: typeof raw.verificationStatus === 'string' && raw.verificationStatus
+            ? raw.verificationStatus
+            : (raw.verified ? 'verified' : 'local'),
+          verificationId: typeof raw.verificationId === 'string' ? raw.verificationId : '',
+          fileHash: typeof raw.fileHash === 'string' ? raw.fileHash : '',
+          fileUrl: typeof raw.fileUrl === 'string' ? raw.fileUrl : '',
+          wordCode: typeof raw.wordCode === 'string' ? raw.wordCode : '',
+          c2paWarning: typeof raw.c2paWarning === 'string' ? raw.c2paWarning : '',
+          trustLevel: typeof raw.trustLevel === 'string' ? raw.trustLevel : '',
+          trustLabel: typeof raw.trustLabel === 'string' ? raw.trustLabel : ''
+        };
+        if (mediaType === 'photo' && normalized.previewDataUrl.indexOf('data:image/') !== 0) {
+          normalized.previewDataUrl = normalized.dataUrl;
+        }
+        return normalized;
+      }
+
+      function getCapturePreviewDataUrl(capture) {
+        if (!capture) return '';
+        if (capture.mediaType === 'video') {
+          return (typeof capture.previewDataUrl === 'string' && capture.previewDataUrl.indexOf('data:image/') === 0)
+            ? capture.previewDataUrl
+            : '';
+        }
+        return typeof capture.dataUrl === 'string' ? capture.dataUrl : '';
+      }
+
+      function captureExtensionFromMime(mimeType, mediaType) {
+        if (typeof mimeType !== 'string') return mediaType === 'video' ? 'mov' : 'jpg';
+        var normalizedMime = mimeType.split(';')[0].trim().toLowerCase();
+        if (normalizedMime === 'image/png') return 'png';
+        if (normalizedMime === 'image/webp') return 'webp';
+        if (normalizedMime === 'image/heic' || normalizedMime === 'image/heif') return 'heic';
+        if (normalizedMime === 'video/mp4') return 'mp4';
+        if (normalizedMime === 'video/quicktime' || normalizedMime === 'video/mov') return 'mov';
+        return mediaType === 'video' ? 'mov' : 'jpg';
+      }
+
+      function buildCaptureFileName(capture, fallbackWordCode) {
+        var ext = captureExtensionFromMime(capture.mimeType, capture.mediaType);
+        var code = (typeof fallbackWordCode === 'string' && fallbackWordCode) || capture.wordCode || '';
+        if (code) {
+          return 'ProveIT-' + code.replace(/[^a-z0-9]+/ig, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') + '.' + ext;
+        }
+        var baseId = (capture.id || 'capture').replace(/[^a-z0-9_-]+/ig, '-');
+        return baseId + '.' + ext;
+      }
+
+      function createVideoPreviewFromBlob(videoBlob) {
+        return new Promise(function(resolve) {
+          if (!videoBlob || !(videoBlob instanceof Blob) || videoBlob.size <= 0) {
+            resolve(null);
+            return;
+          }
+          var video = document.createElement('video');
+          var isDone = false;
+          var objectUrl = URL.createObjectURL(videoBlob);
+          var timeoutHandle = setTimeout(function() {
+            finalize(null);
+          }, 4500);
+
+          function finalize(result) {
+            if (isDone) return;
+            isDone = true;
+            clearTimeout(timeoutHandle);
+            video.pause();
+            video.removeAttribute('src');
+            try {
+              video.load();
+            } catch (_loadErr) {
+              // noop
+            }
+            URL.revokeObjectURL(objectUrl);
+            resolve(result);
+          }
+
+          function captureFrame() {
+            if (!video.videoWidth || !video.videoHeight) {
+              finalize(null);
+              return;
+            }
+            var maxSide = 640;
+            var scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+            var targetWidth = Math.max(1, Math.round(video.videoWidth * scale));
+            var targetHeight = Math.max(1, Math.round(video.videoHeight * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = targetWidth;
+            canvas.height = targetHeight;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) {
+              finalize(null);
+              return;
+            }
+            ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
+            var preview = '';
+            try {
+              preview = canvas.toDataURL('image/jpeg', 0.82);
+            } catch (_previewErr) {
+              preview = '';
+            }
+            if (!preview) {
+              finalize(null);
+              return;
+            }
+            finalize({
+              previewDataUrl: preview,
+              durationSeconds: Number.isFinite(video.duration) ? Math.max(0, video.duration) : null
+            });
+          }
+
+          var didAttemptSeekCapture = false;
+          video.preload = 'auto';
+          video.muted = true;
+          video.playsInline = true;
+          video.addEventListener('loadedmetadata', function() {
+            var duration = Number.isFinite(video.duration) ? Math.max(0, video.duration) : 0;
+            var targetTime = duration > 0.6 ? Math.min(Math.max(0.2, duration * 0.2), 1.2) : 0;
+            if (targetTime <= 0.01) {
+              didAttemptSeekCapture = true;
+              captureFrame();
+              return;
+            }
+            didAttemptSeekCapture = true;
+            video.addEventListener('seeked', function() {
+              captureFrame();
+            }, { once: true });
+            try {
+              video.currentTime = targetTime;
+            } catch (_seekErr) {
+              captureFrame();
+            }
+          }, { once: true });
+          video.addEventListener('loadeddata', function() {
+            if (didAttemptSeekCapture) return;
+            captureFrame();
+          }, { once: true });
+          video.addEventListener('error', function() {
+            finalize(null);
+          }, { once: true });
+          video.src = objectUrl;
+          video.load();
+        });
+      }
+
+      async function createVideoPreviewFromDataUrl(dataUrl) {
+        try {
+          var blob = await dataUrlToBlob(dataUrl);
+          return createVideoPreviewFromBlob(blob);
+        } catch (_err) {
+          return null;
+        }
+      }
+
+      function ensureVideoPreview(capture) {
+        if (!capture || capture.mediaType !== 'video' || !capture.dataUrl) return;
+        if (capture.previewDataUrl && capture.previewDataUrl.indexOf('data:image/') === 0) return;
+        if (generatingPreviewByCaptureId[capture.id]) return;
+        generatingPreviewByCaptureId[capture.id] = true;
+
+        createVideoPreviewFromDataUrl(capture.dataUrl).then(function(result) {
+          if (!result || !result.previewDataUrl) return;
+          var nextCapture = findCaptureById(capture.id);
+          if (!nextCapture) return;
+          var changed = false;
+          if (!nextCapture.previewDataUrl) {
+            nextCapture.previewDataUrl = result.previewDataUrl;
+            changed = true;
+          }
+          if (!Number.isFinite(nextCapture.durationSeconds) && Number.isFinite(result.durationSeconds)) {
+            nextCapture.durationSeconds = result.durationSeconds;
+            changed = true;
+          }
+          if (!changed) return;
+          saveCaptures();
+          renderGallery();
+          updateThumbnailButton();
+          if (activeMediaViewerCaptureId === nextCapture.id) {
+            openMediaViewer(nextCapture.id);
+          }
+        }).catch(function() {
+          // best-effort preview generation
+        }).finally(function() {
+          delete generatingPreviewByCaptureId[capture.id];
+        });
+      }
 
       function normalizeApiBase(raw) {
         try {
@@ -2359,9 +2609,48 @@ function renderBrowserUploadPage(input: {
       }
 
       function applyPreviewZoom() {
-        var scaleValue = String(activeZoom);
+        var effectiveScale = activeZoom > 1 ? activeZoom : 1;
+        var scaleValue = String(effectiveScale);
         cameraPreview.style.transform = 'scale(' + scaleValue + ')';
         cameraStillPreview.style.transform = 'scale(' + scaleValue + ')';
+        cameraPreview.style.objectFit = 'cover';
+        cameraStillPreview.style.objectFit = 'cover';
+      }
+
+      async function applyHardwareZoomIfSupported() {
+        if (!mediaStream) return false;
+        var tracks = mediaStream.getVideoTracks ? mediaStream.getVideoTracks() : [];
+        if (!tracks.length) return false;
+        var track = tracks[0];
+        if (!track || typeof track.getCapabilities !== 'function' || typeof track.applyConstraints !== 'function') {
+          return false;
+        }
+
+        var capabilities = track.getCapabilities();
+        var zoomCaps = capabilities && capabilities.zoom;
+        if (!zoomCaps || typeof zoomCaps.min !== 'number' || typeof zoomCaps.max !== 'number') {
+          return false;
+        }
+
+        var target = activeZoom;
+        if (activeZoom < 1) {
+          if (zoomCaps.min < 1) {
+            target = Math.max(zoomCaps.min, activeZoom);
+          } else {
+            target = zoomCaps.min;
+          }
+        } else {
+          target = Math.min(zoomCaps.max, Math.max(zoomCaps.min, activeZoom));
+        }
+
+        try {
+          await track.applyConstraints({
+            advanced: [{ zoom: target }]
+          });
+          return true;
+        } catch (_err) {
+          return false;
+        }
       }
 
       function setZoomLevel(nextZoom) {
@@ -2372,6 +2661,7 @@ function renderBrowserUploadPage(input: {
           chip.classList.toggle('active', Math.abs(value - activeZoom) < 0.001);
         });
         applyPreviewZoom();
+        applyHardwareZoomIfSupported();
       }
 
       function setCaptureMode(nextMode) {
@@ -2389,9 +2679,8 @@ function renderBrowserUploadPage(input: {
         if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
         var candidates = [
           'video/mp4;codecs=h264',
-          'video/webm;codecs=vp9',
-          'video/webm;codecs=vp8',
-          'video/webm'
+          'video/mp4',
+          'video/quicktime'
         ];
         for (var i = 0; i < candidates.length; i += 1) {
           if (MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
@@ -2483,14 +2772,60 @@ function renderBrowserUploadPage(input: {
         }
         try {
           var parsed = JSON.parse(raw);
-          captures = Array.isArray(parsed) ? parsed : [];
+          if (!Array.isArray(parsed)) {
+            captures = [];
+            return;
+          }
+          captures = parsed.map(normalizeCaptureRecord).filter(function(item) {
+            return !!item;
+          });
+          captures.forEach(function(item) {
+            if (item.mediaType === 'video') ensureVideoPreview(item);
+          });
+          saveCaptures();
         } catch (_err) {
           captures = [];
         }
       }
 
+      function isStorageQuotaError(error) {
+        if (!error) return false;
+        if (error && typeof error === 'object' && 'name' in error && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')) {
+          return true;
+        }
+        if (error && typeof error === 'object' && 'code' in error && (error.code === 22 || error.code === 1014)) {
+          return true;
+        }
+        return false;
+      }
+
       function saveCaptures() {
-        localStorage.setItem(CAPTURES_KEY, JSON.stringify(captures));
+        var payload = JSON.stringify(captures);
+        try {
+          localStorage.setItem(CAPTURES_KEY, payload);
+          return;
+        } catch (err) {
+          if (!isStorageQuotaError(err)) return;
+        }
+
+        // Best effort: prune oldest captures until storage write succeeds.
+        while (captures.length > 0) {
+          captures.pop();
+          try {
+            localStorage.setItem(CAPTURES_KEY, JSON.stringify(captures));
+            return;
+          } catch (err) {
+            if (!isStorageQuotaError(err)) {
+              return;
+            }
+          }
+        }
+
+        try {
+          localStorage.removeItem(CAPTURES_KEY);
+        } catch (_err) {
+          // no-op
+        }
       }
 
       function ensureMemberSince() {
@@ -2577,12 +2912,313 @@ function renderBrowserUploadPage(input: {
         ensureMemberSince();
       }
 
+      async function refreshSessionIfNeeded(forceRefresh) {
+        if (!sessionState || !sessionState.refresh_token) return;
+        var nowSeconds = Math.floor(Date.now() / 1000);
+        var expiresAt = Number(sessionState.expires_at || 0);
+        var shouldRefresh = !!forceRefresh || !expiresAt || expiresAt <= nowSeconds + 45;
+        if (!shouldRefresh) return;
+        var refreshed = await webAuth('/app/auth/refresh', {
+          refresh_token: sessionState.refresh_token
+        });
+        consumeSessionPayload(refreshed);
+      }
+
+      async function parseResponsePayload(response) {
+        var payload = null;
+        try {
+          payload = await response.json();
+        } catch (_parseErr) {
+          payload = null;
+        }
+        return payload;
+      }
+
+      function extractResponseError(payload, fallback) {
+        if (!payload || typeof payload !== 'object') return fallback;
+        if (typeof payload.error === 'string' && payload.error) return payload.error;
+        if (typeof payload.message === 'string' && payload.message) return payload.message;
+        return fallback;
+      }
+
+      async function apiRequest(path, options, allowRefreshRetry) {
+        if (!sessionState || !sessionState.access_token) {
+          throw new Error('Start a session before verifying captures.');
+        }
+        await refreshSessionIfNeeded(false);
+
+        var requestOptions = options || {};
+        var headers = Object.assign({}, requestOptions.headers || {});
+        headers.Authorization = 'Bearer ' + sessionState.access_token;
+        requestOptions.headers = headers;
+
+        var response = await fetch(getApiBase() + path, requestOptions);
+        if (response.status === 401 && allowRefreshRetry !== false && sessionState && sessionState.refresh_token) {
+          await refreshSessionIfNeeded(true);
+          headers.Authorization = 'Bearer ' + sessionState.access_token;
+          response = await fetch(getApiBase() + path, requestOptions);
+        }
+
+        var payload = await parseResponsePayload(response);
+        return { response: response, payload: payload };
+      }
+
+      async function dataUrlToBlob(dataUrl) {
+        if (typeof dataUrl !== 'string' || dataUrl.indexOf('data:') !== 0) {
+          throw new Error('Could not read local media for verification.');
+        }
+        var commaIndex = dataUrl.indexOf(',');
+        if (commaIndex < 0) {
+          throw new Error('Could not read local media for verification.');
+        }
+        var header = dataUrl.slice(5, commaIndex);
+        var payload = dataUrl.slice(commaIndex + 1);
+        var isBase64 = /;base64/i.test(header);
+        var mimeType = header.split(';')[0] || 'application/octet-stream';
+
+        if (isBase64) {
+          var binary = atob(payload);
+          var length = binary.length;
+          var bytes = new Uint8Array(length);
+          for (var i = 0; i < length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          return new Blob([bytes], { type: mimeType });
+        }
+
+        var decoded = decodeURIComponent(payload);
+        return new Blob([decoded], { type: mimeType });
+      }
+
+      async function computeSha256Hex(blob) {
+        if (!window.crypto || !window.crypto.subtle || typeof blob.arrayBuffer !== 'function') {
+          return '';
+        }
+        var arrayBuffer = await blob.arrayBuffer();
+        var digest = await window.crypto.subtle.digest('SHA-256', arrayBuffer);
+        var bytes = new Uint8Array(digest);
+        var hex = '';
+        for (var i = 0; i < bytes.length; i += 1) {
+          hex += bytes[i].toString(16).padStart(2, '0');
+        }
+        return hex;
+      }
+
+      function verificationUrlForCapture(capture) {
+        if (!capture || !capture.verificationId) return '';
+        var base = normalizeApiBase(getApiBase()) || window.location.origin;
+        return base + '/verify/' + encodeURIComponent(capture.verificationId);
+      }
+
+      function refreshMediaViewerActionButtons() {
+        if (!mediaViewerVerifyButton || !mediaViewerDeleteButton) return;
+        if (!activeMediaViewerCaptureId) return;
+        var capture = findCaptureById(activeMediaViewerCaptureId);
+        if (!capture) return;
+        var isVerifying = verifyingCaptureId === capture.id;
+        var isShareReady = !!capture.verificationId;
+        mediaViewerVerifyButton.disabled = isVerifying;
+        mediaViewerVerifyButton.textContent = isVerifying
+          ? 'Verifying…'
+          : (isShareReady ? 'Share Proof' : 'Verify & Share');
+
+        var isImmutable = capture.verificationStatus === 'verified' || capture.verificationStatus === 'pending';
+        mediaViewerDeleteButton.disabled = isVerifying || isImmutable;
+        mediaViewerDeleteButton.textContent = isImmutable ? 'Verified (Locked)' : 'Delete';
+      }
+
+      async function verifyCaptureOnServer(capture) {
+        var blob = await dataUrlToBlob(capture.dataUrl);
+        var mimeType = capture.mimeType || blob.type || (capture.mediaType === 'video' ? 'video/mp4' : 'image/jpeg');
+        var normalizedMimeType = mimeType.split(';')[0].trim().toLowerCase();
+        if (!ALLOWED_VERIFY_MIME_TYPES[normalizedMimeType]) {
+          throw new Error('This media format is not verifiable in web yet.');
+        }
+
+        var metadata = {
+          captured_at: sanitizeCaptureDate(capture.createdAt),
+          media_type: capture.mediaType === 'video' ? 'video' : 'photo',
+          show_attribution: false
+        };
+        if (Number.isFinite(capture.durationSeconds) && capture.mediaType === 'video') {
+          metadata.duration = capture.durationSeconds;
+        }
+
+        try {
+          var hash = await computeSha256Hex(blob);
+          if (hash) metadata.client_hash = hash;
+        } catch (_hashErr) {
+          // Optional in web contexts that lack subtle crypto.
+        }
+
+        var formData = new FormData();
+        formData.append('file', blob, buildCaptureFileName(capture));
+        formData.append('metadata', JSON.stringify(metadata));
+
+        var uploadResult = await apiRequest('/api/v1/captures', {
+          method: 'POST',
+          body: formData
+        }, true);
+        if (!uploadResult.response.ok) {
+          throw new Error(extractResponseError(uploadResult.payload, 'Verification upload failed.'));
+        }
+        var payload = uploadResult.payload || {};
+        if (!payload.capture || !payload.capture.id) {
+          throw new Error('Verification response is missing capture metadata.');
+        }
+
+        var verifyLookup = null;
+        try {
+          var verifyResult = await apiRequest('/api/v1/verify/' + encodeURIComponent(payload.capture.id), {
+            method: 'GET'
+          }, true);
+          if (verifyResult.response.ok && verifyResult.payload) {
+            verifyLookup = verifyResult.payload;
+          }
+        } catch (_verifyLookupErr) {
+          verifyLookup = null;
+        }
+
+        return {
+          uploadPayload: payload,
+          verifyPayload: verifyLookup
+        };
+      }
+
+      function applyVerificationResult(capture, result) {
+        var uploadPayload = result.uploadPayload || {};
+        var verifyPayload = result.verifyPayload || {};
+        var serverCapture = uploadPayload.capture || {};
+
+        var status = typeof serverCapture.verification_status === 'string'
+          ? serverCapture.verification_status.toLowerCase()
+          : '';
+        capture.verificationStatus = status || (uploadPayload.verification_result && uploadPayload.verification_result.passed ? 'verified' : 'pending');
+        capture.verified = capture.verificationStatus === 'verified' || capture.verificationStatus === 'pending';
+        capture.verificationId = typeof serverCapture.id === 'string' ? serverCapture.id : capture.verificationId;
+        capture.fileHash = typeof serverCapture.file_hash === 'string' ? serverCapture.file_hash : capture.fileHash;
+        capture.fileUrl = typeof serverCapture.file_url === 'string' ? serverCapture.file_url : capture.fileUrl;
+        capture.wordCode = typeof verifyPayload.word_code === 'string'
+          ? verifyPayload.word_code
+          : (typeof capture.wordCode === 'string' ? capture.wordCode : '');
+        capture.c2paWarning = uploadPayload.c2pa && typeof uploadPayload.c2pa.warning === 'string'
+          ? uploadPayload.c2pa.warning
+          : '';
+        capture.trustLevel = uploadPayload.trust && typeof uploadPayload.trust.level === 'string'
+          ? uploadPayload.trust.level
+          : '';
+        capture.trustLabel = uploadPayload.trust && typeof uploadPayload.trust.label === 'string'
+          ? uploadPayload.trust.label
+          : '';
+      }
+
+      async function shareCaptureProof(capture) {
+        var verifyUrl = verificationUrlForCapture(capture);
+        if (!verifyUrl) {
+          throw new Error('Verification link is not ready yet.');
+        }
+
+        var shareText = capture.wordCode
+          ? ('Verified by ProveIT: ' + capture.wordCode)
+          : 'Verified by ProveIT';
+
+        var shareData = {
+          title: 'Verified by ProveIT',
+          text: shareText,
+          url: verifyUrl
+        };
+
+        if (navigator.share) {
+          try {
+            if (typeof File !== 'undefined') {
+              var blob = await dataUrlToBlob(capture.dataUrl);
+              var shareFile = new File([blob], buildCaptureFileName(capture, capture.wordCode), {
+                type: capture.mimeType || blob.type || undefined
+              });
+              if (!navigator.canShare || navigator.canShare({ files: [shareFile] })) {
+                shareData.files = [shareFile];
+              }
+            }
+          } catch (_shareFileErr) {
+            // If file prep fails, fall back to URL/text share.
+          }
+          try {
+            await navigator.share(shareData);
+            return;
+          } catch (shareErr) {
+            if (shareErr && shareErr.name === 'AbortError') {
+              throw shareErr;
+            }
+            // Fall through to clipboard/manual fallback for unsupported share contexts.
+          }
+        }
+
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          try {
+            await navigator.clipboard.writeText(verifyUrl);
+            window.alert('Verification link copied to clipboard.');
+            return;
+          } catch (_clipboardErr) {
+            // Fall through to manual copy prompt.
+          }
+        }
+
+        window.prompt('Copy verification link', verifyUrl);
+      }
+
+      async function handleVerifyAndSharePress() {
+        if (!activeMediaViewerCaptureId || verifyingCaptureId) return;
+        var capture = findCaptureById(activeMediaViewerCaptureId);
+        if (!capture) return;
+
+        if (capture.verificationId) {
+          try {
+            await shareCaptureProof(capture);
+          } catch (err) {
+            if (!(err && err.name === 'AbortError')) {
+              window.alert(err && err.message ? err.message : 'Could not share this capture.');
+            }
+          }
+          return;
+        }
+
+        verifyingCaptureId = capture.id;
+        refreshMediaViewerActionButtons();
+        setStatus(captureStatus, 'Verifying capture…', undefined, 'capture-status');
+
+        try {
+          var verificationResult = await verifyCaptureOnServer(capture);
+          applyVerificationResult(capture, verificationResult);
+          saveCaptures();
+          renderGallery();
+          renderProfile();
+          updateThumbnailButton();
+
+          if (activeMediaViewerCaptureId === capture.id) {
+            openMediaViewer(capture.id);
+          }
+
+          var statusMessage = capture.wordCode
+            ? ('Verified as ' + capture.wordCode + '.')
+            : 'Verification complete.';
+          setStatus(captureStatus, statusMessage, 'success', 'capture-status');
+        } catch (err) {
+          setStatus(captureStatus, err && err.message ? err.message : 'Verification failed.', 'error', 'capture-status');
+          window.alert(err && err.message ? err.message : 'Verification failed.');
+        } finally {
+          verifyingCaptureId = null;
+          refreshMediaViewerActionButtons();
+        }
+      }
+
       async function signInAnonymous() {
         continueAnonButton.disabled = true;
         setStatus(welcomeStatus, '', undefined, 'welcome-status');
         try {
           var payload = await webAuth('/app/auth/anonymous');
           consumeSessionPayload(payload);
+          activeTab = 'capture';
+          persistActiveTab();
           setStatus(welcomeStatus, 'Anonymous session ready.', 'success', 'welcome-status');
           showAppShell();
         } catch (err) {
@@ -2760,6 +3396,7 @@ function renderBrowserUploadPage(input: {
         clearStillPreview();
         cameraPreview.srcObject = mediaStream;
         applyPreviewZoom();
+        applyHardwareZoomIfSupported();
         setStatus(captureStatus, '', undefined, 'capture-status');
       }
 
@@ -2795,6 +3432,27 @@ function renderBrowserUploadPage(input: {
         }, 140);
       }
 
+      function captureVideoPreviewFromLiveCamera() {
+        if (!cameraPreview || !cameraPreview.videoWidth || !cameraPreview.videoHeight) return '';
+        var maxSide = 640;
+        var sourceWidth = cameraPreview.videoWidth;
+        var sourceHeight = cameraPreview.videoHeight;
+        var scale = Math.min(1, maxSide / Math.max(sourceWidth, sourceHeight));
+        var targetWidth = Math.max(1, Math.round(sourceWidth * scale));
+        var targetHeight = Math.max(1, Math.round(sourceHeight * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return '';
+        try {
+          ctx.drawImage(cameraPreview, 0, 0, targetWidth, targetHeight);
+          return canvas.toDataURL('image/jpeg', 0.82);
+        } catch (_err) {
+          return '';
+        }
+      }
+
       function persistCaptureRecord(dataUrl, mediaType, extra) {
         if (!dataUrl) return;
         var media = mediaType === 'video' ? 'video' : 'photo';
@@ -2804,7 +3462,21 @@ function renderBrowserUploadPage(input: {
           mediaType: media,
           mimeType: (extra && extra.mimeType) || (media === 'video' ? 'video/mp4' : 'image/jpeg'),
           dataUrl: dataUrl,
-          verified: false
+          previewDataUrl: (extra && typeof extra.previewDataUrl === 'string')
+            ? extra.previewDataUrl
+            : (media === 'photo' ? dataUrl : ''),
+          durationSeconds: (extra && Number.isFinite(extra.durationSeconds))
+            ? extra.durationSeconds
+            : null,
+          verified: false,
+          verificationStatus: 'local',
+          verificationId: '',
+          fileHash: '',
+          fileUrl: '',
+          wordCode: '',
+          c2paWarning: '',
+          trustLevel: '',
+          trustLabel: ''
         };
 
         captures.unshift(captureRecord);
@@ -2813,10 +3485,12 @@ function renderBrowserUploadPage(input: {
         renderGallery();
         renderProfile();
         updateThumbnailButton();
+        if (media === 'video') ensureVideoPreview(captureRecord);
       }
 
       function stopVideoRecording() {
         if (!isRecordingVideo()) return;
+        lastRecordingPreviewDataUrl = captureVideoPreviewFromLiveCamera();
         if (recordingTickTimer) {
           clearInterval(recordingTickTimer);
           recordingTickTimer = null;
@@ -2881,10 +3555,23 @@ function renderBrowserUploadPage(input: {
           }
 
           setStatus(captureStatus, 'Saving video…', undefined, 'capture-status');
-          convertBlobToDataUrl(blob).then(function(dataUrl) {
-            persistCaptureRecord(dataUrl, 'video', { mimeType: blob.type || recorder.mimeType || 'video/mp4' });
+          Promise.all([
+            convertBlobToDataUrl(blob),
+            createVideoPreviewFromBlob(blob).catch(function() { return null; })
+          ]).then(function(results) {
+            var dataUrl = results[0];
+            var generatedPreview = results[1] && results[1].previewDataUrl ? results[1].previewDataUrl : '';
+            var previewDataUrl = generatedPreview || lastRecordingPreviewDataUrl || '';
+            var durationSeconds = results[1] && Number.isFinite(results[1].durationSeconds) ? results[1].durationSeconds : null;
+            persistCaptureRecord(dataUrl, 'video', {
+              mimeType: blob.type || recorder.mimeType || 'video/mp4',
+              previewDataUrl: previewDataUrl,
+              durationSeconds: durationSeconds
+            });
+            lastRecordingPreviewDataUrl = '';
             setStatus(captureStatus, 'Video saved to My Captures.', 'success', 'capture-status');
           }).catch(function(err) {
+            lastRecordingPreviewDataUrl = '';
             setStatus(captureStatus, err && err.message ? err.message : 'Could not save video capture.', 'error', 'capture-status');
           });
         };
@@ -2996,12 +3683,24 @@ function renderBrowserUploadPage(input: {
           if (detectedMediaType === 'photo') {
             showStillPreview(result);
             triggerCameraFlash();
+            persistCaptureRecord(result, detectedMediaType, { mimeType: file.type || 'image/jpeg' });
+            setStatus(captureStatus, 'Saved to My Captures.', 'success', 'capture-status');
           } else {
             clearStillPreview();
             refreshCameraFallbackOverlay();
+            createVideoPreviewFromBlob(file).then(function(videoPreview) {
+              persistCaptureRecord(result, 'video', {
+                mimeType: file.type || 'video/mp4',
+                previewDataUrl: videoPreview && videoPreview.previewDataUrl ? videoPreview.previewDataUrl : '',
+                durationSeconds: videoPreview && Number.isFinite(videoPreview.durationSeconds) ? videoPreview.durationSeconds : null
+              });
+              setStatus(captureStatus, 'Video saved to My Captures.', 'success', 'capture-status');
+            }).catch(function() {
+              persistCaptureRecord(result, 'video', { mimeType: file.type || 'video/mp4' });
+              setStatus(captureStatus, 'Video saved to My Captures.', 'success', 'capture-status');
+            });
+            return;
           }
-          persistCaptureRecord(result, detectedMediaType, { mimeType: file.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg') });
-          setStatus(captureStatus, detectedMediaType === 'video' ? 'Video saved to My Captures.' : 'Saved to My Captures.', 'success', 'capture-status');
         };
         reader.onerror = function() {
           setStatus(captureStatus, 'Could not read selected media.', 'error', 'capture-status');
@@ -3100,24 +3799,34 @@ function renderBrowserUploadPage(input: {
           mediaViewerIndex.textContent = index >= 0 ? String(index + 1) + ' of ' + String(sortedCaptures.length) : '';
         }
         if (mediaViewerSource) {
-          mediaViewerSource.textContent = 'Local';
+          mediaViewerSource.textContent = capture.wordCode
+            ? capture.wordCode
+            : (capture.verificationId ? 'Verified' : 'Local');
         }
         var bytes = estimateDataUrlSizeBytes(capture.dataUrl);
         mediaViewerMeta.textContent = formatBytes(bytes);
 
         if (capture.mediaType === 'video') {
-          var video = document.createElement('video');
-          video.src = capture.dataUrl;
-          video.controls = true;
-          video.autoplay = true;
-          video.playsInline = true;
-          mediaViewerStage.appendChild(video);
+          var previewDataUrl = getCapturePreviewDataUrl(capture);
+          if (previewDataUrl) {
+            var previewImg = document.createElement('img');
+            previewImg.src = previewDataUrl;
+            previewImg.alt = 'Video preview from ' + prettyWhen;
+            mediaViewerStage.appendChild(previewImg);
+          } else {
+            var unavailableCopy = document.createElement('div');
+            unavailableCopy.className = 'video-preview-unavailable';
+            unavailableCopy.textContent = 'Video preview unavailable in this browser context.';
+            mediaViewerStage.appendChild(unavailableCopy);
+          }
+          ensureVideoPreview(capture);
         } else {
           var img = document.createElement('img');
           img.src = capture.dataUrl;
           img.alt = 'Capture from ' + prettyWhen;
           mediaViewerStage.appendChild(img);
         }
+        refreshMediaViewerActionButtons();
         mediaViewer.classList.remove('hidden');
       }
 
@@ -3145,17 +3854,24 @@ function renderBrowserUploadPage(input: {
           button.setAttribute('aria-label', 'Open ' + (item.mediaType === 'video' ? 'video' : 'photo') + ' capture');
 
           if (item.mediaType === 'video') {
-            var previewVideo = document.createElement('video');
-            previewVideo.src = item.dataUrl;
-            previewVideo.muted = true;
-            previewVideo.playsInline = true;
-            previewVideo.preload = 'metadata';
-            button.appendChild(previewVideo);
+            var previewDataUrl = getCapturePreviewDataUrl(item);
+            if (previewDataUrl) {
+              var previewImg = document.createElement('img');
+              previewImg.src = previewDataUrl;
+              previewImg.alt = 'Video preview ' + new Date(item.createdAt).toLocaleString();
+              button.appendChild(previewImg);
+            } else {
+              var placeholder = document.createElement('div');
+              placeholder.className = 'gallery-video-placeholder';
+              placeholder.textContent = '▸';
+              button.appendChild(placeholder);
+            }
 
             var mediaTag = document.createElement('span');
             mediaTag.className = 'media-tag';
             mediaTag.textContent = 'VIDEO';
             button.appendChild(mediaTag);
+            ensureVideoPreview(item);
           } else {
             var img = document.createElement('img');
             img.src = item.dataUrl;
@@ -3178,12 +3894,20 @@ function renderBrowserUploadPage(input: {
         openGalleryFromCamera.innerHTML = '';
         if (captures.length > 0 && captures[0].dataUrl) {
           if (captures[0].mediaType === 'video') {
-            var thumbVideo = document.createElement('video');
-            thumbVideo.src = captures[0].dataUrl;
-            thumbVideo.muted = true;
-            thumbVideo.playsInline = true;
-            thumbVideo.preload = 'metadata';
-            openGalleryFromCamera.appendChild(thumbVideo);
+            var previewDataUrl = getCapturePreviewDataUrl(captures[0]);
+            if (previewDataUrl) {
+              var thumbImg = document.createElement('img');
+              thumbImg.src = previewDataUrl;
+              thumbImg.alt = 'Latest video capture';
+              openGalleryFromCamera.appendChild(thumbImg);
+            } else {
+              openGalleryFromCamera.innerHTML = GALLERY_ICON_SVG;
+            }
+            var videoChip = document.createElement('span');
+            videoChip.className = 'video-chip';
+            videoChip.textContent = 'VID';
+            openGalleryFromCamera.appendChild(videoChip);
+            ensureVideoPreview(captures[0]);
           } else {
             var img = document.createElement('img');
             img.src = captures[0].dataUrl;
@@ -3227,10 +3951,6 @@ function renderBrowserUploadPage(input: {
       function bindEvents() {
         continueAnonButton.addEventListener('click', function() {
           signInAnonymous();
-        });
-
-        toggleAuthButton.addEventListener('click', function() {
-          openAuthModal();
         });
 
         signInButton.addEventListener('click', function() {
@@ -3320,12 +4040,17 @@ function renderBrowserUploadPage(input: {
         }
         if (mediaViewerVerifyButton) {
           mediaViewerVerifyButton.addEventListener('click', function() {
-            window.alert('Verify & Share is available in native iOS. Web parity hookup is pending.');
+            handleVerifyAndSharePress();
           });
         }
         if (mediaViewerDeleteButton) {
           mediaViewerDeleteButton.addEventListener('click', function() {
             if (!activeMediaViewerCaptureId) return;
+            var capture = findCaptureById(activeMediaViewerCaptureId);
+            if (!capture) return;
+            if (capture.verificationStatus === 'verified' || capture.verificationStatus === 'pending') {
+              return;
+            }
             var shouldDelete = window.confirm('Delete this capture?');
             if (!shouldDelete) return;
             deleteCaptureById(activeMediaViewerCaptureId);

@@ -105,7 +105,7 @@ cd ios
 open "ProveIT IOS/ProveIT IOS.xcodeproj"
 ```
 
-Update the Supabase URL and anon key in `AppConfiguration.swift`, then build and run on a device.
+Copy `ios/ProveIT IOS/Secrets.xcconfig.example` to `ios/ProveIT IOS/Secrets.xcconfig`, then set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and any optional local overrides before building. In `.xcconfig`, write URLs as `http:$(PROVEIT_URL_SLASH)$(PROVEIT_URL_SLASH)host:port` so `//` is not parsed as a comment. The app will normalize host-only API values to `/api/v1`. If you need personal signing settings, set `PROVEIT_DEVELOPMENT_TEAM` and `PROVEIT_BUNDLE_IDENTIFIER` in the same file.
 
 ### Environment Variables
 
