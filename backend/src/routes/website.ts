@@ -835,6 +835,7 @@ function renderBrowserUploadPage(input: {
   initialApiBaseUrl: string;
 }): string {
   const nonceAttr = input.cspNonce ? ` nonce="${input.cspNonce}"` : '';
+  const canonicalVerifyBaseUrl = 'https://proveit-app.com';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -867,8 +868,13 @@ function renderBrowserUploadPage(input: {
 
     .welcome-screen {
       height: 100%;
-      overflow-y: auto;
+      overflow-y: hidden;
+      overscroll-behavior-y: contain;
       padding: calc(env(safe-area-inset-top) + 20px) 22px calc(env(safe-area-inset-bottom) + 32px);
+    }
+    .welcome-screen.scrollable-y {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
     }
     .onboarding-stack {
       min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 52px);
@@ -1090,13 +1096,21 @@ function renderBrowserUploadPage(input: {
       inset: 0;
       top: env(safe-area-inset-top);
       bottom: calc(env(safe-area-inset-bottom) + 88px);
-      overflow-y: auto;
+      overflow-y: hidden;
+      overscroll-behavior-y: contain;
       padding: 10px 18px 24px;
+    }
+    .app-content.scrollable-y {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
     }
     .app-content.capture-mode {
       overflow-y: hidden;
       padding-top: 4px;
       padding-bottom: 8px;
+    }
+    .app-content.capture-mode.scrollable-y {
+      overflow-y: hidden;
     }
     .app-content.capture-mode .tab-screen.active {
       height: 100%;
@@ -1110,6 +1124,21 @@ function renderBrowserUploadPage(input: {
     }
     .tab-screen.active {
       display: block;
+    }
+    #galleryTab.active {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+    #galleryTab.active .page-header-row {
+      flex: 0 0 auto;
+    }
+    #galleryTab.active .empty-state {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    #galleryTab.active .gallery-grid {
+      flex: 0 0 auto;
     }
 
     .capture-layout {
@@ -2259,6 +2288,7 @@ function renderBrowserUploadPage(input: {
       var MEMBER_SINCE_KEY = 'proveit.webapp.member_since';
       var ACTIVE_TAB_KEY = 'proveit.webapp.active_tab';
       var DEFAULT_API_BASE = ${JSON.stringify(input.initialApiBaseUrl)};
+      var CANONICAL_VERIFY_BASE = ${JSON.stringify(canonicalVerifyBaseUrl)};
 
       var welcomeScreen = document.getElementById('welcomeScreen');
       var appShell = document.getElementById('appShell');
@@ -2409,8 +2439,11 @@ function renderBrowserUploadPage(input: {
         return mediaType === 'video' ? 'mov' : 'jpg';
       }
 
-      function buildCaptureFileName(capture, fallbackWordCode) {
-        var ext = captureExtensionFromMime(capture.mimeType, capture.mediaType);
+      function buildCaptureFileName(capture, fallbackWordCode, overrideMimeType) {
+        var effectiveMimeType = (typeof overrideMimeType === 'string' && overrideMimeType)
+          ? overrideMimeType
+          : capture.mimeType;
+        var ext = captureExtensionFromMime(effectiveMimeType, capture.mediaType);
         var code = (typeof fallbackWordCode === 'string' && fallbackWordCode) || capture.wordCode || '';
         if (code) {
           return 'ProveIT-' + code.replace(/[^a-z0-9]+/ig, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') + '.' + ext;
@@ -2871,6 +2904,7 @@ function renderBrowserUploadPage(input: {
         stopCamera();
         welcomeScreen.classList.remove('hidden');
         appShell.classList.add('hidden');
+        scheduleOverflowSync();
       }
 
       function showAppShell() {
@@ -2880,6 +2914,7 @@ function renderBrowserUploadPage(input: {
         renderGallery();
         updateThumbnailButton();
         selectTab(activeTab, true);
+        scheduleOverflowSync();
       }
 
       async function webAuth(path, body) {
@@ -3004,9 +3039,237 @@ function renderBrowserUploadPage(input: {
         return hex;
       }
 
+      function scheduleOverflowSync() {
+        var runner = window.requestAnimationFrame || function(callback) {
+          return window.setTimeout(callback, 16);
+        };
+        runner(function() {
+          if (welcomeScreen && !welcomeScreen.classList.contains('hidden')) {
+            welcomeScreen.classList.toggle('scrollable-y', welcomeScreen.scrollHeight > welcomeScreen.clientHeight + 2);
+          }
+          if (appContent && !appShell.classList.contains('hidden')) {
+            var allowScroll = activeTab !== 'capture' && appContent.scrollHeight > appContent.clientHeight + 2;
+            appContent.classList.toggle('scrollable-y', allowScroll);
+          }
+        });
+      }
+
+      function normalizePhotoShareMimeType(mimeType) {
+        var normalizedMimeType = typeof mimeType === 'string'
+          ? mimeType.split(';')[0].trim().toLowerCase()
+          : '';
+        if (normalizedMimeType === 'image/png') return 'image/png';
+        return 'image/jpeg';
+      }
+
+      function canvasToBlob(canvas, mimeType, quality) {
+        return new Promise(function(resolve, reject) {
+          if (!canvas) {
+            reject(new Error('Could not prepare photo for sharing.'));
+            return;
+          }
+          if (typeof canvas.toBlob === 'function') {
+            canvas.toBlob(function(blob) {
+              if (blob) {
+                resolve(blob);
+                return;
+              }
+              reject(new Error('Could not prepare photo for sharing.'));
+            }, mimeType, quality);
+            return;
+          }
+          try {
+            var dataUrl = canvas.toDataURL(mimeType, quality);
+            dataUrlToBlob(dataUrl).then(resolve).catch(reject);
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+
+      function loadImageElement(src) {
+        return new Promise(function(resolve, reject) {
+          if (!src) {
+            reject(new Error('Could not prepare photo for sharing.'));
+            return;
+          }
+          var img = new Image();
+          img.decoding = 'async';
+          img.onload = function() {
+            resolve(img);
+          };
+          img.onerror = function() {
+            reject(new Error('Could not prepare photo for sharing.'));
+          };
+          img.src = src;
+        });
+      }
+
+      function drawRoundedRect(ctx, x, y, width, height, radius) {
+        var safeRadius = Math.max(0, Math.min(radius, Math.min(width, height) / 2));
+        ctx.beginPath();
+        ctx.moveTo(x + safeRadius, y);
+        ctx.lineTo(x + width - safeRadius, y);
+        ctx.quadraticCurveTo(x + width, y, x + width, y + safeRadius);
+        ctx.lineTo(x + width, y + height - safeRadius);
+        ctx.quadraticCurveTo(x + width, y + height, x + width - safeRadius, y + height);
+        ctx.lineTo(x + safeRadius, y + height);
+        ctx.quadraticCurveTo(x, y + height, x, y + height - safeRadius);
+        ctx.lineTo(x, y + safeRadius);
+        ctx.quadraticCurveTo(x, y, x + safeRadius, y);
+        ctx.closePath();
+      }
+
+      function drawShareShieldIcon(ctx, rect) {
+        var cx = rect.x + rect.width / 2;
+        var top = rect.y;
+        var bottom = rect.y + rect.height;
+        var left = rect.x;
+        var right = rect.x + rect.width;
+        var width = rect.width;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(cx, top);
+        ctx.lineTo(right, top + width * 0.2);
+        ctx.lineTo(right, top + width * 0.55);
+        ctx.quadraticCurveTo(right, bottom - width * 0.1, cx, bottom);
+        ctx.quadraticCurveTo(left, bottom - width * 0.1, left, top + width * 0.55);
+        ctx.lineTo(left, top + width * 0.2);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(51, 204, 102, 1)';
+        ctx.fill();
+
+        ctx.beginPath();
+        var checkScale = width * 0.18;
+        var checkCX = cx;
+        var checkCY = rect.y + rect.height / 2 + width * 0.05;
+        ctx.moveTo(checkCX - checkScale * 1.2, checkCY);
+        ctx.lineTo(checkCX - checkScale * 0.3, checkCY + checkScale);
+        ctx.lineTo(checkCX + checkScale * 1.2, checkCY - checkScale * 0.8);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = width * 0.1;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      async function buildWatermarkedPhotoBlob(capture) {
+        if (!capture || !capture.dataUrl) {
+          throw new Error('Could not prepare photo for sharing.');
+        }
+
+        var wordCode = typeof capture.wordCode === 'string' ? capture.wordCode : '';
+        if (!wordCode) {
+          return {
+            blob: await dataUrlToBlob(capture.dataUrl),
+            mimeType: normalizePhotoShareMimeType(capture.mimeType)
+          };
+        }
+
+        var image = await loadImageElement(capture.dataUrl);
+        var imageWidth = Math.max(1, image.naturalWidth || image.width || 0);
+        var imageHeight = Math.max(1, image.naturalHeight || image.height || 0);
+        var canvas = document.createElement('canvas');
+        canvas.width = imageWidth;
+        canvas.height = imageHeight;
+
+        var ctx = canvas.getContext('2d');
+        if (!ctx) {
+          throw new Error('Could not prepare photo for sharing.');
+        }
+
+        ctx.drawImage(image, 0, 0, imageWidth, imageHeight);
+
+        var baseFontSize = imageWidth * 0.028;
+        var padding = imageWidth * 0.02;
+        var badgePadH = baseFontSize * 0.6;
+        var badgePadV = baseFontSize * 0.45;
+        var lineGap = baseFontSize * 0.15;
+        var iconSize = baseFontSize * 1.3;
+        var iconSpace = baseFontSize * 1.6;
+        var wordFont = '700 ' + String(baseFontSize) + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        var urlFont = '500 ' + String(baseFontSize * 0.55) + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        var urlText = 'proveit-app.com';
+
+        ctx.textBaseline = 'top';
+        ctx.font = wordFont;
+        var wordMetrics = ctx.measureText(wordCode);
+        var wordWidth = wordMetrics.width;
+        var wordHeight = (wordMetrics.actualBoundingBoxAscent || baseFontSize * 0.75)
+          + (wordMetrics.actualBoundingBoxDescent || baseFontSize * 0.25);
+
+        ctx.font = urlFont;
+        var urlMetrics = ctx.measureText(urlText);
+        var urlWidth = urlMetrics.width;
+        var urlHeight = (urlMetrics.actualBoundingBoxAscent || baseFontSize * 0.42)
+          + (urlMetrics.actualBoundingBoxDescent || baseFontSize * 0.18);
+
+        var textWidth = Math.max(wordWidth, urlWidth);
+        var badgeWidth = textWidth + iconSpace + badgePadH * 2;
+        var badgeHeight = badgePadV * 2 + wordHeight + lineGap + urlHeight;
+        var badgeX = imageWidth - badgeWidth - padding;
+        var badgeY = imageHeight - badgeHeight - padding;
+        var radius = 8 * (imageWidth / 400);
+
+        ctx.save();
+        drawRoundedRect(ctx, badgeX, badgeY, badgeWidth, badgeHeight, radius);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.fill();
+        ctx.restore();
+
+        drawShareShieldIcon(ctx, {
+          x: badgeX + badgePadH,
+          y: badgeY + (badgeHeight - iconSize) / 2,
+          width: iconSize,
+          height: iconSize
+        });
+
+        var textX = badgeX + badgePadH + iconSpace;
+        var textY = badgeY + badgePadV;
+
+        ctx.font = wordFont;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(wordCode, textX, textY);
+
+        ctx.font = urlFont;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+        ctx.fillText(urlText, textX, textY + wordHeight + lineGap);
+
+        var exportMimeType = normalizePhotoShareMimeType(capture.mimeType);
+        var blob = await canvasToBlob(canvas, exportMimeType, exportMimeType === 'image/png' ? undefined : 0.92);
+        return {
+          blob: blob,
+          mimeType: exportMimeType
+        };
+      }
+
+      async function buildShareFile(capture) {
+        if (!capture || !capture.dataUrl) {
+          throw new Error('Could not prepare this capture for sharing.');
+        }
+
+        var sourceBlob = await dataUrlToBlob(capture.dataUrl);
+        var blob = sourceBlob;
+        var mimeType = (capture.mimeType || sourceBlob.type || '').split(';')[0].trim().toLowerCase();
+
+        if (capture.mediaType === 'photo') {
+          var watermarked = await buildWatermarkedPhotoBlob(capture);
+          blob = watermarked.blob;
+          mimeType = watermarked.mimeType || mimeType;
+        }
+
+        return new File([blob], buildCaptureFileName(capture, capture.wordCode, mimeType), {
+          type: mimeType || blob.type || undefined
+        });
+      }
+
       function verificationUrlForCapture(capture) {
         if (!capture || !capture.verificationId) return '';
-        var base = normalizeApiBase(getApiBase()) || window.location.origin;
+        var base = normalizeApiBase(CANONICAL_VERIFY_BASE)
+          || normalizeApiBase(getApiBase())
+          || window.location.origin;
         return base + '/verify/' + encodeURIComponent(capture.verificationId);
       }
 
@@ -3118,24 +3381,17 @@ function renderBrowserUploadPage(input: {
           throw new Error('Verification link is not ready yet.');
         }
 
-        var shareText = capture.wordCode
-          ? ('Verified by ProveIT: ' + capture.wordCode)
-          : 'Verified by ProveIT';
-
         var shareData = {
-          title: 'Verified by ProveIT',
-          text: shareText,
           url: verifyUrl
         };
 
         if (navigator.share) {
           try {
             if (typeof File !== 'undefined') {
-              var blob = await dataUrlToBlob(capture.dataUrl);
-              var shareFile = new File([blob], buildCaptureFileName(capture, capture.wordCode), {
-                type: capture.mimeType || blob.type || undefined
-              });
+              var shareFile = await buildShareFile(capture);
               if (!navigator.canShare || navigator.canShare({ files: [shareFile] })) {
+                // Native iOS shares the media item and verification URL, without extra share text.
+                // Keep the web payload aligned by sharing the generated file with the bare URL only.
                 shareData.files = [shareFile];
               }
             }
@@ -3746,6 +4002,8 @@ function renderBrowserUploadPage(input: {
         } else if (activeTab === 'profile') {
           renderProfile();
         }
+
+        scheduleOverflowSync();
       }
 
       function findCaptureById(captureId) {
@@ -3841,6 +4099,7 @@ function renderBrowserUploadPage(input: {
         if (!sorted.length) {
           galleryEmptyState.classList.remove('hidden');
           galleryGrid.classList.add('hidden');
+          scheduleOverflowSync();
           return;
         }
 
@@ -3888,6 +4147,8 @@ function renderBrowserUploadPage(input: {
           });
           galleryGrid.appendChild(button);
         });
+
+        scheduleOverflowSync();
       }
 
       function updateThumbnailButton() {
@@ -3942,6 +4203,7 @@ function renderBrowserUploadPage(input: {
         profileMemberSince.textContent = formatDate(memberSinceIso);
 
         profileCreateAccountInlineButton.classList.toggle('hidden', !isAnon);
+        scheduleOverflowSync();
       }
 
       function showPlaceholderAlert(title) {
@@ -4063,6 +4325,11 @@ function renderBrowserUploadPage(input: {
             closeAuthModal();
           }
         });
+
+        window.addEventListener('resize', scheduleOverflowSync);
+        if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+          window.visualViewport.addEventListener('resize', scheduleOverflowSync);
+        }
 
         profileCreateAccountButton.addEventListener('click', function() {
           openAuthModal();

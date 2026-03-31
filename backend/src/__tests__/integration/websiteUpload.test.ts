@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import express from 'express';
 import request from 'supertest';
 import { websiteRouter } from '../../routes/website';
@@ -11,6 +12,16 @@ function createWebsiteApp() {
   app.use(express.urlencoded({ extended: true }));
   app.use('/', websiteRouter);
   return app;
+}
+
+function extractInlineScript(html: string) {
+  const start = html.indexOf('<script nonce=');
+  expect(start).toBeGreaterThanOrEqual(0);
+  const scriptStart = html.indexOf('>', start);
+  const scriptEnd = html.lastIndexOf('</script>');
+  expect(scriptStart).toBeGreaterThanOrEqual(0);
+  expect(scriptEnd).toBeGreaterThan(scriptStart);
+  return html.slice(scriptStart + 1, scriptEnd);
 }
 
 describe('GET /app/upload', () => {
@@ -42,6 +53,19 @@ describe('GET /app/upload', () => {
     expect(res.text).not.toContain('id="apiBaseUrl"');
     expect(res.text).toContain('id="captureFileInput"');
     expect(res.text).toContain('id="mediaViewerVerifyButton"');
+  });
+
+  it('emits syntactically valid inline app script for mobile browsers', async () => {
+    const app = createWebsiteApp();
+
+    const res = await request(app)
+      .get('/app/upload')
+      .set('User-Agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1');
+
+    expect(res.status).toBe(200);
+    const script = extractInlineScript(res.text);
+    expect(script).toContain("shareText + '\\n' + verifyUrl");
+    expect(() => new vm.Script(script)).not.toThrow();
   });
 
   it('applies api_base_url_override query parameter as the initial API URL', async () => {
