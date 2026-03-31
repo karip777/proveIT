@@ -4,6 +4,12 @@ import SwiftUI
 struct ProveITApp: App {
     @StateObject private var appState = AppState()
     @StateObject private var authManager = AuthManager.shared
+
+    init() {
+        #if DEBUG
+        print("Runtime API base URL: \(AppConfiguration.baseURL)")
+        #endif
+    }
     
     var body: some Scene {
         WindowGroup {
@@ -65,4 +71,3 @@ struct LaunchScreen: View {
         }
     }
 }
-
