@@ -1,5 +1,8 @@
 import express from 'express';
 import crypto from 'crypto';
+import fs from 'fs';
+import http from 'http';
+import https from 'https';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -12,6 +15,7 @@ import { capturesRouter } from './routes/captures';
 import { feedRouter } from './routes/feed';
 import { verifyPageRouter, verifyApiRouter, downloadRouter } from './routes/verify';
 import { authorPageRouter } from './routes/author';
+import { webappRouter } from './routes/webapp';
 import { websiteRouter } from './routes/website';
 import { reportRouter, webReportRouter } from './routes/report';
 import { searchRouter } from './routes/search';
@@ -48,7 +52,7 @@ app.use(
         scriptSrc: ["'self'", 'https://cdn.jsdelivr.net', (_req, res) => `'nonce-${(res as express.Response).locals.cspNonce}'`],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', ...(supabaseOrigin ? [supabaseOrigin] : [])],
-        mediaSrc: ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : [])],
+        mediaSrc: ["'self'", 'blob:', 'data:', ...(supabaseOrigin ? [supabaseOrigin] : [])],
         connectSrc: ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : []), 'https://*.supabase.co'],
         fontSrc: ["'self'"],
         formAction: ["'self'"],
@@ -207,6 +211,9 @@ app.use('/report-content', reportLimiter, webReportRouter);
 // Login limiter is applied inside adminDashboardRouter to the POST /login route only
 app.use('/admin', adminDashboardRouter);
 
+// Mobile webapp experience
+app.use('/', webappRouter);
+
 // Public website (landing page, lookup form with rate limiting)
 app.use('/lookup', lookupLimiter);
 app.use('/', websiteRouter);
@@ -214,9 +221,8 @@ app.use('/', websiteRouter);
 // Error handling
 app.use(errorHandler);
 
-// Start server
-const server = app.listen(config.port, '0.0.0.0', async () => {
-  console.log(`ProveIT API running on port ${config.port} [${config.nodeEnv}]`);
+async function onServerStarted(protocol: 'http' | 'https'): Promise<void> {
+  console.log(`ProveIT API running on ${protocol}://0.0.0.0:${config.port} [${config.nodeEnv}]`);
 
   // Backfill wordCode for captures that pre-date the column
   try {
@@ -247,7 +253,37 @@ const server = app.listen(config.port, '0.0.0.0', async () => {
   // Start CloudWatch monitoring in production
   const { startMonitoring } = await import('./services/monitoring');
   startMonitoring();
-});
+}
+
+function createServer(): http.Server | https.Server {
+  if (config.https.enabled) {
+    if (!config.https.certPath || !config.https.keyPath) {
+      throw new Error('HTTPS_ENABLED=true but HTTPS_CERT_PATH or HTTPS_KEY_PATH is missing.');
+    }
+
+    const httpsServer = https.createServer(
+      {
+        cert: fs.readFileSync(config.https.certPath),
+        key: fs.readFileSync(config.https.keyPath),
+      },
+      app
+    );
+
+    httpsServer.listen(config.port, '0.0.0.0', () => {
+      void onServerStarted('https');
+    });
+
+    return httpsServer;
+  }
+
+  const httpServer = app.listen(config.port, '0.0.0.0', () => {
+    void onServerStarted('http');
+  });
+
+  return httpServer;
+}
+
+const server = createServer();
 
 // Graceful shutdown — close HTTP server and DB connections
 const shutdown = () => {
@@ -268,4 +304,3 @@ process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
 export { app };
-

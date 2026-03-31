@@ -6,6 +6,7 @@ import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
 import { isValidUuid } from '../lib/errors';
 import { blockchainService } from '../services/blockchain';
+import { deriveTrustTierFromChecks, toPublicTrustTier } from '../lib/trustTier';
 
 // ==================== HTML Verification Page ====================
 // Mounted at /verify/:id (app-level, serves HTML)
@@ -139,7 +140,6 @@ verifyPageRouter.get('/:id', async (req, res) => {
     const fileUrl = await getDisplayUrl(capture.filePath);
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING';
-
     const capturedBy = capture.showAttribution && capture.profile
       ? (capture.profile.username || capture.profile.displayName || undefined)
       : undefined;
@@ -255,6 +255,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
 
     const wordCode = threeWordCode(capture.fileHash);
     const fileUrl = await getDisplayUrl(capture.filePath);
+    const trustTier = deriveTrustTierFromChecks(capture.verificationStatus, capture.verificationLog);
 
     // Reduce GPS precision on public endpoint (~1km, 2 decimal places)
     const lat = capture.latitude !== null ? Math.round(capture.latitude * 100) / 100 : null;
@@ -310,6 +311,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         passed: log.passed,
         checked_at: log.checkedAt.toISOString(),
       })),
+      trust: toPublicTrustTier(trustTier),
     });
   } catch (error) {
     next(error);

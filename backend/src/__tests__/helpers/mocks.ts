@@ -94,6 +94,8 @@ export const supabaseAdminMock = {
 export const supabaseAnonMock = {
   auth: {
     signInWithPassword: jest.fn(),
+    signInAnonymously: jest.fn(),
+    refreshSession: jest.fn(),
     signUp: jest.fn(),
     signOut: jest.fn(),
   },

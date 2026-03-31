@@ -74,6 +74,30 @@ npm run dev
 
 The server starts at `http://localhost:3000`.
 
+#### Local HTTPS (for iPhone Safari live camera preview)
+
+Safari requires a secure context for live `getUserMedia` camera preview. For LAN testing on iPhone:
+
+```bash
+cd backend
+npm run https:setup
+npm run dev:https
+```
+
+Then open one of the printed `https://<host>:3000` URLs on iPhone.
+
+If Safari says it can't connect:
+
+1. Ensure iPhone and Mac are on the same Wi-Fi network.
+2. Re-run `npm run https:setup` after network changes.
+3. Use one of the URLs printed by the setup script.
+
+If iPhone shows an untrusted certificate warning, install and trust mkcert's root CA on iPhone:
+
+1. Copy `$(mkcert -CAROOT)/rootCA.pem` to iPhone.
+2. Install the profile on iPhone.
+3. Enable full trust at `Settings > General > About > Certificate Trust Settings`.
+
 ### 2. Run the iOS app
 
 ```bash

@@ -112,6 +112,7 @@ export function renderNav(): string {
       <a href="/" class="nav-logo">Prove<span>IT</span></a>
       <div class="nav-links">
         <a href="/#how-it-works">How it works</a>
+        <a href="/app/upload">Upload (Beta)</a>
         <a href="/" class="nav-cta">Verify</a>
       </div>
     </div>

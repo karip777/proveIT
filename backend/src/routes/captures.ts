@@ -15,6 +15,7 @@ import { verifyAssertion } from '../services/appAttest';
 import { uniqueThreeWordCode } from '../lib/hashWordMapper';
 import { blockchainService } from '../services/blockchain';
 import { computePerceptualHash } from '../services/imageFingerprint';
+import { deriveTrustTierFromSignals, toPublicTrustTier } from '../lib/trustTier';
 
 export const capturesRouter = Router();
 
@@ -105,6 +106,7 @@ function validateMagicBytes(buffer: Buffer, claimedMime: string): boolean {
     for (let offset = 0; offset + 8 <= Math.min(buffer.length, 64); ) {
       const boxSize = buffer.readUInt32BE(offset);
       const boxType = buffer.toString('ascii', offset + 4, offset + 8);
+
       if (boxType === 'ftyp') {
         if (offset + 12 > buffer.length) return false;
         const brand = buffer.toString('ascii', offset + 8, offset + 12);
@@ -436,6 +438,11 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     const verificationStatus = !hashMatch || hashBindingFailed
       ? 'FAILED'
       : (signatureValid ? 'VERIFIED' : 'PENDING');
+    const trustTier = deriveTrustTierFromSignals({
+      verificationStatus,
+      hasValidSignature: signatureValid,
+      hasValidAttestation: attestAssertionValid,
+    });
     const storedSignature = clientSignature || 'none';
     
     // Determine file extension from MIME type
@@ -605,6 +612,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         passed: verified,
         checks: checks.map((c) => ({ name: c.name, passed: c.passed })),
       },
+      trust: toPublicTrustTier(trustTier),
       c2pa: c2paEnabled ? {
         enabled: true,
         claim_generator: c2paClaimGenerator,

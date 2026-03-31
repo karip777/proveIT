@@ -224,6 +224,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
   }
 }
 
+
 // ==================== HTML Renderers ====================
 
 function renderLandingPage(): string {
@@ -506,6 +507,23 @@ function renderLandingPage(): string {
       color: #a3a3a3;
       font-weight: 500;
     }
+    .badge-link {
+      display: inline-block;
+      padding: 10px 20px;
+      background: #22c55e;
+      border: 1px solid #22c55e;
+      border-radius: 10px;
+      font-size: 13px;
+      color: #041305;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .badge-link:hover {
+      background: #16a34a;
+      border-color: #16a34a;
+      color: #041305;
+      text-decoration: none;
+    }
 
     @media (max-width: 480px) {
       .hero { padding: 48px 0 32px; }
@@ -658,6 +676,7 @@ function renderLandingPage(): string {
 </body>
 </html>`;
 }
+
 
 function legalPageStyles(): string {
   return `
