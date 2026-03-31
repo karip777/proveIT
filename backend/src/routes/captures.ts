@@ -62,66 +62,6 @@ const ALLOWED_MIME_TYPES = new Set([
   'video/mov',
 ]);
 
-const ISO_BMFF_IMAGE_BRANDS = new Set([
-  'avif',
-  'avis',
-  'heic',
-  'heix',
-  'hevc',
-  'hevx',
-  'mif1',
-  'msf1',
-]);
-
-const ISO_BMFF_VIDEO_BRANDS = new Set([
-  '3g2a',
-  '3g2b',
-  '3g2c',
-  '3g2d',
-  '3g2e',
-  '3g2f',
-  '3g2m',
-  '3gp4',
-  '3gp5',
-  '3gp6',
-  '3gp7',
-  'F4V ',
-  'M4V ',
-  'M4VH',
-  'MSNV',
-  'avc1',
-  'dash',
-  'hev1',
-  'hvc1',
-  'isom',
-  'iso2',
-  'iso3',
-  'iso4',
-  'iso5',
-  'iso6',
-  'iso7',
-  'iso8',
-  'iso9',
-  'mp41',
-  'mp42',
-  'mp71',
-  'qt  ',
-]);
-
-function isPrintableAscii(value: string): boolean {
-  return value.length === 4 && /^[\x20-\x7E]{4}$/.test(value);
-}
-
-function isLikelyIsoBmffVideoBrand(brand: string): boolean {
-  if (!isPrintableAscii(brand) || ISO_BMFF_IMAGE_BRANDS.has(brand)) {
-    return false;
-  }
-  if (ISO_BMFF_VIDEO_BRANDS.has(brand)) {
-    return true;
-  }
-  return /^(iso[2-9]|mp4.|mp7.|3gp\d|3g2.|qt  )$/.test(brand);
-}
-
 /**
  * Validate the actual file content matches the claimed MIME type using magic bytes.
  * Prevents MIME-type spoofing attacks (e.g. uploading SVG as image/jpeg).
@@ -161,47 +101,29 @@ function validateMagicBytes(buffer: Buffer, claimedMime: string): boolean {
 
   // MP4 / MOV / QuickTime container formats
   if (['video/mp4', 'video/quicktime', 'video/mov'].includes(claimedMime)) {
-    const scanLimit = Math.min(buffer.length, 4096);
-    for (let offset = 0; offset + 8 <= scanLimit; ) {
+    // Look for ftyp box — it may be at offset 4 directly, or we scan the first 64 bytes
+    // since some files lead with wide/free/skip atoms before ftyp
+    for (let offset = 0; offset + 8 <= Math.min(buffer.length, 64); ) {
       const boxSize = buffer.readUInt32BE(offset);
       const boxType = buffer.toString('ascii', offset + 4, offset + 8);
 
       if (boxType === 'ftyp') {
-        if (offset + 16 > buffer.length) return false;
-        const brands: string[] = [];
-        const majorBrand = buffer.toString('ascii', offset + 8, offset + 12);
-        brands.push(majorBrand);
-
-        const computedBoxEnd = boxSize >= 16 ? Math.min(buffer.length, offset + boxSize) : Math.min(buffer.length, offset + 64);
-        for (let cursor = offset + 16; cursor + 4 <= computedBoxEnd; cursor += 4) {
-          brands.push(buffer.toString('ascii', cursor, cursor + 4));
-        }
-
-        if (brands.some((brand) => ISO_BMFF_IMAGE_BRANDS.has(brand))) {
-          return false;
-        }
-        return brands.some((brand) => isLikelyIsoBmffVideoBrand(brand));
+        if (offset + 12 > buffer.length) return false;
+        const brand = buffer.toString('ascii', offset + 8, offset + 12);
+        const validBrands = [
+          'isom', 'mp41', 'mp42', 'M4V ', 'MSNV', 'avc1', 'qt  ', 'mp71',
+          'NDAS', 'NDSC', 'NDSH', 'NDSM', 'NDSP', 'NDSS', 'NDXH', 'NDXM',
+        ];
+        return validBrands.includes(brand) || brand.startsWith('mp4');
       }
-
+      // QuickTime atoms that may precede ftyp
+      if (['wide', 'free', 'skip', 'pnot'].includes(boxType)) {
+        offset += (boxSize > 0 && boxSize < buffer.length) ? boxSize : 8;
+        continue;
+      }
+      // moov or mdat as first atom means valid QuickTime (pre-ISO base media format)
       if (['moov', 'mdat'].includes(boxType)) return true;
-
-      if (boxSize === 1) {
-        if (offset + 16 > buffer.length) return false;
-        const largeSize = Number(buffer.readBigUInt64BE(offset + 8));
-        if (!Number.isFinite(largeSize) || largeSize < 16) {
-          offset += 4;
-          continue;
-        }
-        offset += largeSize;
-        continue;
-      }
-
-      if (boxSize >= 8) {
-        offset += boxSize;
-        continue;
-      }
-
-      offset += 4;
+      break;
     }
     return false;
   }

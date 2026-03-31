@@ -18,11 +18,7 @@
     "lint": "eslint src --ext .ts",
     "test": "jest --forceExit",
     "test:watch": "jest --watch",
-    "test:ci": "jest --forceExit --ci --coverage",
-    "e2e:fixtures": "tsx scripts/generate_e2e_fixtures.ts",
-    "e2e:serve": "tsx scripts/webapp_e2e_server.ts",
-    "test:e2e": "npm run e2e:fixtures && playwright test",
-    "test:e2e:headed": "npm run e2e:fixtures && playwright test --headed"
+    "test:ci": "jest --forceExit --ci --coverage"
   },
   "keywords": [
     "proveit",
@@ -56,7 +52,6 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@playwright/test": "^1.58.2",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
@@ -72,7 +67,6 @@
     "prisma": "^5.15.0",
     "supertest": "^7.2.2",
     "ts-jest": "^29.4.6",
-    "ts-node": "^10.9.2",
     "tsx": "^4.15.4",
     "typescript": "^5.4.5"
   },

@@ -80,21 +80,21 @@ Safari requires a secure context for live `getUserMedia` camera preview. For LAN
 
 ```bash
 cd backend
-npm run https:setup   # generates trusted certs with mkcert
+npm run https:setup
 npm run dev:https
 ```
 
-Then open the printed `https://<your-lan-ip>:3000` URL on iPhone.
+Then open one of the printed `https://<host>:3000` URLs on iPhone.
 
 If Safari says it can't connect:
 
 1. Ensure iPhone and Mac are on the same Wi-Fi network.
-2. Re-run `npm run https:setup` after network changes (new Wi-Fi usually means new LAN IP).
-3. Use one of the URLs printed by the script (IP or `<LocalHostName>.local`).
+2. Re-run `npm run https:setup` after network changes.
+3. Use one of the URLs printed by the setup script.
 
 If iPhone shows an untrusted certificate warning, install and trust mkcert's root CA on iPhone:
 
-1. Copy `$(mkcert -CAROOT)/rootCA.pem` to iPhone (AirDrop/Files/email).
+1. Copy `$(mkcert -CAROOT)/rootCA.pem` to iPhone.
 2. Install the profile on iPhone.
 3. Enable full trust at `Settings > General > About > Certificate Trust Settings`.
 
@@ -105,7 +105,7 @@ cd ios
 open "ProveIT IOS/ProveIT IOS.xcodeproj"
 ```
 
-Copy `ios/ProveIT IOS/Secrets.xcconfig.example` to `ios/ProveIT IOS/Secrets.xcconfig`, then set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and any optional local overrides before building. In `.xcconfig`, write URLs as `http:$(PROVEIT_URL_SLASH)$(PROVEIT_URL_SLASH)host:port` so `//` is not parsed as a comment. The app will normalize host-only API values to `/api/v1`. If you need personal signing settings, set `PROVEIT_DEVELOPMENT_TEAM` and `PROVEIT_BUNDLE_IDENTIFIER` in the same file.
+Update the Supabase URL and anon key in `AppConfiguration.swift`, then build and run on a device.
 
 ### Environment Variables
 
@@ -212,16 +212,6 @@ cd backend && npx prisma migrate dev
 
 # Build for production
 cd backend && npm run build && npm start
-```
-
-### Browser E2E Fixtures (Local Only)
-
-E2E media fixtures are generated locally and are not committed to Git.
-
-```bash
-cd backend
-npm run e2e:fixtures     # writes .tmp/e2e-fixtures/test-image.jpg + test-video.mp4
-npm run test:e2e         # auto-runs e2e:fixtures before Playwright
 ```
 
 ---

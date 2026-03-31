@@ -15,6 +15,7 @@ import { capturesRouter } from './routes/captures';
 import { feedRouter } from './routes/feed';
 import { verifyPageRouter, verifyApiRouter, downloadRouter } from './routes/verify';
 import { authorPageRouter } from './routes/author';
+import { webappRouter } from './routes/webapp';
 import { websiteRouter } from './routes/website';
 import { reportRouter, webReportRouter } from './routes/report';
 import { searchRouter } from './routes/search';
@@ -74,7 +75,7 @@ app.use(
 // Permissions-Policy: restrict access to sensitive browser APIs
 app.use((_req, res, next) => {
   res.setHeader('Permissions-Policy',
-    'camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()');
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
   next();
 });
 
@@ -210,6 +211,9 @@ app.use('/report-content', reportLimiter, webReportRouter);
 // Login limiter is applied inside adminDashboardRouter to the POST /login route only
 app.use('/admin', adminDashboardRouter);
 
+// Mobile webapp experience
+app.use('/', webappRouter);
+
 // Public website (landing page, lookup form with rate limiting)
 app.use('/lookup', lookupLimiter);
 app.use('/', websiteRouter);
@@ -256,23 +260,29 @@ function createServer(): http.Server | https.Server {
     if (!config.https.certPath || !config.https.keyPath) {
       throw new Error('HTTPS_ENABLED=true but HTTPS_CERT_PATH or HTTPS_KEY_PATH is missing.');
     }
-    const server = https.createServer({
-      cert: fs.readFileSync(config.https.certPath),
-      key: fs.readFileSync(config.https.keyPath),
-    }, app);
-    server.listen(config.port, '0.0.0.0', () => {
+
+    const httpsServer = https.createServer(
+      {
+        cert: fs.readFileSync(config.https.certPath),
+        key: fs.readFileSync(config.https.keyPath),
+      },
+      app
+    );
+
+    httpsServer.listen(config.port, '0.0.0.0', () => {
       void onServerStarted('https');
     });
-    return server;
+
+    return httpsServer;
   }
 
-  const server = app.listen(config.port, '0.0.0.0', () => {
+  const httpServer = app.listen(config.port, '0.0.0.0', () => {
     void onServerStarted('http');
   });
-  return server;
+
+  return httpServer;
 }
 
-// Start server
 const server = createServer();
 
 // Graceful shutdown — close HTTP server and DB connections

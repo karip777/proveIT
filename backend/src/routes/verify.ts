@@ -6,7 +6,7 @@ import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
 import { isValidUuid } from '../lib/errors';
 import { blockchainService } from '../services/blockchain';
-import { deriveTrustTierFromChecks, toPublicTrustTier, type TrustTier } from '../lib/trustTier';
+import { deriveTrustTierFromChecks, toPublicTrustTier } from '../lib/trustTier';
 
 // ==================== HTML Verification Page ====================
 // Mounted at /verify/:id (app-level, serves HTML)
@@ -140,8 +140,6 @@ verifyPageRouter.get('/:id', async (req, res) => {
     const fileUrl = await getDisplayUrl(capture.filePath);
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING';
-    const trustTier = deriveTrustTierFromChecks(capture.verificationStatus, capture.verificationLog);
-
     const capturedBy = capture.showAttribution && capture.profile
       ? (capture.profile.username || capture.profile.displayName || undefined)
       : undefined;
@@ -170,7 +168,6 @@ verifyPageRouter.get('/:id', async (req, res) => {
       capturedBy,
       authorUsername,
       checks: capture.verificationLog,
-      trustTier,
       c2pa: capture.c2paEnabled ? {
         enabled: true,
         claimGenerator: capture.c2paClaimGenerator || undefined,
@@ -339,7 +336,6 @@ interface VerificationPageData {
   capturedBy?: string;
   authorUsername?: string;
   checks: { checkName: string; passed: boolean; checkedAt: Date }[];
-  trustTier: TrustTier;
   c2pa?: {
     enabled: boolean;
     claimGenerator?: string;
@@ -469,45 +465,6 @@ function renderVerificationPage(data: VerificationPageData): string {
       margin-top: 12px;
       border: 1px solid #262626;
     }
-    .trust-tier {
-      margin-top: 16px;
-      padding: 12px;
-      border-radius: 10px;
-      border: 1px solid #333;
-      background: #111;
-    }
-    .trust-tier-label {
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.4px;
-      text-transform: uppercase;
-      margin-bottom: 6px;
-    }
-    .trust-tier-note {
-      font-size: 12px;
-      color: #737373;
-      line-height: 1.4;
-    }
-    .trust-device-attested {
-      border-color: #22c55e40;
-      background: #0c1a12;
-    }
-    .trust-device-attested .trust-tier-label { color: #22c55e; }
-    .trust-device-signed {
-      border-color: #eab30830;
-      background: #1a1708;
-    }
-    .trust-device-signed .trust-tier-label { color: #eab308; }
-    .trust-browser-unattested {
-      border-color: #f9731630;
-      background: #1f1308;
-    }
-    .trust-browser-unattested .trust-tier-label { color: #f97316; }
-    .trust-unverified {
-      border-color: #ef444430;
-      background: #1e0e10;
-    }
-    .trust-unverified .trust-tier-label { color: #ef4444; }
     .blockchain-badge {
       margin-top: 16px;
       padding: 14px;
@@ -686,11 +643,6 @@ function renderVerificationPage(data: VerificationPageData): string {
 
         <div class="hash-value">
           SHA-256: ${escapeHtml(data.fileHash)}
-        </div>
-
-        <div class="trust-tier trust-${escapeHtml(data.trustTier.level.toLowerCase().replace(/_/g, '-'))}">
-          <div class="trust-tier-label">${escapeHtml(data.trustTier.label)}</div>
-          <div class="trust-tier-note">${escapeHtml(data.trustTier.description)}</div>
         </div>
 
         ${data.c2pa?.enabled ? `

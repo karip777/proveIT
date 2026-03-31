@@ -1,7 +1,7 @@
 import vm from 'node:vm';
 import express from 'express';
 import request from 'supertest';
-import { websiteRouter } from '../../routes/website';
+import { webappRouter } from '../../routes/webapp';
 
 function createWebsiteApp() {
   const app = express();
@@ -10,7 +10,7 @@ function createWebsiteApp() {
     next();
   });
   app.use(express.urlencoded({ extended: true }));
-  app.use('/', websiteRouter);
+  app.use('/', webappRouter);
   return app;
 }
 
@@ -64,7 +64,7 @@ describe('GET /app/upload', () => {
 
     expect(res.status).toBe(200);
     const script = extractInlineScript(res.text);
-    expect(script).toContain("shareText + '\\n' + verifyUrl");
+    expect(script).toContain('handleVerifyAndSharePress');
     expect(() => new vm.Script(script)).not.toThrow();
   });
 

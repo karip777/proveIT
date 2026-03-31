@@ -83,7 +83,6 @@ android/app/release/
 # ============================================
 backend/node_modules/
 backend/dist/
-backend/.tmp/
 backend/.env
 backend/.env.*
 !backend/.env.example
@@ -148,3 +147,4 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
+
