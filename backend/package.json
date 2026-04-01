@@ -15,7 +15,7 @@
     "db:push": "prisma db push",
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
-    "lint": "eslint src --ext .ts",
+    "lint": "eslint \"src/**/*.ts\"",
     "test": "jest --forceExit",
     "test:watch": "jest --watch",
     "test:ci": "jest --forceExit --ci --coverage"
@@ -63,6 +63,9 @@
     "@types/sharp": "^0.31.1",
     "@types/supertest": "^7.2.0",
     "@types/uuid": "^10.0.0",
+    "@typescript-eslint/eslint-plugin": "^8.58.0",
+    "@typescript-eslint/parser": "^8.58.0",
+    "eslint": "^9.39.4",
     "jest": "^30.2.0",
     "prisma": "^5.15.0",
     "supertest": "^7.2.2",
