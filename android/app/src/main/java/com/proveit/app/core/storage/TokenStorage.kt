@@ -14,7 +14,7 @@ import javax.inject.Singleton
 @Singleton
 class TokenStorage @Inject constructor(
     @ApplicationContext private val context: Context
-) {
+) : TokenStore {
     
     private val masterKey = MasterKey.Builder(context)
         .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -37,45 +37,45 @@ class TokenStorage @Inject constructor(
     
     // ==================== Access Token ====================
     
-    fun getAccessToken(): String? {
+    override fun getAccessToken(): String? {
         return sharedPreferences.getString(KEY_ACCESS_TOKEN, null)
     }
     
-    fun saveAccessToken(token: String) {
+    override fun saveAccessToken(token: String) {
         sharedPreferences.edit().putString(KEY_ACCESS_TOKEN, token).apply()
     }
     
     // ==================== Refresh Token ====================
     
-    fun getRefreshToken(): String? {
+    override fun getRefreshToken(): String? {
         return sharedPreferences.getString(KEY_REFRESH_TOKEN, null)
     }
     
-    fun saveRefreshToken(token: String) {
+    override fun saveRefreshToken(token: String) {
         sharedPreferences.edit().putString(KEY_REFRESH_TOKEN, token).apply()
     }
     
     // ==================== User ID ====================
     
-    fun getUserId(): String? {
+    override fun getUserId(): String? {
         return sharedPreferences.getString(KEY_USER_ID, null)
     }
     
-    fun saveUserId(userId: String) {
+    override fun saveUserId(userId: String) {
         sharedPreferences.edit().putString(KEY_USER_ID, userId).apply()
     }
     
     // ==================== Device ID ====================
     
-    fun getDeviceId(): String? {
+    override fun getDeviceId(): String? {
         return sharedPreferences.getString(KEY_DEVICE_ID, null)
     }
     
-    fun saveDeviceId(deviceId: String) {
+    override fun saveDeviceId(deviceId: String) {
         sharedPreferences.edit().putString(KEY_DEVICE_ID, deviceId).apply()
     }
     
-    fun getOrCreateDeviceId(): String {
+    override fun getOrCreateDeviceId(): String {
         return getDeviceId() ?: run {
             val newDeviceId = java.util.UUID.randomUUID().toString()
             saveDeviceId(newDeviceId)
@@ -85,7 +85,7 @@ class TokenStorage @Inject constructor(
     
     // ==================== Clear ====================
     
-    fun clearAll() {
+    override fun clearAll() {
         sharedPreferences.edit().apply {
             remove(KEY_ACCESS_TOKEN)
             remove(KEY_REFRESH_TOKEN)
@@ -94,8 +94,7 @@ class TokenStorage @Inject constructor(
         }.apply()
     }
     
-    fun hasValidTokens(): Boolean {
+    override fun hasValidTokens(): Boolean {
         return getAccessToken() != null && getRefreshToken() != null
     }
 }
-

@@ -1,11 +1,12 @@
 package com.proveit.app.core.network
 
-import com.proveit.app.core.models.AuthResponse
+import com.google.gson.annotations.SerializedName
 import com.proveit.app.core.models.CaptureResponse
 import com.proveit.app.core.models.CapturesResponse
 import com.proveit.app.core.models.CaptureUploadResponse
 import com.proveit.app.core.models.DeviceInfo
-import com.proveit.app.core.models.User
+import com.proveit.app.core.models.UserEnvelope
+import com.proveit.app.core.models.UserProfileResponse
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.Response
@@ -15,41 +16,30 @@ import retrofit2.http.*
  * Retrofit API service interface defining all API endpoints.
  */
 interface ApiService {
-    
-    // ==================== Auth ====================
-    
-    @POST("auth/signup")
-    suspend fun signUp(
-        @Body request: SignUpRequest
-    ): Response<AuthResponse>
-    
-    @POST("auth/login")
-    suspend fun login(
-        @Body request: LoginRequest
-    ): Response<AuthResponse>
-    
-    @POST("auth/logout")
-    suspend fun logout(): Response<Unit>
-    
-    @POST("auth/refresh")
-    suspend fun refreshToken(
-        @Body request: RefreshTokenRequest
-    ): Response<TokenRefreshResponse>
-    
+    @GET("auth/check-username/{username}")
+    suspend fun checkUsername(
+        @Path("username") username: String
+    ): Response<UsernameAvailabilityResponse>
+
+    @POST("auth/sync-profile")
+    suspend fun syncProfile(
+        @Body request: SyncProfileRequest
+    ): Response<SyncProfileResponse>
+
     @POST("auth/device")
     suspend fun registerDevice(
         @Body deviceInfo: DeviceInfo
-    ): Response<Unit>
+    ): Response<DeviceRegistrationResponse>
     
     // ==================== User ====================
     
     @GET("users/me")
-    suspend fun getProfile(): Response<User>
+    suspend fun getProfile(): Response<UserProfileResponse>
     
     @PATCH("users/me")
     suspend fun updateProfile(
         @Body request: UpdateProfileRequest
-    ): Response<User>
+    ): Response<UserEnvelope>
     
     @DELETE("users/me")
     suspend fun deleteAccount(): Response<Unit>
@@ -59,10 +49,8 @@ interface ApiService {
     @Multipart
     @POST("captures")
     suspend fun uploadCapture(
-        @Part image: MultipartBody.Part,
-        @Part("metadata") metadata: RequestBody,
-        @Part("signature") signature: RequestBody,
-        @Part("signatureAlgorithm") signatureAlgorithm: RequestBody
+        @Part file: MultipartBody.Part,
+        @Part("metadata") metadata: RequestBody
     ): Response<CaptureUploadResponse>
     
     @GET("captures")
@@ -84,30 +72,54 @@ interface ApiService {
 
 // ==================== Request Models ====================
 
-data class SignUpRequest(
-    val email: String,
-    val password: String,
-    val displayName: String?
-)
-
-data class LoginRequest(
-    val email: String,
-    val password: String
-)
-
-data class RefreshTokenRequest(
-    val refreshToken: String
+data class SyncProfileRequest(
+    @SerializedName("display_name")
+    val displayName: String?,
+    @SerializedName("is_anonymous")
+    val isAnonymous: Boolean,
+    val username: String? = null
 )
 
 data class UpdateProfileRequest(
+    @SerializedName("display_name")
     val displayName: String?,
+    @SerializedName("avatar_url")
     val avatarUrl: String?
 )
 
-// ==================== Response Models ====================
-
-data class TokenRefreshResponse(
-    val accessToken: String,
-    val expiresIn: Int
+data class UsernameAvailabilityResponse(
+    val available: Boolean,
+    val reason: String?
 )
 
+data class SyncProfileResponse(
+    val profile: SyncedProfile
+)
+
+data class SyncedProfile(
+    val id: String,
+    @SerializedName("display_name")
+    val displayName: String?,
+    @SerializedName("avatar_url")
+    val avatarUrl: String?,
+    val username: String?,
+    @SerializedName("is_anonymous")
+    val isAnonymous: Boolean
+)
+
+data class DeviceRegistrationResponse(
+    val device: RegisteredDevice,
+    @SerializedName("attest_challenge")
+    val attestChallenge: String?
+)
+
+data class RegisteredDevice(
+    val id: String,
+    @SerializedName("device_id")
+    val deviceId: String,
+    val platform: String,
+    @SerializedName("device_name")
+    val deviceName: String?,
+    @SerializedName("registered_at")
+    val registeredAt: String
+)

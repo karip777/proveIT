@@ -33,7 +33,8 @@ data class Capture(
     @SerializedName("device_id")
     val deviceId: String?,
     @SerializedName("device_name")
-    val deviceName: String?
+    val deviceName: String?,
+    val trust: TrustInfo? = null
 ) {
     /**
      * Formatted capture date.
@@ -122,7 +123,9 @@ data class CapturesResponse(
 data class CaptureUploadResponse(
     val capture: Capture,
     @SerializedName("verification_result")
-    val verificationResult: VerificationResult
+    val verificationResult: VerificationResult,
+    val trust: TrustInfo? = null,
+    val c2pa: C2paInfo? = null
 )
 
 /**
@@ -130,41 +133,57 @@ data class CaptureUploadResponse(
  */
 data class VerificationResult(
     val passed: Boolean,
-    val checks: VerificationChecks,
+    val checks: List<VerificationCheck>,
     @SerializedName("failure_reasons")
-    val failureReasons: List<String>
+    val failureReasons: List<String>? = null
 )
 
-/**
- * Individual verification checks.
- */
-data class VerificationChecks(
-    @SerializedName("signature_valid")
-    val signatureValid: Boolean,
-    @SerializedName("timestamp_valid")
-    val timestampValid: Boolean,
-    @SerializedName("hash_match")
-    val hashMatch: Boolean,
-    @SerializedName("device_registered")
-    val deviceRegistered: Boolean,
-    @SerializedName("not_duplicate")
-    val notDuplicate: Boolean
+data class VerificationCheck(
+    val name: String,
+    val passed: Boolean
+)
+
+data class TrustInfo(
+    val level: String,
+    val label: String,
+    val description: String,
+    @SerializedName("equivalent_to_native")
+    val equivalentToNative: Boolean
+)
+
+data class C2paInfo(
+    val enabled: Boolean,
+    val warning: String? = null
 )
 
 /**
  * Capture metadata for signing.
  */
 data class CaptureMetadata(
-    @SerializedName("capture_id")
-    val captureId: String,
-    val timestamp: Long,
+    @SerializedName("captured_at")
+    val capturedAt: String,
+    @SerializedName("client_hash")
+    val clientHash: String,
     @SerializedName("device_id")
     val deviceId: String,
-    @SerializedName("app_version")
-    val appVersion: String,
-    @SerializedName("image_hash")
-    val imageHash: String,
     val latitude: Double?,
-    val longitude: Double?
+    val longitude: Double?,
+    val signature: String?,
+    @SerializedName("signature_algorithm")
+    val signatureAlgorithm: String?,
+    @SerializedName("signed_metadata")
+    val signedMetadata: String?
 )
 
+data class SignedMetadata(
+    @SerializedName("capture_id")
+    val captureId: String,
+    @SerializedName("captured_at")
+    val capturedAt: String,
+    @SerializedName("imageHash")
+    val imageHash: String,
+    val latitude: Double?,
+    val longitude: Double?,
+    @SerializedName("app_version")
+    val appVersion: String
+)

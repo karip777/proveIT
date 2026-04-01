@@ -23,26 +23,19 @@ class CaptureRepository @Inject constructor(
      */
     suspend fun uploadCapture(signedCapture: SignedCapture): Result<CaptureUploadResponse> {
         return try {
+            val requestParts = buildCaptureUploadRequestParts(signedCapture)
             val imagePart = MultipartBody.Part.createFormData(
-                "image",
-                "${signedCapture.metadata.captureId}.jpg",
+                requestParts.filePartName,
+                requestParts.filename,
                 signedCapture.imageData.toRequestBody("image/jpeg".toMediaType())
             )
             
-            val metadataPart = signedCapture.metadataJson
+            val metadataPart = requestParts.metadataJson
                 .toRequestBody("application/json".toMediaType())
             
-            val signaturePart = signedCapture.signature
-                .toRequestBody("text/plain".toMediaType())
-            
-            val algorithmPart = signedCapture.signatureAlgorithm
-                .toRequestBody("text/plain".toMediaType())
-            
             val response = apiService.uploadCapture(
-                image = imagePart,
-                metadata = metadataPart,
-                signature = signaturePart,
-                signatureAlgorithm = algorithmPart
+                file = imagePart,
+                metadata = metadataPart
             )
             
             if (response.isSuccessful && response.body() != null) {
@@ -106,4 +99,3 @@ class CaptureRepository @Inject constructor(
         }
     }
 }
-

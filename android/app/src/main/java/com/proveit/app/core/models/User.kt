@@ -8,11 +8,16 @@ import java.util.Date
  */
 data class User(
     val id: String,
-    val email: String,
+    val email: String?,
+    val username: String?,
     @SerializedName("display_name")
     val displayName: String?,
     @SerializedName("avatar_url")
     val avatarUrl: String?,
+    @SerializedName("is_anonymous")
+    val isAnonymous: Boolean = false,
+    @SerializedName("attribution_default")
+    val attributionDefault: Boolean = false,
     @SerializedName("created_at")
     val createdAt: Date,
     @SerializedName("updated_at")
@@ -22,7 +27,7 @@ data class User(
      * Display name or email prefix.
      */
     val displayNameOrEmail: String
-        get() = displayName ?: email.substringBefore("@")
+        get() = displayName ?: username ?: email?.substringBefore("@") ?: "User"
     
     /**
      * Initials for avatar placeholder.
@@ -39,17 +44,20 @@ data class User(
         }
 }
 
-/**
- * Authentication response containing user and tokens.
- */
-data class AuthResponse(
+data class UserStats(
+    @SerializedName("total_captures")
+    val totalCaptures: Int,
+    @SerializedName("verified_captures")
+    val verifiedCaptures: Int
+)
+
+data class UserProfileResponse(
     val user: User,
-    @SerializedName("access_token")
-    val accessToken: String,
-    @SerializedName("refresh_token")
-    val refreshToken: String,
-    @SerializedName("expires_in")
-    val expiresIn: Int
+    val stats: UserStats
+)
+
+data class UserEnvelope(
+    val user: User
 )
 
 /**
@@ -68,6 +76,7 @@ data class DeviceInfo(
     @SerializedName("app_version")
     val appVersion: String,
     @SerializedName("build_number")
-    val buildNumber: String
+    val buildNumber: String,
+    @SerializedName("public_key")
+    val publicKey: String? = null
 )
-
