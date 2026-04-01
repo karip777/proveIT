@@ -59,9 +59,11 @@ ProveIT/
 
 - **iOS**: Xcode 15+, physical device recommended (camera required)
 - **Backend**: Node.js 20+, npm
+- **Local HTTPS**: `mkcert`
+- **Tunnel**: `cloudflared`
 - **Database**: A Supabase project (free tier works)
 
-### 1. Set up the backend
+### 1. One-time backend setup
 
 ```bash
 cd backend
@@ -69,43 +71,48 @@ cp .env.example .env
 # Edit .env with your Supabase credentials (URL, anon key, service role key, database URL)
 npm install
 npx prisma migrate dev
-npm run dev
 ```
 
-The server starts at `http://localhost:3000`.
+The iOS developer workflow assumes your backend `.env` is already configured.
 
-#### Local HTTPS (for iPhone Safari live camera preview)
-
-Safari requires a secure context for live `getUserMedia` camera preview. For LAN testing on iPhone:
+Install the local developer tools if needed:
 
 ```bash
-cd backend
-npm run https:setup
-npm run dev:https
+brew install mkcert nss cloudflared
 ```
 
-Then open one of the printed `https://<host>:3000` URLs on iPhone.
+### 2. Start the iOS developer workflow
 
-If Safari says it can't connect:
+Run the wrapper script from the repo root:
 
-1. Ensure iPhone and Mac are on the same Wi-Fi network.
-2. Re-run `npm run https:setup` after network changes.
-3. Use one of the URLs printed by the setup script.
+```bash
+./scripts/ios-dev-up.sh
+```
 
-If iPhone shows an untrusted certificate warning, install and trust mkcert's root CA on iPhone:
+Optional signing overrides:
 
-1. Copy `$(mkcert -CAROOT)/rootCA.pem` to iPhone.
-2. Install the profile on iPhone.
-3. Enable full trust at `Settings > General > About > Certificate Trust Settings`.
+```bash
+./scripts/ios-dev-up.sh --team-id YOURTEAMID --bundle-id com.yourname.proveit.dev
+```
 
-### 2. Run the iOS app
+What the wrapper does:
+
+1. Ensures local HTTPS certs exist using `mkcert`
+2. Starts the backend with `npm run dev:https`
+3. Opens a Cloudflare quick tunnel to `https://localhost:3000`
+4. Writes `ios/ProveIT IOS/Secrets.xcconfig` with the active `API_BASE_URL`
+5. Keeps the backend and tunnel running until you press `Ctrl-C`
+
+This flow hard-fails on insecure URLs because physical-device iOS development requires an HTTPS backend path. The script will not write an insecure `API_BASE_URL`.
+
+### 3. Run the iOS app
 
 ```bash
 cd ios
 open "ProveIT IOS/ProveIT IOS.xcodeproj"
 ```
 
-Update the Supabase URL and anon key in `AppConfiguration.swift`, then build and run on a device.
+Build and run on your iPhone while `./scripts/ios-dev-up.sh` stays running in another terminal.
 
 ### Environment Variables
 
@@ -200,6 +207,9 @@ Content hashes are registered on [Base](https://base.org), an Ethereum Layer 2 r
 ```bash
 # Start dev server (hot-reload)
 cd backend && npm run dev
+
+# Start the iOS developer workflow (backend HTTPS + tunnel + local iOS config)
+./scripts/ios-dev-up.sh
 
 # Open Prisma Studio (visual database browser)
 cd backend && npx prisma studio

@@ -25,6 +25,35 @@ enum AppConfiguration {
             }
         }
     }
+
+    private static func configuredString(forKey key: String) -> String? {
+        guard let rawValue = Bundle.main.infoDictionary?[key] as? String else {
+            return nil
+        }
+
+        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !(value.hasPrefix("$(") && value.hasSuffix(")")) else {
+            return nil
+        }
+
+        return value
+    }
+
+    private static func normalizedAPIBaseURL(_ urlString: String) -> String {
+        let trimmed = urlString.hasSuffix("/") ? String(urlString.dropLast()) : urlString
+        guard var components = URLComponents(string: trimmed),
+              components.scheme != nil,
+              components.host != nil
+        else {
+            return trimmed
+        }
+
+        if components.path.isEmpty || components.path == "/" {
+            components.path = "/api/v1"
+        }
+
+        return components.string ?? trimmed
+    }
     
     // MARK: - Current Environment
     
@@ -39,12 +68,12 @@ enum AppConfiguration {
     // Fallback to built-in defaults if not set.
     
     static let supabaseURL: String = {
-        Bundle.main.infoDictionary?["SUPABASE_URL"] as? String
+        configuredString(forKey: "SUPABASE_URL")
             ?? "https://twwloqyceqhzwnqbauhz.supabase.co"
     }()
     
     static let supabaseAnonKey: String = {
-        Bundle.main.infoDictionary?["SUPABASE_ANON_KEY"] as? String
+        configuredString(forKey: "SUPABASE_ANON_KEY")
             ?? "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU"
     }()
     
@@ -69,7 +98,10 @@ enum AppConfiguration {
     // MARK: - API Configuration
     
     static var baseURL: String {
-        current.baseURL
+        if let override = configuredString(forKey: "API_BASE_URL") {
+            return normalizedAPIBaseURL(override)
+        }
+        return current.baseURL
     }
     
     static let apiTimeout: TimeInterval = 30

@@ -26,6 +26,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		8B753A382F27DC8500AC5F5F /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 		8B7539D22F27A76000AC5F5F /* ProveIT IOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ProveIT IOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA000002000000000000000A /* ProveIT IOSTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "ProveIT IOSTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -70,6 +71,7 @@
 		8B7539C92F27A76000AC5F5F = {
 			isa = PBXGroup;
 			children = (
+				8B753A382F27DC8500AC5F5F /* Config.xcconfig */,
 				8B7539D42F27A76000AC5F5F /* ProveIT IOS */,
 				AA000003000000000000000A /* ProveIT IOSTests */,
 				8B753A2B2F27DBF600AC5F5F /* Frameworks */,
@@ -351,13 +353,14 @@
 		};
 		8B7539DE2F27A76000AC5F5F /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 8B753A382F27DC8500AC5F5F /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = VPWVBRZ8D9;
+				DEVELOPMENT_TEAM = "$(PROVEIT_DEVELOPMENT_TEAM)";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ProveIT-IOS-Info.plist";
@@ -371,7 +374,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "karip.ProveIT-IOS";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PROVEIT_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -386,12 +389,13 @@
 		};
 		8B7539DF2F27A76000AC5F5F /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 8B753A382F27DC8500AC5F5F /* Config.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = VPWVBRZ8D9;
+				DEVELOPMENT_TEAM = "$(PROVEIT_DEVELOPMENT_TEAM)";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "ProveIT-IOS-Info.plist";
@@ -405,7 +409,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "karip.ProveIT-IOS";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PROVEIT_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
