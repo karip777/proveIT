@@ -9,6 +9,25 @@ beforeEach(() => {
 });
 
 describe('GET /api/v1/feed', () => {
+  it('queries only VERIFIED captures for the public feed', async () => {
+    prismaMock.capture.findMany.mockResolvedValue([]);
+    prismaMock.capture.count.mockResolvedValue(0);
+
+    const res = await request(app).get('/api/v1/feed');
+
+    expect(res.status).toBe(200);
+    expect(prismaMock.capture.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        verificationStatus: 'VERIFIED',
+      }),
+    }));
+    expect(prismaMock.capture.count).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        verificationStatus: 'VERIFIED',
+      }),
+    }));
+  });
+
   it('returns paginated verified captures', async () => {
     const mockCaptures = [
       {
@@ -38,6 +57,7 @@ describe('GET /api/v1/feed', () => {
     expect(res.status).toBe(200);
     expect(res.body.captures).toHaveLength(1);
     expect(res.body.captures[0].verified).toBe(true);
+    expect(res.body.captures[0].trust).toBeDefined();
     expect(res.body.total).toBe(1);
     expect(res.body.page).toBe(1);
     expect(res.body.has_more).toBe(false);
@@ -132,6 +152,20 @@ describe('GET /api/v1/feed', () => {
 });
 
 describe('GET /api/v1/feed/:id', () => {
+  it('looks up only VERIFIED captures by id', async () => {
+    prismaMock.capture.findFirst.mockResolvedValue(null);
+
+    const res = await request(app).get('/api/v1/feed/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+
+    expect(res.status).toBe(404);
+    expect(prismaMock.capture.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+        verificationStatus: 'VERIFIED',
+      }),
+    }));
+  });
+
   it('returns a single capture', async () => {
     prismaMock.capture.findFirst.mockResolvedValue({
       id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
@@ -154,6 +188,7 @@ describe('GET /api/v1/feed/:id', () => {
     const res = await request(app).get('/api/v1/feed/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
     expect(res.status).toBe(200);
     expect(res.body.capture).toBeDefined();
+    expect(res.body.capture.trust).toBeDefined();
   });
 
   it('returns 400 for invalid UUID', async () => {

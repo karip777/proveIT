@@ -2592,6 +2592,13 @@ export function renderBrowserUploadPage(input: {
         window.prompt('Copy verification link', verifyUrl);
       }
 
+      function captureTrustSuffix(capture) {
+        if (!capture) return '';
+        if (capture.trustLevel === 'browser_hash_only') return ' · Hash-only';
+        if (capture.trustLabel && /hash-only/i.test(capture.trustLabel)) return ' · Hash-only';
+        return '';
+      }
+
       async function handleVerifyAndSharePress() {
         if (!activeMediaViewerCaptureId || verifyingCaptureId) return;
         var capture = findCaptureById(activeMediaViewerCaptureId);
@@ -3227,9 +3234,9 @@ export function renderBrowserUploadPage(input: {
           mediaViewerIndex.textContent = index >= 0 ? String(index + 1) + ' of ' + String(sortedCaptures.length) : '';
         }
         if (mediaViewerSource) {
-          mediaViewerSource.textContent = capture.wordCode
+          mediaViewerSource.textContent = (capture.wordCode
             ? capture.wordCode
-            : (capture.verificationId ? 'Verified' : 'Local');
+            : (capture.verificationId ? 'Verified' : 'Local')) + captureTrustSuffix(capture);
         }
         var bytes = estimateDataUrlSizeBytes(capture.dataUrl);
         mediaViewerMeta.textContent = formatBytes(bytes);

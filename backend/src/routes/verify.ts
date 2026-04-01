@@ -49,7 +49,7 @@ downloadRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    if (capture.verificationStatus === 'FAILED') {
+    if (capture.verificationStatus !== 'VERIFIED') {
       res.status(403).send('Only verified captures can be downloaded');
       return;
     }
@@ -285,7 +285,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       file_size: capture.fileSize,
       mime_type: capture.mimeType,
       is_video: capture.mimeType.startsWith('video/'),
-      verified: capture.verified,
+      verified: capture.verificationStatus === 'VERIFIED',
       verification_status: capture.verificationStatus.toLowerCase(),
       captured_at: capture.capturedAt.toISOString(),
       uploaded_at: capture.uploadedAt.toISOString(),

@@ -56,7 +56,7 @@ describe('GET /api/v1/verify/:id', () => {
     expect(res.body.blockchain.tx_hash).toBe('0xabc123def456');
     expect(res.body.blockchain.explorer_url).toContain('basescan.org');
     expect(res.body.trust).toBeDefined();
-    expect(res.body.trust.level).toBe('browser_unattested');
+    expect(res.body.trust.level).toBe('browser_hash_only');
   });
 
   it('returns 400 for invalid UUID', async () => {
@@ -155,5 +155,20 @@ describe('GET /api/v1/verify/:id', () => {
     expect(res.status).toBe(200);
     expect(res.body.trust.level).toBe('device_signed');
     expect(res.body.trust.equivalent_to_native).toBe(false);
+  });
+
+  it('treats verified as a strict alias of verification_status', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        verified: true,
+        verificationStatus: 'PENDING',
+      })
+    );
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.verified).toBe(false);
+    expect(res.body.verification_status).toBe('pending');
   });
 });

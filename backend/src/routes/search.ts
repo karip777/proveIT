@@ -10,6 +10,7 @@ import {
 } from '../services/imageFingerprint';
 import { config } from '../config';
 import { authenticate } from '../middleware/auth';
+import { deriveTrustTierFromChecks, toPublicTrustTier } from '../lib/trustTier';
 
 export const searchRouter = Router();
 
@@ -73,7 +74,7 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
       where: {
         perceptualHash: { not: null },
         hiddenAt: null,
-        verificationStatus: { in: ['VERIFIED', 'PENDING'] },
+        verificationStatus: 'VERIFIED',
       },
       select: {
         id: true,
@@ -86,6 +87,14 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
         verificationStatus: true,
         latitude: true,
         longitude: true,
+        verificationLog: {
+          orderBy: { checkedAt: 'desc' },
+          take: 10,
+          select: {
+            checkName: true,
+            passed: true,
+          },
+        },
         profile: {
           select: { suspendedAt: true },
         },
@@ -101,6 +110,8 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
       file_hash: string;
       captured_at: string;
       verified: boolean;
+      verification_status: string;
+      trust: ReturnType<typeof toPublicTrustTier>;
       verification_url: string;
     }> = [];
 
@@ -108,6 +119,7 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
       if (c.profile?.suspendedAt) continue;
       const distance = hammingDistance(queryHash, c.perceptualHash!);
       if (distance <= PHASH_MATCH_THRESHOLD) {
+        const verified = c.verificationStatus === 'VERIFIED';
         matches.push({
           id: c.id,
           distance,
@@ -115,7 +127,9 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
           file_url: await getDisplayUrl(c.filePath),
           file_hash: c.fileHash,
           captured_at: c.capturedAt.toISOString(),
-          verified: c.verified,
+          verified,
+          verification_status: c.verificationStatus.toLowerCase(),
+          trust: toPublicTrustTier(deriveTrustTierFromChecks(c.verificationStatus, c.verificationLog ?? [])),
           verification_url: `${config.appBaseUrl}/verify/${c.id}`,
         });
       }

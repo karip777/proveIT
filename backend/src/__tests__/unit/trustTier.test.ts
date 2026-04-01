@@ -12,14 +12,14 @@ describe('trustTier', () => {
     expect(trust.equivalentToNative).toBe(true);
   });
 
-  it('classifies pending unsigned captures as BROWSER_UNATTESTED', () => {
+  it('classifies verified hash-only captures as BROWSER_HASH_ONLY', () => {
     const trust = deriveTrustTierFromSignals({
-      verificationStatus: 'PENDING',
+      verificationStatus: 'VERIFIED',
       hasValidSignature: false,
       hasValidAttestation: false,
     });
 
-    expect(trust.level).toBe('BROWSER_UNATTESTED');
+    expect(trust.level).toBe('BROWSER_HASH_ONLY');
     expect(trust.equivalentToNative).toBe(false);
   });
 
@@ -42,5 +42,15 @@ describe('trustTier', () => {
 
     expect(trust.level).toBe('DEVICE_SIGNED');
     expect(trust.equivalentToNative).toBe(false);
+  });
+
+  it('derives browser hash-only trust from verified captures without signature checks', () => {
+    const trust = deriveTrustTierFromChecks('VERIFIED', [
+      { checkName: 'hash_integrity', passed: true },
+      { checkName: 'device_signature', passed: false },
+    ]);
+
+    expect(trust.level).toBe('BROWSER_HASH_ONLY');
+    expect(trust.label.toLowerCase()).toContain('hash-only');
   });
 });

@@ -102,7 +102,7 @@ describe('POST /api/v1/captures', () => {
     expect(res.body.error).toContain('Hash mismatch');
   });
 
-  it('returns 201 for valid upload without signature (PENDING)', async () => {
+  it('stores valid hash-only uploads as VERIFIED with browser_hash_only trust', async () => {
     const { userId } = mockAuthenticatedUser();
     const jpegBuf = makeJpegBuffer();
     const hash = hashBuffer(jpegBuf);
@@ -119,7 +119,7 @@ describe('POST /api/v1/captures', () => {
       capturedAt: now,
       uploadedAt: now,
       verified: true,
-      verificationStatus: 'PENDING',
+      verificationStatus: 'VERIFIED',
       latitude: null,
       longitude: null,
       deviceId: null,
@@ -138,9 +138,17 @@ describe('POST /api/v1/captures', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.capture.id).toBe('cap-new');
+    expect(res.body.capture.verified).toBe(true);
+    expect(res.body.capture.verification_status).toBe('verified');
     expect(res.body.verification_result).toBeDefined();
-    expect(res.body.trust.level).toBe('browser_unattested');
+    expect(res.body.trust.level).toBe('browser_hash_only');
     expect(res.body.trust.label).toContain('Browser');
+    expect(prismaMock.capture.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        verified: true,
+        verificationStatus: 'VERIFIED',
+      }),
+    }));
   });
 
   it('returns 401 without auth', async () => {
@@ -190,6 +198,8 @@ describe('GET /api/v1/captures', () => {
     expect(res.body.captures).toHaveLength(1);
     expect(res.body.total).toBe(1);
     expect(res.body.has_more).toBe(false);
+    expect(res.body.captures[0].trust).toBeDefined();
+    expect(res.body.captures[0].trust.level).toBe('browser_hash_only');
   });
 
   it('returns empty list when no captures', async () => {
@@ -237,6 +247,7 @@ describe('GET /api/v1/captures/:id', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.capture.id).toBe(captureId);
+    expect(res.body.capture.trust).toBeDefined();
   });
 
   it('returns 400 for invalid UUID', async () => {
