@@ -358,21 +358,37 @@ function renderVerificationPage(data: VerificationPageData): string {
   const statusText = data.isVerified ? 'Verified' : 'Not Verified';
   const statusIcon = data.isVerified ? '&#x2713;' : '&#x2717;';
   const mediaType = data.isVideo ? 'Video' : 'Photo';
+  const pageTitle = data.isVerified
+    ? `${data.wordCode} — ProveIT Verified`
+    : `${data.wordCode} — ProveIT Not Verified`;
+  const socialTitle = data.isVerified
+    ? `${data.wordCode} — Verified by ProveIT`
+    : `${data.wordCode} — Not Verified by ProveIT`;
+  const socialDescription = data.isVerified
+    ? `This ${mediaType.toLowerCase()} has been cryptographically verified as authentic by ProveIT.`
+    : `This ${mediaType.toLowerCase()} did not pass ProveIT verification.`;
+  const twitterDescription = data.isVerified
+    ? `Cryptographically verified ${mediaType.toLowerCase()}.`
+    : `${mediaType} did not pass ProveIT verification.`;
+  const subtitleText = data.isVerified
+    ? `Cryptographically verified ${mediaType.toLowerCase()}`
+    : `${mediaType} failed verification checks`;
+  const mediaAltText = data.isVerified ? 'Verified capture' : 'Capture that did not pass verification';
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${escapeHtml(data.wordCode)} — ProveIT Verified</title>
-  <meta property="og:title" content="${escapeHtml(data.wordCode)} — Verified by ProveIT" />
-  <meta property="og:description" content="This ${mediaType.toLowerCase()} has been cryptographically verified as authentic by ProveIT." />
+  <title>${escapeHtml(pageTitle)}</title>
+  <meta property="og:title" content="${escapeHtml(socialTitle)}" />
+  <meta property="og:description" content="${escapeHtml(socialDescription)}" />
   <meta property="og:image" content="${escapeHtml(data.fileUrl)}" />
   <meta property="og:url" content="${config.appBaseUrl}/verify/${data.id}" />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="${escapeHtml(data.wordCode)} — Verified by ProveIT" />
-  <meta name="twitter:description" content="Cryptographically verified ${mediaType.toLowerCase()}." />
+  <meta name="twitter:title" content="${escapeHtml(socialTitle)}" />
+  <meta name="twitter:description" content="${escapeHtml(twitterDescription)}" />
   <meta name="twitter:image" content="${escapeHtml(data.fileUrl)}" />
   <style>
     ${sharedStyles()}
@@ -595,7 +611,7 @@ function renderVerificationPage(data: VerificationPageData): string {
       <div class="media-container">
         ${data.isVideo
           ? `<video controls><source src="${escapeHtml(data.fileUrl)}" type="video/quicktime"><source src="${escapeHtml(data.fileUrl)}" type="video/mp4">Your browser does not support video.</video>`
-          : `<img src="${escapeHtml(data.fileUrl)}" alt="Verified capture" />`
+          : `<img src="${escapeHtml(data.fileUrl)}" alt="${escapeHtml(mediaAltText)}" />`
         }
       </div>
 
@@ -606,7 +622,7 @@ function renderVerificationPage(data: VerificationPageData): string {
         </span>
 
         <div class="word-code">${escapeHtml(data.wordCode)}</div>
-        <div class="subtitle">Cryptographically verified ${mediaType.toLowerCase()}</div>
+        <div class="subtitle">${escapeHtml(subtitleText)}</div>
 
         <div class="details">
           ${data.capturedBy ? `

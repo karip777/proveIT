@@ -1,8 +1,9 @@
 import request from 'supertest';
 import { prismaMock } from '../helpers/mocks';
-import { createTestApp } from '../helpers/app';
+import { createPublicTestApp, createTestApp } from '../helpers/app';
 
 const app = createTestApp();
+const publicApp = createPublicTestApp();
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -170,5 +171,32 @@ describe('GET /api/v1/verify/:id', () => {
     expect(res.status).toBe(200);
     expect(res.body.verified).toBe(false);
     expect(res.body.verification_status).toBe('pending');
+  });
+});
+
+describe('GET /verify/:id', () => {
+  it('renders failed captures with not-verified metadata and copy', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        verified: false,
+        verificationStatus: 'FAILED',
+        blockchainStatus: 'FAILED',
+        blockchainTxHash: null,
+        blockchainBlockNum: null,
+        blockchainTimestamp: null,
+      })
+    );
+
+    const res = await request(publicApp).get(`/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('Not Verified');
+    expect(res.text).toContain('failed verification checks');
+    expect(res.text).toContain('ProveIT Not Verified');
+    expect(res.text).toContain('Not Verified by ProveIT');
+    expect(res.text).toContain('did not pass ProveIT verification');
+    expect(res.text).toContain('Capture that did not pass verification');
+    expect(res.text).not.toContain('Cryptographically verified photo');
+    expect(res.text).not.toContain('alt="Verified capture"');
   });
 });
