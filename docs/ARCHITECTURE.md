@@ -662,6 +662,8 @@ Apple Secure Enclave (hardware root of trust)
 4. Fetch current ECS task definition → update image → register new revision
 5. `aws ecs update-service` with new revision → `wait services-stable`
 
+One-time AWS/GitHub bootstrap is handled by [`infra/setup-github-actions-deploy.sh`](../infra/setup-github-actions-deploy.sh), which creates the IAM OIDC provider, deploy role, inline policy, and repo secret wiring.
+
 ### Local Deploy (`deploy.sh`)
 Same flow but uses AWS CLI profile authentication instead of OIDC.
 

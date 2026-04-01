@@ -207,6 +207,9 @@ cd backend && npx prisma studio
 # Deploy to AWS ECS
 cd backend && bash deploy.sh
 
+# Bootstrap GitHub Actions AWS deploy access
+AWS_PROFILE=proveit ./infra/setup-github-actions-deploy.sh
+
 # Run database migrations
 cd backend && npx prisma migrate dev
 
@@ -223,6 +226,21 @@ cd backend && npm run build && npm start
 - [Blockchain Details](docs/BLOCKCHAIN.md)
 - [Security Model](docs/SECURITY.md)
 - [Setup Guide](docs/SETUP.md)
+
+## Production Deploy Bootstrap
+
+`main` deploys automatically through GitHub Actions and AWS OIDC role assumption. The one-time AWS/GitHub bootstrap is codified in:
+
+```bash
+AWS_PROFILE=proveit ./infra/setup-github-actions-deploy.sh
+```
+
+That script creates or updates:
+- the AWS IAM OIDC provider for GitHub Actions
+- the `proveit-github-actions-deploy` role and inline ECR/ECS deploy policy
+- the `AWS_DEPLOY_ROLE_ARN` GitHub Actions secret for this repo
+
+By default it scopes trust to `karip777/proveIT` on `refs/heads/main`. Override `GITHUB_REPO`, `GITHUB_BRANCH`, `ROLE_NAME`, or `SET_GITHUB_SECRET=0` as needed.
 
 ---
 
