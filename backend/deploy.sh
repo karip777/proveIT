@@ -102,24 +102,45 @@ echo ""
 echo "→ Fetching current task definition..."
 TASK_FAMILY="proveit-backend"
 
-CURRENT_TASK=$(aws ecs describe-task-definition \
+CURRENT_TASK_FILE="/tmp/proveit-current-task.json"
+NEW_TASK_FILE="/tmp/proveit-new-task.json"
+
+aws ecs describe-task-definition \
   --region "$AWS_REGION" "${PROFILE_FLAG[@]}" \
   --task-definition "$TASK_FAMILY" \
   --query 'taskDefinition' \
-  --output json)
+  --output json > "$CURRENT_TASK_FILE"
 
-NEW_TASK=$(echo "$CURRENT_TASK" | python3 -c "
-import sys, json
-td = json.load(sys.stdin)
+python3 -c "
+import json
+
+with open('$CURRENT_TASK_FILE', 'r', encoding='utf-8') as infile:
+    td = json.load(infile)
+
 td['containerDefinitions'][0]['image'] = '${FULL_IMAGE}'
-out = {k: td[k] for k in ('family','taskRoleArn','executionRoleArn','networkMode',
-  'containerDefinitions','requiresCompatibilities','cpu','memory','runtimePlatform') if k in td}
-json.dump(out, sys.stdout)
-")
+out = {
+    k: td[k]
+    for k in (
+        'family',
+        'taskRoleArn',
+        'executionRoleArn',
+        'networkMode',
+        'containerDefinitions',
+        'requiresCompatibilities',
+        'cpu',
+        'memory',
+        'runtimePlatform',
+    )
+    if k in td
+}
 
-REVISION=$(echo "$NEW_TASK" | aws ecs register-task-definition \
+with open('$NEW_TASK_FILE', 'w', encoding='utf-8') as outfile:
+    json.dump(out, outfile)
+"
+
+REVISION=$(aws ecs register-task-definition \
   --region "$AWS_REGION" "${PROFILE_FLAG[@]}" \
-  --cli-input-json file:///dev/stdin \
+  --cli-input-json "file://${NEW_TASK_FILE}" \
   --query 'taskDefinition.revision' \
   --output text)
 

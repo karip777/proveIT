@@ -19,8 +19,8 @@ env:
   TASK_FAMILY: proveit-backend
 
 jobs:
-  test:
-    name: Test
+  verify:
+    name: Verify
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -34,11 +34,13 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - run: npm run lint
       - run: npm test -- --forceExit
 
   deploy:
     name: Build & Deploy
-    needs: test
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -74,17 +76,23 @@ jobs:
           docker push $ECR_REGISTRY/$ECR_REPO:latest
           echo "image=$ECR_REGISTRY/$ECR_REPO:$IMAGE_TAG" >> $GITHUB_OUTPUT
 
+      - name: Fetch current ECS task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition "$TASK_FAMILY" \
+            --query 'taskDefinition' \
+            --output json > /tmp/current-task-def.json
+
       - name: Update ECS task definition
         id: task-def
         run: |
-          CURRENT=$(aws ecs describe-task-definition --task-definition $TASK_FAMILY --query 'taskDefinition' --output json)
-          NEW=$(echo "$CURRENT" | jq --arg IMG "${{ steps.build.outputs.image }}" \
+          jq --arg IMG "${{ steps.build.outputs.image }}" \
             '.containerDefinitions[0].image = $IMG | {
               family, taskRoleArn, executionRoleArn, networkMode,
               containerDefinitions, requiresCompatibilities, cpu, memory,
               runtimePlatform
-            }')
-          echo "$NEW" > /tmp/task-def.json
+            }' /tmp/current-task-def.json > /tmp/task-def.json
+          jq empty /tmp/task-def.json
           REVISION=$(aws ecs register-task-definition --cli-input-json file:///tmp/task-def.json --query 'taskDefinition.revision' --output text)
           echo "revision=$REVISION" >> $GITHUB_OUTPUT
 

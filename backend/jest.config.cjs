@@ -1,6 +1,5 @@
-import type { Config } from 'jest';
-
-const config: Config = {
+/** @type {import('jest').Config} */
+module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
   roots: ['<rootDir>/src'],
@@ -15,5 +14,3 @@ const config: Config = {
   coverageDirectory: 'coverage',
   setupFiles: ['./src/__tests__/helpers/setup.ts'],
 };
-
-export default config;
