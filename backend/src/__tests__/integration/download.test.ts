@@ -55,4 +55,27 @@ describe('GET /download/:id', () => {
     expect(res.status).toBe(403);
     expect(res.text).toContain('Only verified captures can be downloaded');
   });
+
+  it('uses the real file extension in the download filename', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue({
+      id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      filePath: 'captures/test.png',
+      mimeType: 'image/png',
+      fileHash: 'a'.repeat(64),
+      verified: true,
+      verificationStatus: 'VERIFIED',
+      hiddenAt: null,
+    });
+
+    const res = await request(app).get('/download/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+
+    expect(res.status).toBe(302);
+    expect(getSignedUrl).toHaveBeenCalledWith(
+      'captures/test.png',
+      300,
+      expect.objectContaining({
+        download: expect.stringMatching(/^ProveIT-.*\.png$/),
+      }),
+    );
+  });
 });

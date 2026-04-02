@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { prismaMock, mockAuthenticatedUser } from '../helpers/mocks';
 import { createTestApp } from '../helpers/app';
 import { isC2PAEnabled, signAsset } from '../../services/c2pa';
-import { uploadFile } from '../../lib/storage';
+import { uploadFile, getCaptureFilePath } from '../../lib/storage';
 import { config } from '../../config';
 
 const app = createTestApp();
@@ -24,12 +24,24 @@ function makeJpegBuffer(): Buffer {
   return Buffer.concat([header, padding]);
 }
 
-function makeMp4Buffer(): Buffer {
-  const buffer = Buffer.alloc(32);
-  buffer.writeUInt32BE(24, 0);
-  buffer.write('ftyp', 4, 'ascii');
-  buffer.write('isom', 8, 'ascii');
-  return buffer;
+function makePngBuffer(): Buffer {
+  const header = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+  const padding = Buffer.alloc(64);
+  return Buffer.concat([header, padding]);
+}
+
+function makeMp4Buffer(brand = 'isom'): Buffer {
+  return Buffer.concat([
+    Buffer.from([
+      0x00, 0x00, 0x00, 0x18,
+      0x66, 0x74, 0x79, 0x70,
+      brand.charCodeAt(0), brand.charCodeAt(1), brand.charCodeAt(2), brand.charCodeAt(3),
+      0x00, 0x00, 0x02, 0x00,
+      brand.charCodeAt(0), brand.charCodeAt(1), brand.charCodeAt(2), brand.charCodeAt(3),
+      0x6D, 0x70, 0x34, 0x31,
+    ]),
+    Buffer.alloc(64),
+  ]);
 }
 
 function hashBuffer(buf: Buffer): string {
@@ -172,6 +184,44 @@ describe('POST /api/v1/captures', () => {
     }));
   });
 
+  it('preserves png uploads with a png storage path', async () => {
+    const { userId } = mockAuthenticatedUser();
+    const pngBuf = makePngBuffer();
+    const hash = hashBuffer(pngBuf);
+    const now = new Date();
+
+    prismaMock.device.findFirst.mockResolvedValue(null);
+    prismaMock.capture.create.mockResolvedValue({
+      id: 'cap-png',
+      userId,
+      filePath: `captures/${userId}/cap-png.png`,
+      fileHash: hash,
+      fileSize: pngBuf.length,
+      mimeType: 'image/png',
+      capturedAt: now,
+      uploadedAt: now,
+      verified: true,
+      verificationStatus: 'VERIFIED',
+      latitude: null,
+      longitude: null,
+      deviceId: null,
+      device: null,
+    });
+    prismaMock.verificationLog.createMany.mockResolvedValue({ count: 1 });
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', pngBuf, {
+        filename: 'test.png',
+        contentType: 'image/png',
+      })
+      .field('metadata', JSON.stringify({ client_hash: hash }));
+
+    expect(res.status).toBe(201);
+    expect(getCaptureFilePath).toHaveBeenCalledWith(userId, expect.any(String), 'png');
+  });
+
   it('signs verified video uploads with C2PA and preserves the original file for hash-matching downloads', async () => {
     const { userId } = mockAuthenticatedUser();
     const videoBuf = makeMp4Buffer();
@@ -220,6 +270,7 @@ describe('POST /api/v1/captures', () => {
     expect(res.body.capture.verified).toBe(true);
     expect(res.body.capture.mime_type).toBe('video/mp4');
     expect(res.body.c2pa.enabled).toBe(true);
+    expect(getCaptureFilePath).toHaveBeenCalledWith(userId, expect.any(String), 'mp4');
     expect(signAssetMock).toHaveBeenCalledWith(expect.objectContaining({
       assetBuffer: videoBuf,
       mimeType: 'video/mp4',

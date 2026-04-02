@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 @testable import ProveIT_IOS
 
 final class CaptureModelTests: XCTestCase {
@@ -159,6 +160,14 @@ final class CaptureModelTests: XCTestCase {
         let a = makeCapture(id: "id-1")
         let b = makeCapture(id: "id-2")
         XCTAssertNotEqual(a, b)
+    }
+
+    func testCameraManagerDefaultsFlashOff() async {
+        let flashMode = await MainActor.run {
+            CameraManager().flashMode
+        }
+
+        XCTAssertEqual(flashMode, AVCaptureDevice.FlashMode.off)
     }
 
     // MARK: - Helpers

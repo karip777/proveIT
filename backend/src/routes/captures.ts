@@ -16,7 +16,7 @@ import { uniqueThreeWordCode } from '../lib/hashWordMapper';
 import { blockchainService } from '../services/blockchain';
 import { computePerceptualHash } from '../services/imageFingerprint';
 import { deriveTrustTierFromEvidence, deriveTrustTierFromSignals, toPublicTrustTier, TrustCheck } from '../lib/trustTier';
-import { getFileExtensionForMimeType } from '../lib/media';
+import { ALLOWED_CAPTURE_MIME_TYPES, getFileExtensionForMimeType } from '../lib/media';
 
 export const capturesRouter = Router();
 
@@ -51,17 +51,6 @@ const captureListQuerySchema = z.object({
     }, z.number().int().min(1).max(100)),
   }).catchall(z.unknown()),
 });
-
-const ALLOWED_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/heic',
-  'image/heif',
-  'image/webp',
-  'video/mp4',
-  'video/quicktime',
-  'video/mov',
-]);
 
 /**
  * Validate the actual file content matches the claimed MIME type using magic bytes.
@@ -140,7 +129,7 @@ const upload = multer({
     files: 1,
   },
   fileFilter: (_req, file, cb) => {
-    if (ALLOWED_MIME_TYPES.has(file.mimetype)) {
+    if (ALLOWED_CAPTURE_MIME_TYPES.has(file.mimetype)) {
       cb(null, true);
     } else {
       cb(new Error('Only JPEG, PNG, HEIC, WebP images and MP4/MOV videos are allowed'));

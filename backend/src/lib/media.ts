@@ -15,5 +15,5 @@ export function getFileExtensionForMimeType(
   mimeType: string,
   fallback = 'bin',
 ): string {
-  return MIME_TYPE_TO_EXTENSION[mimeType] || fallback;
+  return MIME_TYPE_TO_EXTENSION[mimeType.toLowerCase()] || fallback;
 }

@@ -33,7 +33,7 @@ final class CameraManager: NSObject, ObservableObject {
     @Published private(set) var isCapturing = false
     @Published private(set) var capturedImage: UIImage?
     @Published private(set) var error: CameraError?
-    @Published var flashMode: AVCaptureDevice.FlashMode = .auto
+    @Published var flashMode: AVCaptureDevice.FlashMode = .off
     @Published var cameraPosition: AVCaptureDevice.Position = .back
     @Published var captureMode: CaptureMode = .photo
     
