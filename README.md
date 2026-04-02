@@ -114,6 +114,55 @@ open "ProveIT IOS/ProveIT IOS.xcodeproj"
 
 Build and run on your iPhone while `./scripts/ios-dev-up.sh` stays running in another terminal.
 
+### 4. One-time Android setup
+
+Run the Android setup wrapper from the repo root:
+
+```bash
+./scripts/android-dev-setup.sh
+```
+
+By default this configures the Android emulator to talk to the local backend at `http://10.0.2.2:3000/api/v1`.
+
+If you want to point Android at a different backend URL, override it when you run the setup script:
+
+```bash
+./scripts/android-dev-setup.sh --api-base-url https://your-host.example.com/api/v1
+```
+
+What the wrapper does:
+
+1. Ensures Homebrew `openjdk@17` is installed
+2. Ensures Homebrew `android-commandlinetools` is installed
+3. Accepts Android SDK licenses
+4. Installs the required SDK packages
+5. Writes `android/local.properties` with:
+   - `sdk.dir`
+   - `proveit.apiBaseUrl`
+
+The debug Android app reads its local API base URL from `android/local.properties` first, then from the `PROVEIT_ANDROID_API_BASE_URL` environment variable, and finally falls back to `http://10.0.2.2:3000/api/v1`.
+
+### 5. Run Android tests
+
+```bash
+./scripts/android-test.sh
+```
+
+Optional flags:
+
+```bash
+./scripts/android-test.sh --clean
+./scripts/android-test.sh --assemble
+```
+
+### 6. Run the Android app
+
+```bash
+open -a "Android Studio" android
+```
+
+Then build/run the debug app on an emulator or connected device. For emulator testing, keep the backend running locally and use the default `10.0.2.2` debug API URL. For a physical Android device, prefer an HTTPS backend URL and write it with `./scripts/android-dev-setup.sh --api-base-url ...`.
+
 ### Environment Variables
 
 See `backend/.env.example` for all available configuration. Key variables:
@@ -210,6 +259,12 @@ cd backend && npm run dev
 
 # Start the iOS developer workflow (backend HTTPS + tunnel + local iOS config)
 ./scripts/ios-dev-up.sh
+
+# One-time Android local setup (JDK + SDK + local.properties)
+./scripts/android-dev-setup.sh
+
+# Run Android unit tests
+./scripts/android-test.sh
 
 # Open Prisma Studio (visual database browser)
 cd backend && npx prisma studio

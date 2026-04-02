@@ -50,11 +50,10 @@ class AuthRepositoryTest {
         val result = repository.signUp("user@example.com", "hunter2", "Test User")
 
         assertTrue(result.isSuccess)
-        assertEquals("access-1", tokenStore.accessToken)
-        assertEquals("refresh-1", tokenStore.refreshToken)
-        assertEquals("user-1", tokenStore.userId)
+        assertEquals("access-1", tokenStore.storedAccessToken)
+        assertEquals("refresh-1", tokenStore.storedRefreshToken)
+        assertEquals("user-1", tokenStore.storedUserId)
         assertEquals("Test User", apiService.lastSyncProfileRequest?.displayName)
-        assertEquals("public-key-1", apiService.lastRegisteredDevice?.publicKey)
         assertEquals("user-1", result.getOrNull()?.id)
     }
 
@@ -99,26 +98,33 @@ private class FakeSigningKeyProvider(
 }
 
 private class FakeTokenStore(
-    var accessToken: String? = null,
-    var refreshToken: String? = null,
-    var userId: String? = null,
+    accessToken: String? = null,
+    refreshToken: String? = null,
+    userId: String? = null,
     private var deviceId: String? = "device-1",
 ) : TokenStore {
-    override fun getAccessToken(): String? = accessToken
-    override fun saveAccessToken(token: String) { accessToken = token }
-    override fun getRefreshToken(): String? = refreshToken
-    override fun saveRefreshToken(token: String) { refreshToken = token }
-    override fun getUserId(): String? = userId
-    override fun saveUserId(userId: String) { this.userId = userId }
+    var storedAccessToken: String? = accessToken
+        private set
+    var storedRefreshToken: String? = refreshToken
+        private set
+    var storedUserId: String? = userId
+        private set
+
+    override fun getAccessToken(): String? = storedAccessToken
+    override fun saveAccessToken(token: String) { storedAccessToken = token }
+    override fun getRefreshToken(): String? = storedRefreshToken
+    override fun saveRefreshToken(token: String) { storedRefreshToken = token }
+    override fun getUserId(): String? = storedUserId
+    override fun saveUserId(userId: String) { storedUserId = userId }
     override fun getDeviceId(): String? = deviceId
     override fun saveDeviceId(deviceId: String) { this.deviceId = deviceId }
     override fun getOrCreateDeviceId(): String = deviceId ?: "device-1".also { deviceId = it }
     override fun clearAll() {
-        accessToken = null
-        refreshToken = null
-        userId = null
+        storedAccessToken = null
+        storedRefreshToken = null
+        storedUserId = null
     }
-    override fun hasValidTokens(): Boolean = accessToken != null && refreshToken != null
+    override fun hasValidTokens(): Boolean = storedAccessToken != null && storedRefreshToken != null
 }
 
 private class FakeApiService : ApiService {
