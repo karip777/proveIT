@@ -90,7 +90,7 @@ usersRouter.get('/me', async (req, res, next) => {
     // Get stats
     const [captureCount, verifiedCount] = await Promise.all([
       prisma.capture.count({ where: { userId } }),
-      prisma.capture.count({ where: { userId, verified: true } }),
+      prisma.capture.count({ where: { userId, verificationStatus: 'VERIFIED' } }),
     ]);
     
     res.json({
@@ -338,7 +338,7 @@ usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res,
 
     // Fetch unverified capture file paths so we can delete their storage files
     const unverifiedCaptures = await prisma.capture.findMany({
-      where: { userId, verified: false },
+      where: { userId, verificationStatus: { not: 'VERIFIED' } },
       select: { filePath: true },
     });
 
@@ -352,10 +352,10 @@ usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res,
 
     await prisma.$transaction([
       // Hard-delete unverified captures — files already removed above
-      prisma.capture.deleteMany({ where: { userId, verified: false } }),
+      prisma.capture.deleteMany({ where: { userId, verificationStatus: { not: 'VERIFIED' } } }),
       // Orphan verified captures — proof stays public, person is gone
       prisma.capture.updateMany({
-        where: { userId, verified: true },
+        where: { userId, verificationStatus: 'VERIFIED' },
         data: { userId: null, showAttribution: false, perceptualHash: null, deviceId: null },
       }),
       // Wipe profile PII, soft-delete for audit trail

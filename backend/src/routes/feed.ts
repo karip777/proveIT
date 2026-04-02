@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { getDisplayUrl, getDisplayUrls } from '../lib/storage';
 import { isValidUuid } from '../lib/errors';
 import { validateRequest } from '../middleware/validation';
+import { deriveTrustTierFromChecks, TrustCheck, toPublicTrustTier } from '../lib/trustTier';
 
 export const feedRouter = Router();
 
@@ -38,6 +39,7 @@ interface CaptureWithProfile {
   deviceId: string | null;
   device?: { deviceName: string | null } | null;
   profile?: { id: string; displayName: string | null; avatarUrl: string | null; isAnonymous: boolean } | null;
+  verificationLog?: TrustCheck[] | null;
 }
 
 /**
@@ -49,6 +51,9 @@ function reduceGpsPrecision(val: number | null): number | null {
 }
 
 function formatFeedCapture(capture: CaptureWithProfile, displayUrl?: string) {
+  const verified = capture.verificationStatus === 'VERIFIED';
+  const trustTier = deriveTrustTierFromChecks(capture.verificationStatus, capture.verificationLog ?? []);
+
   return {
     id: capture.id,
     file_url: displayUrl ?? '',
@@ -57,10 +62,11 @@ function formatFeedCapture(capture: CaptureWithProfile, displayUrl?: string) {
     mime_type: capture.mimeType,
     captured_at: capture.capturedAt.toISOString(),
     uploaded_at: capture.uploadedAt.toISOString(),
-    verified: capture.verified,
+    verified,
     verification_status: capture.verificationStatus.toLowerCase(),
     latitude: reduceGpsPrecision(capture.latitude),
     longitude: reduceGpsPrecision(capture.longitude),
+    trust: toPublicTrustTier(trustTier),
     user: (capture.profile && !capture.profile.isAnonymous) ? {
       display_name: capture.profile.displayName,
       avatar_url: capture.profile.avatarUrl,
@@ -78,7 +84,7 @@ feedRouter.get('/', validateRequest(feedQuerySchema), async (req, res, next) => 
     const skip = (page - 1) * limit;
     
     const feedWhere = {
-      verified: true,
+      verificationStatus: 'VERIFIED' as const,
       hiddenAt: null,
       OR: [
         { profile: { is: null } },
@@ -95,6 +101,14 @@ feedRouter.get('/', validateRequest(feedQuerySchema), async (req, res, next) => 
           },
           profile: {
             select: { id: true, displayName: true, avatarUrl: true, isAnonymous: true },
+          },
+          verificationLog: {
+            orderBy: { checkedAt: 'desc' },
+            take: 10,
+            select: {
+              checkName: true,
+              passed: true,
+            },
           },
         },
         orderBy: { capturedAt: 'desc' },
@@ -137,7 +151,7 @@ feedRouter.get('/:id', async (req, res, next) => {
     const capture = await prisma.capture.findFirst({
       where: {
         id: req.params.id,
-        verified: true,
+        verificationStatus: 'VERIFIED',
         hiddenAt: null,
         OR: [
           { profile: { is: null } },
@@ -150,6 +164,14 @@ feedRouter.get('/:id', async (req, res, next) => {
         },
         profile: {
           select: { id: true, displayName: true, avatarUrl: true, isAnonymous: true },
+        },
+        verificationLog: {
+          orderBy: { checkedAt: 'desc' },
+          take: 10,
+          select: {
+            checkName: true,
+            passed: true,
+          },
         },
       },
     });

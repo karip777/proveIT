@@ -15,7 +15,7 @@ import { verifyAssertion } from '../services/appAttest';
 import { uniqueThreeWordCode } from '../lib/hashWordMapper';
 import { blockchainService } from '../services/blockchain';
 import { computePerceptualHash } from '../services/imageFingerprint';
-import { deriveTrustTierFromSignals, toPublicTrustTier } from '../lib/trustTier';
+import { deriveTrustTierFromEvidence, deriveTrustTierFromSignals, toPublicTrustTier, TrustCheck } from '../lib/trustTier';
 
 export const capturesRouter = Router();
 
@@ -163,15 +163,24 @@ interface CaptureRecord {
   latitude: number | null;
   longitude: number | null;
   deviceId: string | null;
+  signatureAlgorithm?: string | null;
   device?: { deviceName: string | null } | null;
   perceptualHash?: string | null;
   blockchainEnabled?: boolean;
   blockchainStatus?: string;
   blockchainTxHash?: string | null;
   blockchainNetwork?: string | null;
+  verificationLog?: TrustCheck[] | null;
 }
 
 async function formatCapture(capture: CaptureRecord, displayUrl?: string) {
+  const verified = capture.verificationStatus === 'VERIFIED';
+  const trustTier = deriveTrustTierFromEvidence({
+    verificationStatus: capture.verificationStatus,
+    signatureAlgorithm: capture.signatureAlgorithm,
+    checks: capture.verificationLog ?? [],
+  });
+
   const formatted: Record<string, unknown> = {
     id: capture.id,
     user_id: capture.userId,
@@ -181,13 +190,14 @@ async function formatCapture(capture: CaptureRecord, displayUrl?: string) {
     mime_type: capture.mimeType,
     captured_at: capture.capturedAt.toISOString(),
     uploaded_at: capture.uploadedAt.toISOString(),
-    verified: capture.verified,
+    verified,
     verification_status: capture.verificationStatus.toLowerCase(),
     latitude: capture.latitude,
     longitude: capture.longitude,
     device_id: capture.deviceId,
     device_name: capture.device?.deviceName || null,
     perceptual_hash: capture.perceptualHash || null,
+    trust: toPublicTrustTier(trustTier),
   };
 
   if (capture.blockchainEnabled !== undefined) {
@@ -424,20 +434,13 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     }
 
     // Determine verification status:
-    //  VERIFIED — file hash matches AND device signature is cryptographically valid
-    //             (the ECDSA-signed imageHash binds the device to this exact file)
-    //  PENDING  — file hash matches but no valid device signature (device not registered,
-    //             or signature missing); awaits further trust signals (e.g. C2PA)
-    //  FAILED   — file was tampered with in transit (client_hash mismatch), OR a signature
-    //             was provided but the signed imageHash doesn't match the received file
+    //  VERIFIED — final integrity checks passed, with trust determined separately
+    //  FAILED   — hash mismatch or an attempted signature proof was invalid
+    //  PENDING  — reserved for truly incomplete processing paths
     const signatureAttempted = !!(clientSignature && clientDeviceId && signedMetadataRaw);
-    const hashBindingFailed = signatureAttempted && !signatureValid
-      && checks.some((c) => c.name === 'signature_hash_bind' && !c.passed);
-
-    const verified = hashMatch && !hashBindingFailed;
-    const verificationStatus = !hashMatch || hashBindingFailed
-      ? 'FAILED'
-      : (signatureValid ? 'VERIFIED' : 'PENDING');
+    const signatureFailed = signatureAttempted && !signatureValid;
+    const verificationStatus = !hashMatch || signatureFailed ? 'FAILED' : 'VERIFIED';
+    const verified = verificationStatus === 'VERIFIED';
     const trustTier = deriveTrustTierFromSignals({
       verificationStatus,
       hasValidSignature: signatureValid,
@@ -624,7 +627,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       },
       message: verified
         ? (c2paEnabled ? 'Upload, verification, and C2PA signing successful' : 'Upload and verification successful')
-        : 'Upload successful, verification pending (no valid signature)',
+        : 'Upload completed, but verification failed',
     });
   } catch (error) {
     if (config.nodeEnv === 'development') {
@@ -646,7 +649,17 @@ capturesRouter.get('/', validateRequest(captureListQuerySchema), async (req, res
     const [captures, total] = await Promise.all([
       prisma.capture.findMany({
         where: { userId: req.user!.id },
-        include: { device: true },
+        include: {
+          device: true,
+          verificationLog: {
+            orderBy: { checkedAt: 'desc' },
+            take: 10,
+            select: {
+              checkName: true,
+              passed: true,
+            },
+          },
+        },
         orderBy: { capturedAt: 'desc' },
         skip,
         take: limit,
@@ -747,7 +760,17 @@ capturesRouter.get('/:id', async (req, res, next) => {
         id: req.params.id,
         userId: req.user!.id,
       },
-      include: { device: true },
+      include: {
+        device: true,
+        verificationLog: {
+          orderBy: { checkedAt: 'desc' },
+          take: 10,
+          select: {
+            checkName: true,
+            passed: true,
+          },
+        },
+      },
     });
     
     if (!capture) {
@@ -781,7 +804,7 @@ capturesRouter.delete('/:id', async (req, res, next) => {
       throw new ApiError(404, 'Capture not found');
     }
     
-    if (capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING') {
+    if (capture.verificationStatus === 'VERIFIED') {
       throw new ApiError(403, 'Verified captures are immutable and cannot be deleted');
     }
     

@@ -224,6 +224,16 @@ app.use(errorHandler);
 async function onServerStarted(protocol: 'http' | 'https'): Promise<void> {
   console.log(`ProveIT API running on ${protocol}://0.0.0.0:${config.port} [${config.nodeEnv}]`);
 
+  try {
+    const { backfillLegacyVerifiedPendingCaptures } = await import('./services/verificationStatusBackfill');
+    const backfilled = await backfillLegacyVerifiedPendingCaptures();
+    if (backfilled > 0) {
+      console.log(`Promoted ${backfilled} legacy pending capture(s) to VERIFIED`);
+    }
+  } catch (e) {
+    console.warn('verification status backfill skipped:', e);
+  }
+
   // Backfill wordCode for captures that pre-date the column
   try {
     const { threeWordCode } = await import('./lib/hashWordMapper');

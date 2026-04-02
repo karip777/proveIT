@@ -124,7 +124,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (uuidRegex.test(rawQuery)) {
       const exists = await prisma.capture.findFirst({
-        where: { id: rawQuery, ...visibleFilter },
+        where: { id: rawQuery, verificationStatus: 'VERIFIED', ...visibleFilter },
         select: { id: true },
       });
       if (exists) {
@@ -141,7 +141,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
     );
     if (urlMatch) {
       const exists = await prisma.capture.findFirst({
-        where: { id: urlMatch[1], ...visibleFilter },
+        where: { id: urlMatch[1], verificationStatus: 'VERIFIED', ...visibleFilter },
         select: { id: true },
       });
       if (exists) {
@@ -161,7 +161,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
       const match = await prisma.capture.findFirst({
         where: {
           wordCode: normalised,
-          verificationStatus: { in: ['VERIFIED', 'PENDING'] },
+          verificationStatus: 'VERIFIED',
           ...visibleFilter,
         },
         select: { id: true },
@@ -177,7 +177,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
       const fallback = await prisma.capture.findFirst({
         where: {
           wordCode: null,
-          verificationStatus: { in: ['VERIFIED', 'PENDING'] },
+          verificationStatus: 'VERIFIED',
           ...visibleFilter,
         },
         select: { id: true, fileHash: true },
@@ -186,7 +186,7 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
         const allLegacy = await prisma.capture.findMany({
           where: {
             wordCode: null,
-            verificationStatus: { in: ['VERIFIED', 'PENDING'] },
+            verificationStatus: 'VERIFIED',
             ...visibleFilter,
           },
           select: { id: true, fileHash: true },
@@ -205,7 +205,11 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
     const hexRegex = /^[0-9a-f]{12,64}$/i;
     if (hexRegex.test(rawQuery)) {
       const capture = await prisma.capture.findFirst({
-        where: { fileHash: { startsWith: rawQuery.toLowerCase() }, ...visibleFilter },
+        where: {
+          fileHash: { startsWith: rawQuery.toLowerCase() },
+          verificationStatus: 'VERIFIED',
+          ...visibleFilter,
+        },
         select: { id: true },
       });
       if (capture) {

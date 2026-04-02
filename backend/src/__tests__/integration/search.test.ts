@@ -90,8 +90,14 @@ describe('POST /api/v1/search/by-image', () => {
     expect(res.body.match_count).toBe(2);
     expect(res.body.matches[0].id).toBe('cap-1');
     expect(res.body.matches[0].distance).toBe(0);
+    expect(res.body.matches[0].trust).toBeDefined();
     expect(res.body.matches[1].id).toBe('cap-2');
     expect(res.body.matches[1].distance).toBe(1);
+    expect(prismaMock.capture.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        verificationStatus: 'VERIFIED',
+      }),
+    }));
   });
 
   it('excludes captures from suspended users', async () => {

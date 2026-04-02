@@ -1,7 +1,7 @@
 export type TrustTierLevel =
   | 'DEVICE_ATTESTED'
   | 'DEVICE_SIGNED'
-  | 'BROWSER_UNATTESTED'
+  | 'BROWSER_HASH_ONLY'
   | 'UNVERIFIED';
 
 export interface TrustTier {
@@ -24,10 +24,10 @@ const TRUST_TIERS: Record<TrustTierLevel, TrustTier> = {
     description: 'Valid device signature was verified, but attestation proof is missing.',
     equivalentToNative: false,
   },
-  BROWSER_UNATTESTED: {
-    level: 'BROWSER_UNATTESTED',
-    label: 'Browser Upload (Lower Trust Tier)',
-    description: 'Uploaded via browser without native device attestation guarantees.',
+  BROWSER_HASH_ONLY: {
+    level: 'BROWSER_HASH_ONLY',
+    label: 'Browser Upload (Hash-Only)',
+    description: 'Uploaded via browser with hash verification, but without native device signing or attestation.',
     equivalentToNative: false,
   },
   UNVERIFIED: {
@@ -57,10 +57,10 @@ export function deriveTrustTierFromSignals(input: {
     return TRUST_TIERS.DEVICE_SIGNED;
   }
 
-  return TRUST_TIERS.BROWSER_UNATTESTED;
+  return TRUST_TIERS.BROWSER_HASH_ONLY;
 }
 
-interface TrustCheck {
+export interface TrustCheck {
   checkName?: string;
   name?: string;
   check?: string;
@@ -85,6 +85,22 @@ export function deriveTrustTierFromChecks(
     verificationStatus,
     hasValidSignature: hasSignature,
     hasValidAttestation: hasAttestation,
+  });
+}
+
+export function deriveTrustTierFromEvidence(input: {
+  verificationStatus: string;
+  signatureAlgorithm?: string | null;
+  checks?: TrustCheck[] | null;
+}): TrustTier {
+  if (input.checks && input.checks.length > 0) {
+    return deriveTrustTierFromChecks(input.verificationStatus, input.checks);
+  }
+
+  return deriveTrustTierFromSignals({
+    verificationStatus: input.verificationStatus,
+    hasValidSignature: !!input.signatureAlgorithm && input.signatureAlgorithm.toLowerCase() !== 'none',
+    hasValidAttestation: false,
   });
 }
 

@@ -65,6 +65,8 @@ describe('GET /app/upload', () => {
     expect(res.status).toBe(200);
     const script = extractInlineScript(res.text);
     expect(script).toContain('handleVerifyAndSharePress');
+    expect(script).toContain('browser_hash_only');
+    expect(script).toContain('Hash-only');
     expect(() => new vm.Script(script)).not.toThrow();
   });
 

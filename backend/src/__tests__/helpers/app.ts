@@ -6,12 +6,13 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { usersRouter } from '../../routes/users';
 import { feedRouter } from '../../routes/feed';
-import { verifyApiRouter } from '../../routes/verify';
+import { downloadRouter, verifyApiRouter, verifyPageRouter } from '../../routes/verify';
 import { authRouter } from '../../routes/auth';
 import { capturesRouter } from '../../routes/captures';
 import { reportRouter, webReportRouter } from '../../routes/report';
 import { searchRouter } from '../../routes/search';
 import { adminRouter } from '../../routes/admin';
+import { websiteRouter } from '../../routes/website';
 import { errorHandler } from '../../middleware/errorHandler';
 
 export function createTestApp() {
@@ -29,6 +30,26 @@ export function createTestApp() {
   app.use('/report-content', webReportRouter);
   app.use('/api/v1/search', searchRouter);
   app.use('/api/v1/admin', adminRouter);
+
+  app.use(errorHandler);
+
+  return app;
+}
+
+export function createPublicTestApp() {
+  const app = express();
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
+  app.use(cookieParser());
+  app.use((_, res, next) => {
+    res.locals.cspNonce = 'test-csp-nonce';
+    next();
+  });
+
+  app.use('/api/v1/verify', verifyApiRouter);
+  app.use('/verify', verifyPageRouter);
+  app.use('/download', downloadRouter);
+  app.use('/', websiteRouter);
 
   app.use(errorHandler);
 
