@@ -12,15 +12,15 @@
 import fs from 'fs';
 import path from 'path';
 import { Builder, LocalSigner, Reader, createVerifySettings } from '@contentauth/c2pa-node';
-import type { Manifest } from '@contentauth/c2pa-types';
+import type { Ingredient, Manifest, ManifestStore } from '@contentauth/c2pa-types';
 import { config } from '../config';
 
 // ==================== Types ====================
 
 export interface C2PASigningOptions {
-  /** Raw image bytes (JPEG) */
-  imageBuffer: Buffer;
-  /** MIME type (e.g. "image/jpeg") */
+  /** Raw asset bytes */
+  assetBuffer: Buffer;
+  /** MIME type (e.g. "image/jpeg" or "video/mp4") */
   mimeType: string;
   /** Unique capture ID */
   captureId: string;
@@ -42,7 +42,7 @@ export interface C2PASigningOptions {
 }
 
 export interface C2PASigningResult {
-  /** The signed image buffer (JPEG with embedded C2PA manifest) */
+  /** The signed asset buffer with embedded C2PA manifest */
   signedBuffer: Buffer;
   /** SHA-256 hash of the C2PA manifest itself */
   manifestHash: string;
@@ -52,6 +52,12 @@ export interface C2PASigningResult {
   certIssuer: string;
   /** Timestamp when the manifest was signed */
   signedAt: Date;
+  /** Active manifest label after signing */
+  activeLabel?: string;
+  /** Parsed active manifest after signing */
+  activeManifest?: Manifest;
+  /** Ingredient list extracted from the active manifest */
+  ingredients?: Ingredient[];
 }
 
 export interface C2PAVerificationResult {
@@ -61,6 +67,8 @@ export interface C2PAVerificationResult {
   activeLabel?: string;
   /** Parsed manifest data */
   manifest?: Manifest;
+  /** Parsed manifest store */
+  manifestStore?: ManifestStore;
   /** Human-readable summary */
   summary: string;
   /** Error message if verification failed */
@@ -142,7 +150,7 @@ function createSigner(): LocalSigner {
   return LocalSigner.newSigner(
     creds.certificate,
     creds.privateKey,
-    'es256', // ECDSA P-256 / SHA-256 — required by the generated cert
+    'es256',
     tsaUrl,
   );
 }
@@ -150,22 +158,21 @@ function createSigner(): LocalSigner {
 // ==================== Public API ====================
 
 /**
- * Sign an image with a C2PA manifest.
+ * Sign a supported media asset with a C2PA manifest.
  *
  * This creates a Content Credential containing:
  * - Creative work assertion (author = "ProveIT")
  * - Action assertion (c2pa.created)
- * - EXIF-like metadata (capture time, GPS, device)
+ * - Capture metadata (capture time, GPS, device)
  * - Hash binding to the original file
  *
- * The manifest is embedded directly into the returned JPEG buffer.
- * Only images (JPEG) are supported — video C2PA is not yet mature.
+ * The manifest is embedded directly into the returned asset buffer.
  */
-export async function signImage(
+export async function signAsset(
   options: C2PASigningOptions,
 ): Promise<C2PASigningResult> {
   const {
-    imageBuffer,
+    assetBuffer,
     mimeType,
     captureId,
     timestamp,
@@ -174,14 +181,14 @@ export async function signImage(
     fileHash,
   } = options;
 
-  if (!mimeType.startsWith('image/')) {
-    throw new Error('C2PA signing currently only supports images');
+  if (!mimeType.startsWith('image/') && !mimeType.startsWith('video/')) {
+    throw new Error(`C2PA signing does not support media type: ${mimeType}`);
   }
 
   const claimGenerator = `${config.c2pa.claimGenerator}/${config.appVersion}`;
   const signedAt = new Date();
+  const isImage = mimeType.startsWith('image/');
 
-  // Build the C2PA manifest definition
   const manifestDefinition: Manifest = {
     claim_generator: claimGenerator,
     title: `ProveIT Capture ${captureId}`,
@@ -220,60 +227,59 @@ export async function signImage(
           ],
         },
       },
+      {
+        label: 'proveit.capture_metadata',
+        data: {
+          capturedAt: timestamp.toISOString(),
+          ...(location && {
+            location: {
+              latitude: location.latitude,
+              longitude: location.longitude,
+            },
+          }),
+          ...(deviceInfo && {
+            device: {
+              name: deviceInfo.deviceName || null,
+              platform: deviceInfo.platform || null,
+              appVersion: deviceInfo.appVersion || null,
+            },
+          }),
+        },
+      },
+      {
+        label: 'proveit.verification',
+        data: {
+          originalFileHash: fileHash,
+          hashAlgorithm: 'SHA-256',
+          captureId,
+          verifiedAt: signedAt.toISOString(),
+        },
+      },
     ],
   };
 
-  // Add EXIF assertion with location and capture time
-  const exifData: Record<string, unknown> = {
-    'exif:DateTimeOriginal': timestamp.toISOString(),
-  };
-  if (location) {
-    exifData['exif:GPSLatitude'] = location.latitude;
-    exifData['exif:GPSLongitude'] = location.longitude;
+  if (isImage) {
+    const exifData: Record<string, unknown> = {
+      'exif:DateTimeOriginal': timestamp.toISOString(),
+    };
+    if (location) {
+      exifData['exif:GPSLatitude'] = location.latitude;
+      exifData['exif:GPSLongitude'] = location.longitude;
+    }
+    manifestDefinition.assertions!.push({
+      label: 'stds.exif',
+      data: exifData,
+    });
   }
-  manifestDefinition.assertions!.push({
-    label: 'stds.exif',
-    data: exifData,
-  });
 
-  // Add ProveIT-specific assertion with the original file hash
-  manifestDefinition.assertions!.push({
-    label: 'proveit.verification',
-    data: {
-      originalFileHash: fileHash,
-      hashAlgorithm: 'SHA-256',
-      captureId,
-      verifiedAt: signedAt.toISOString(),
-    },
-  });
-
-  // Build settings – in development, allow self-signed certificates
-  const isDev = config.nodeEnv === 'development';
-  const settings = isDev
-    ? createVerifySettings({
-        verifyAfterReading: false,
-        verifyAfterSign: false,
-        verifyTrust: false,
-        verifyTimestampTrust: false,
-        ocspFetch: false,
-        remoteManifestFetch: false,
-        skipIngredientConflictResolution: true,
-        strictV1Validation: false,
-      })
-    : undefined;
-
-  // Create builder from the manifest definition
+  const settings = createSigningSettings();
   const builder = Builder.withJson(manifestDefinition, settings);
-
-  // Create the signer
   const signer = createSigner();
-
-  // Sign: input → signed output with embedded C2PA manifest
   const outputAsset = { buffer: null as Buffer | null };
 
-  builder.sign(
+  const manifestBytes = builder.sign(
     signer,
-    { buffer: imageBuffer, mimeType },
+    { buffer: assetBuffer, mimeType },
     outputAsset,
   );
 
@@ -281,16 +287,33 @@ export async function signImage(
   if (!signedBuffer || signedBuffer.length === 0) {
     throw new Error('C2PA signing produced an empty output');
   }
+  if (!manifestBytes || manifestBytes.length === 0) {
+    throw new Error('C2PA signing did not return manifest data');
+  }
 
-  // Compute a hash of the manifest for the database record
   const crypto = await import('crypto');
   const manifestHash = crypto
     .createHash('sha256')
-    .update(signedBuffer)
+    .update(manifestBytes)
     .digest('hex');
 
-  // Extract the certificate issuer from the loaded credentials
   const certIssuer = extractIssuerCN(loadCredentials().certificate);
+
+  let activeLabel: string | undefined;
+  let activeManifest: Manifest | undefined;
+  let ingredients: Ingredient[] | undefined;
+  try {
+    const reader = await Reader.fromAsset({ buffer: signedBuffer, mimeType }, settings);
+    if (reader) {
+      activeLabel = reader.activeLabel() || undefined;
+      activeManifest = reader.getActive() || undefined;
+      ingredients = activeManifest?.ingredients;
+    }
+  } catch (error) {
+    if (config.nodeEnv === 'development') {
+      console.warn('Failed to read freshly signed C2PA manifest:', error);
+    }
+  }
 
   if (config.nodeEnv === 'development') {
     console.log(
@@ -304,50 +327,42 @@ export async function signImage(
     claimGenerator,
     certIssuer,
     signedAt,
+    activeLabel,
+    activeManifest,
+    ingredients,
   };
 }
 
 /**
- * Read and verify a C2PA manifest from an image buffer.
+ * Read and verify a C2PA manifest from a supported media asset.
  */
-export async function verifyImage(
-  imageBuffer: Buffer,
+export async function verifyAsset(
+  assetBuffer: Buffer,
   mimeType: string,
 ): Promise<C2PAVerificationResult> {
   try {
-    const isDev = config.nodeEnv === 'development';
-    const readSettings = isDev
-      ? createVerifySettings({
-          verifyAfterReading: true,
-          verifyAfterSign: false,
-          verifyTrust: false,
-          verifyTimestampTrust: false,
-          ocspFetch: false,
-          remoteManifestFetch: false,
-          skipIngredientConflictResolution: true,
-          strictV1Validation: false,
-        })
-      : undefined;
-
+    const readSettings = createReaderSettings();
     const reader = await Reader.fromAsset(
-      { buffer: imageBuffer, mimeType },
+      { buffer: assetBuffer, mimeType },
       readSettings,
     );
 
     if (!reader) {
       return {
         valid: false,
-        summary: 'No C2PA manifest found in this image',
+        summary: 'No C2PA manifest found in this asset',
       };
     }
 
     const activeLabel = reader.activeLabel();
     const activeManifest = reader.getActive();
+    const manifestStore = reader.json();
 
     return {
       valid: true,
       activeLabel: activeLabel || undefined,
       manifest: activeManifest || undefined,
+      manifestStore,
       summary: activeManifest
         ? `Valid C2PA manifest: ${activeManifest.claim_generator || 'Unknown generator'}`
         : 'Manifest store present but no active manifest',
@@ -376,7 +391,38 @@ export function isC2PAEnabled(): boolean {
   }
 }
 
+export const signImage = signAsset;
+export const verifyImage = verifyAsset;
+
 // ==================== Helpers ====================
+
+function createSigningSettings(): ReturnType<typeof createVerifySettings> | undefined {
+  if (config.nodeEnv !== 'development') return undefined;
+  return createVerifySettings({
+    verifyAfterReading: false,
+    verifyAfterSign: false,
+    verifyTrust: false,
+    verifyTimestampTrust: false,
+    ocspFetch: false,
+    remoteManifestFetch: false,
+    skipIngredientConflictResolution: true,
+    strictV1Validation: false,
+  });
+}
+
+function createReaderSettings(): ReturnType<typeof createVerifySettings> | undefined {
+  if (config.nodeEnv !== 'development') return undefined;
+  return createVerifySettings({
+    verifyAfterReading: true,
+    verifyAfterSign: false,
+    verifyTrust: false,
+    verifyTimestampTrust: false,
+    ocspFetch: false,
+    remoteManifestFetch: false,
+    skipIngredientConflictResolution: true,
+    strictV1Validation: false,
+  });
+}
 
 /**
  * Extract the Common Name (CN) from a PEM certificate's subject line.
@@ -384,12 +430,9 @@ export function isC2PAEnabled(): boolean {
  */
 function extractIssuerCN(certPem: Buffer): string {
   const text = certPem.toString('utf-8');
-  // Quick regex to pull CN from the subject of a PEM cert
-  // This avoids importing a full X.509 parser just for a display name.
   const match = text.match(/subject.*?CN\s*=\s*([^\n/,]+)/i);
   if (match) return match[1].trim();
 
-  // Fallback: try to parse with openssl-style "Subject:" line
   const subjectMatch = text.match(/CN=([^\n/,]+)/);
   return subjectMatch ? subjectMatch[1].trim() : 'ProveIT';
 }
