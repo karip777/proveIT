@@ -4,11 +4,18 @@ import { prismaMock, mockAuthenticatedUser } from '../helpers/mocks';
 import { createTestApp } from '../helpers/app';
 import { isC2PAEnabled, signAsset } from '../../services/c2pa';
 import { uploadFile } from '../../lib/storage';
+import { config } from '../../config';
 
 const app = createTestApp();
+const originalVideoUploadEnabled = config.videoUploadEnabled;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  config.videoUploadEnabled = originalVideoUploadEnabled;
+});
+
+afterAll(() => {
+  config.videoUploadEnabled = originalVideoUploadEnabled;
 });
 
 function makeJpegBuffer(): Buffer {
@@ -172,6 +179,7 @@ describe('POST /api/v1/captures', () => {
     const hash = hashBuffer(videoBuf);
     const now = new Date('2026-04-02T09:30:00Z');
 
+    config.videoUploadEnabled = true;
     prismaMock.device.findFirst.mockResolvedValue(null);
     prismaMock.capture.create.mockResolvedValue({
       id: 'cap-video',
