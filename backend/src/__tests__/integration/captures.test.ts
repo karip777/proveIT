@@ -1,6 +1,6 @@
 import request from 'supertest';
 import crypto from 'crypto';
-import { prismaMock, mockAuthenticatedUser } from '../helpers/mocks';
+import { prismaMock, mockAuthenticatedUser, mockVerifyToken, mockGetUserProfile } from '../helpers/mocks';
 import { createTestApp } from '../helpers/app';
 import { isC2PAEnabled, signAsset } from '../../services/c2pa';
 import { uploadFile, getCaptureFilePath } from '../../lib/storage';
@@ -12,6 +12,24 @@ const originalVideoUploadEnabled = config.videoUploadEnabled;
 beforeEach(() => {
   jest.clearAllMocks();
   config.videoUploadEnabled = originalVideoUploadEnabled;
+  prismaMock.capture.findFirst.mockReset();
+  prismaMock.capture.findMany.mockReset();
+  prismaMock.capture.count.mockReset();
+  prismaMock.capture.create.mockReset();
+  prismaMock.capture.delete.mockReset();
+  prismaMock.device.findFirst.mockReset();
+  prismaMock.verificationLog.createMany.mockReset();
+  mockVerifyToken.mockReset();
+  mockGetUserProfile.mockReset();
+  isC2PAEnabledMock.mockReset();
+  isC2PAEnabledMock.mockReturnValue(false);
+  signAssetMock.mockReset();
+  uploadFileMock.mockReset();
+  uploadFileMock.mockResolvedValue('captures/test-upload.dat');
+  jest.mocked(getCaptureFilePath).mockReset();
+  jest.mocked(getCaptureFilePath).mockImplementation((userId: string, captureId: string, extension = 'jpg') => (
+    `captures/${userId}/${captureId}.${extension}`
+  ));
 });
 
 afterAll(() => {

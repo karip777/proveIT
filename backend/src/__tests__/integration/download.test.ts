@@ -7,6 +7,11 @@ const app = createPublicTestApp();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prismaMock.capture.findUnique.mockReset();
+  fileExistsMock.mockReset();
+  fileExistsMock.mockResolvedValue(false);
+  getSignedUrlMock.mockReset();
+  getSignedUrlMock.mockResolvedValue('https://cdn.example.com/signed/test.jpg');
 });
 
 const fileExistsMock = jest.mocked(fileExists);
@@ -66,6 +71,7 @@ describe('GET /download/:id', () => {
       verificationStatus: 'VERIFIED',
       hiddenAt: null,
     });
+    fileExistsMock.mockResolvedValue(false);
 
     const res = await request(app).get('/download/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
 
