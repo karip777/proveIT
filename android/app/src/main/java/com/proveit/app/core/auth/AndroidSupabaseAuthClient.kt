@@ -52,6 +52,15 @@ class AndroidSupabaseAuthClient @Inject constructor() : SupabaseAuthClient {
         return session.toSessionData()
     }
 
+    override suspend fun signInAnonymously(): SupabaseSessionData {
+        client.auth.signInAnonymously()
+
+        val session = client.auth.currentSessionOrNull()
+            ?: throw IllegalStateException("Supabase did not return an anonymous session")
+
+        return session.toSessionData()
+    }
+
     override suspend fun refreshSession(refreshToken: String): SupabaseSessionData {
         val session = client.auth.refreshSession(refreshToken = refreshToken)
         return session.toSessionData()

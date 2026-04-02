@@ -23,11 +23,31 @@ fun escapeBuildConfigString(value: String): String {
 }
 
 fun resolveAndroidApiBaseUrl(defaultValue: String): String {
-    return providers.gradleProperty("proveit.apiBaseUrl").orNull
+    val rawValue = providers.gradleProperty("proveit.apiBaseUrl").orNull
         ?: System.getenv("PROVEIT_ANDROID_API_BASE_URL")
         ?: localProperties.getProperty("proveit.apiBaseUrl")
         ?: defaultValue
+
+    return if (rawValue.endsWith("/")) rawValue else "$rawValue/"
 }
+
+fun deriveAndroidAppBaseUrl(apiBaseUrl: String): String {
+    val withoutApiPath = apiBaseUrl.removeSuffix("/").removeSuffix("/api/v1")
+    return withoutApiPath.replace("://10.0.2.2", "://localhost")
+}
+
+fun resolveAndroidAppBaseUrl(apiBaseUrl: String, defaultValue: String? = null): String {
+    val rawValue = providers.gradleProperty("proveit.appBaseUrl").orNull
+        ?: System.getenv("PROVEIT_ANDROID_APP_BASE_URL")
+        ?: localProperties.getProperty("proveit.appBaseUrl")
+        ?: defaultValue
+        ?: deriveAndroidAppBaseUrl(apiBaseUrl)
+
+    return rawValue.trimEnd('/')
+}
+
+val debugApiBaseUrl = resolveAndroidApiBaseUrl("http://10.0.2.2:3000/api/v1/")
+val debugAppBaseUrl = resolveAndroidAppBaseUrl(debugApiBaseUrl)
 
 android {
     namespace = "com.proveit.app"
@@ -47,7 +67,8 @@ android {
         }
         
         // Build config fields
-        buildConfigField("String", "API_BASE_URL", "\"${escapeBuildConfigString(resolveAndroidApiBaseUrl("http://10.0.2.2:3000/api/v1"))}\"")
+        buildConfigField("String", "API_BASE_URL", "\"${escapeBuildConfigString(debugApiBaseUrl)}\"")
+        buildConfigField("String", "APP_BASE_URL", "\"${escapeBuildConfigString(debugAppBaseUrl)}\"")
         buildConfigField("String", "SUPABASE_URL", "\"https://twwloqyceqhzwnqbauhz.supabase.co\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU\"")
     }
@@ -55,7 +76,8 @@ android {
     buildTypes {
         debug {
             isMinifyEnabled = false
-            buildConfigField("String", "API_BASE_URL", "\"${escapeBuildConfigString(resolveAndroidApiBaseUrl("http://10.0.2.2:3000/api/v1"))}\"")
+            buildConfigField("String", "API_BASE_URL", "\"${escapeBuildConfigString(debugApiBaseUrl)}\"")
+            buildConfigField("String", "APP_BASE_URL", "\"${escapeBuildConfigString(debugAppBaseUrl)}\"")
             buildConfigField("String", "SUPABASE_URL", "\"https://twwloqyceqhzwnqbauhz.supabase.co\"")
             buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU\"")
         }
@@ -66,7 +88,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            buildConfigField("String", "API_BASE_URL", "\"https://api.proveit.app/api/v1\"")
+            buildConfigField("String", "API_BASE_URL", "\"https://api.proveit.app/api/v1/\"")
+            buildConfigField("String", "APP_BASE_URL", "\"https://proveit-app.com\"")
             buildConfigField("String", "SUPABASE_URL", "\"https://twwloqyceqhzwnqbauhz.supabase.co\"")
             buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU\"")
         }

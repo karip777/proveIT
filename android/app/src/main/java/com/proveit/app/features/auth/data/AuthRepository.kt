@@ -9,6 +9,7 @@ import com.proveit.app.core.network.ApiService
 import com.proveit.app.core.network.SyncProfileRequest
 import com.proveit.app.core.security.SigningKeyProvider
 import com.proveit.app.core.storage.TokenStore
+import com.proveit.app.features.camera.data.DraftCaptureManager
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,6 +22,7 @@ class AuthRepository @Inject constructor(
     private val tokenStorage: TokenStore,
     private val supabaseAuthClient: SupabaseAuthClient,
     private val signingKeyProvider: SigningKeyProvider,
+    private val draftCaptureStore: DraftCaptureManager,
 ) {
     
     /**
@@ -55,7 +57,7 @@ class AuthRepository @Inject constructor(
         return try {
             val session = supabaseAuthClient.signUp(email, password, displayName)
             saveTokens(session.accessToken, session.refreshToken, session.userId)
-            syncProfile(displayName)
+            syncProfile(displayName = displayName, isAnonymous = false)
             registerDevice()
             fetchProfileResult()
         } catch (e: Exception) {
@@ -70,7 +72,22 @@ class AuthRepository @Inject constructor(
         return try {
             val session = supabaseAuthClient.signIn(email, password)
             saveTokens(session.accessToken, session.refreshToken, session.userId)
-            syncProfile(displayName = null)
+            syncProfile(displayName = null, isAnonymous = false)
+            registerDevice()
+            fetchProfileResult()
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Starts an anonymous session.
+     */
+    suspend fun signInAnonymously(): Result<User> {
+        return try {
+            val session = supabaseAuthClient.signInAnonymously()
+            saveTokens(session.accessToken, session.refreshToken, session.userId)
+            syncProfile(displayName = null, isAnonymous = true)
             registerDevice()
             fetchProfileResult()
         } catch (e: Exception) {
@@ -88,6 +105,17 @@ class AuthRepository @Inject constructor(
             // Ignore logout errors
         }
         tokenStorage.clearAll()
+    }
+
+    suspend fun resetApp() {
+        try {
+            supabaseAuthClient.signOut()
+        } catch (_: Exception) {
+            // Ignore reset sign-out errors
+        }
+        tokenStorage.clearAll(clearDeviceId = true)
+        signingKeyProvider.resetSigningKey()
+        draftCaptureStore.reset()
     }
     
     // ==================== Private Methods ====================
@@ -121,11 +149,11 @@ class AuthRepository @Inject constructor(
         }
     }
 
-    private suspend fun syncProfile(displayName: String?) {
+    private suspend fun syncProfile(displayName: String?, isAnonymous: Boolean) {
         val response = apiService.syncProfile(
             SyncProfileRequest(
                 displayName = displayName,
-                isAnonymous = false,
+                isAnonymous = isAnonymous,
                 username = null,
             )
         )

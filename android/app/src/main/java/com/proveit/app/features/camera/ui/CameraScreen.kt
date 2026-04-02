@@ -29,12 +29,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.proveit.app.features.camera.CameraViewModel
 
 /**
- * Camera screen for capturing verified photos.
+ * Camera screen for capturing photos before review.
  */
 @Composable
 fun CameraScreen(
     viewModel: CameraViewModel = hiltViewModel(),
-    onCaptureSaved: () -> Unit
+    onCaptureReady: (String) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -62,9 +62,10 @@ fun CameraScreen(
     }
     
     // Handle capture success
-    LaunchedEffect(cameraState.captureComplete) {
+    LaunchedEffect(cameraState.reviewDraftId) {
+        val draftId = cameraState.reviewDraftId ?: return@LaunchedEffect
         if (cameraState.captureComplete) {
-            onCaptureSaved()
+            onCaptureReady(draftId)
             viewModel.resetCaptureState()
         }
     }
@@ -209,7 +210,7 @@ private fun CameraContent(
         }
         
         // Loading overlay
-        if (cameraState.isCapturing || cameraState.isUploading) {
+        if (cameraState.isCapturing) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -222,7 +223,7 @@ private fun CameraContent(
                     CircularProgressIndicator(color = Color.White)
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = if (cameraState.isCapturing) "Capturing..." else "Uploading & Verifying...",
+                        text = "Capturing...",
                         color = Color.White
                     )
                 }
@@ -316,8 +317,7 @@ private fun CameraPermissionRequest(
  */
 data class CameraState(
     val isCapturing: Boolean = false,
-    val isUploading: Boolean = false,
     val captureComplete: Boolean = false,
+    val reviewDraftId: String? = null,
     val error: String? = null
 )
-

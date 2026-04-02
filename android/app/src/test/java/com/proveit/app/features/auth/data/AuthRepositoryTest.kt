@@ -20,6 +20,7 @@ import com.proveit.app.core.network.UpdateProfileRequest
 import com.proveit.app.core.network.UsernameAvailabilityResponse
 import com.proveit.app.core.security.SigningKeyProvider
 import com.proveit.app.core.storage.TokenStore
+import com.proveit.app.features.camera.data.DraftCaptureManager
 import kotlinx.coroutines.runBlocking
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -45,6 +46,7 @@ class AuthRepositoryTest {
                 )
             ),
             signingKeyProvider = FakeSigningKeyProvider("public-key-1"),
+            draftCaptureStore = FakeDraftCaptureManager(),
         )
 
         val result = repository.signUp("user@example.com", "hunter2", "Test User")
@@ -72,6 +74,7 @@ class AuthRepositoryTest {
                 SupabaseSessionData("access-1", "refresh-1", "user-1")
             ),
             signingKeyProvider = FakeSigningKeyProvider(null),
+            draftCaptureStore = FakeDraftCaptureManager(),
         )
 
         val result = repository.checkAuthState()
@@ -80,6 +83,64 @@ class AuthRepositoryTest {
         assertEquals("user-1", result.getOrNull()?.id)
         assertEquals("test_user", result.getOrNull()?.username)
     }
+
+    @Test
+    fun `get started signs in anonymously and syncs anonymous profile`() = runBlocking {
+        val tokenStore = FakeTokenStore()
+        val apiService = FakeApiService()
+        val repository = AuthRepository(
+            apiService = apiService,
+            tokenStorage = tokenStore,
+            supabaseAuthClient = FakeSupabaseAuthClient(
+                SupabaseSessionData(
+                    accessToken = "access-anon",
+                    refreshToken = "refresh-anon",
+                    userId = "anon-user-1",
+                )
+            ),
+            signingKeyProvider = FakeSigningKeyProvider("public-key-1"),
+            draftCaptureStore = FakeDraftCaptureManager(),
+        )
+
+        val result = repository.signInAnonymously()
+
+        assertTrue(result.isSuccess)
+        assertEquals("access-anon", tokenStore.storedAccessToken)
+        assertEquals("refresh-anon", tokenStore.storedRefreshToken)
+        assertEquals("anon-user-1", tokenStore.storedUserId)
+        assertEquals(true, apiService.lastSyncProfileRequest?.isAnonymous)
+        assertEquals(null, apiService.lastSyncProfileRequest?.displayName)
+    }
+
+    @Test
+    fun `reset app clears tokens device id and signing state`() = runBlocking {
+        val tokenStore = FakeTokenStore(
+            accessToken = "access-1",
+            refreshToken = "refresh-1",
+            userId = "user-1",
+            deviceId = "device-1",
+        )
+        val signingKeyProvider = FakeSigningKeyProvider("public-key-1")
+        val draftCaptureManager = FakeDraftCaptureManager()
+        val repository = AuthRepository(
+            apiService = FakeApiService(),
+            tokenStorage = tokenStore,
+            supabaseAuthClient = FakeSupabaseAuthClient(
+                SupabaseSessionData("access-1", "refresh-1", "user-1")
+            ),
+            signingKeyProvider = signingKeyProvider,
+            draftCaptureStore = draftCaptureManager,
+        )
+
+        repository.resetApp()
+
+        assertEquals(null, tokenStore.storedAccessToken)
+        assertEquals(null, tokenStore.storedRefreshToken)
+        assertEquals(null, tokenStore.storedUserId)
+        assertEquals(null, tokenStore.getDeviceId())
+        assertTrue(signingKeyProvider.didReset)
+        assertTrue(draftCaptureManager.didReset)
+    }
 }
 
 private class FakeSupabaseAuthClient(
@@ -87,6 +148,7 @@ private class FakeSupabaseAuthClient(
 ) : SupabaseAuthClient {
     override suspend fun signUp(email: String, password: String, displayName: String?) = session
     override suspend fun signIn(email: String, password: String) = session
+    override suspend fun signInAnonymously() = session
     override suspend fun refreshSession(refreshToken: String) = session
     override suspend fun signOut() = Unit
 }
@@ -94,7 +156,11 @@ private class FakeSupabaseAuthClient(
 private class FakeSigningKeyProvider(
     private val publicKey: String?
 ) : SigningKeyProvider {
+    var didReset = false
     override fun getPublicKey(): String? = publicKey
+    override fun resetSigningKey() {
+        didReset = true
+    }
 }
 
 private class FakeTokenStore(
@@ -119,12 +185,22 @@ private class FakeTokenStore(
     override fun getDeviceId(): String? = deviceId
     override fun saveDeviceId(deviceId: String) { this.deviceId = deviceId }
     override fun getOrCreateDeviceId(): String = deviceId ?: "device-1".also { deviceId = it }
-    override fun clearAll() {
+    override fun clearAll(clearDeviceId: Boolean) {
         storedAccessToken = null
         storedRefreshToken = null
         storedUserId = null
+        if (clearDeviceId) {
+            deviceId = null
+        }
     }
     override fun hasValidTokens(): Boolean = storedAccessToken != null && storedRefreshToken != null
+}
+
+private class FakeDraftCaptureManager : DraftCaptureManager {
+    var didReset = false
+    override fun reset() {
+        didReset = true
+    }
 }
 
 private class FakeApiService : ApiService {

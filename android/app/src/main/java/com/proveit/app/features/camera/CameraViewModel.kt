@@ -5,11 +5,9 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.proveit.app.core.security.CaptureSigningService
-import com.proveit.app.features.camera.data.CaptureRepository
+import com.proveit.app.features.camera.data.DraftCaptureStore
 import com.proveit.app.features.camera.ui.CameraState
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,8 +27,7 @@ import kotlin.coroutines.suspendCoroutine
  */
 @HiltViewModel
 class CameraViewModel @Inject constructor(
-    private val captureSigningService: CaptureSigningService,
-    private val captureRepository: CaptureRepository
+    private val draftCaptureStore: DraftCaptureStore
 ) : ViewModel() {
     
     private val _cameraState = MutableStateFlow(CameraState())
@@ -62,13 +59,13 @@ class CameraViewModel @Inject constructor(
                 
                 val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
                 
-                val savedUri = suspendCoroutine { continuation ->
+                suspendCoroutine<Unit> { continuation ->
                     imageCapture.takePicture(
                         outputOptions,
                         cameraExecutor,
                         object : ImageCapture.OnImageSavedCallback {
                             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                                continuation.resume(output.savedUri ?: photoFile.toURI())
+                                continuation.resume(Unit)
                             }
                             
                             override fun onError(exception: ImageCaptureException) {
@@ -78,60 +75,26 @@ class CameraViewModel @Inject constructor(
                     )
                 }
                 
-                _cameraState.update { it.copy(isCapturing = false, isUploading = true) }
-                
-                // Read file and sign
-                val imageData = withContext(Dispatchers.IO) {
-                    photoFile.readBytes()
-                }
-                
-                val captureId = UUID.randomUUID().toString()
                 val timestamp = System.currentTimeMillis()
-                
-                // TODO: Get actual location
-                val latitude: Double? = null
-                val longitude: Double? = null
-                
-                val signedCapture = captureSigningService.signCapture(
-                    imageData = imageData,
-                    captureId = captureId,
-                    timestamp = timestamp,
-                    latitude = latitude,
-                    longitude = longitude
-                )
-                
-                // Upload
-                val result = captureRepository.uploadCapture(signedCapture)
-                
-                result.fold(
-                    onSuccess = {
-                        _cameraState.update {
-                            it.copy(
-                                isUploading = false,
-                                captureComplete = true
-                            )
-                        }
-                    },
-                    onFailure = { error ->
-                        _cameraState.update {
-                            it.copy(
-                                isUploading = false,
-                                error = error.message ?: "Upload failed"
-                            )
-                        }
-                    }
-                )
-                
-                // Cleanup temp file
-                withContext(Dispatchers.IO) {
-                    photoFile.delete()
+                val draft = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    draftCaptureStore.saveDraft(
+                        sourceFile = photoFile,
+                        mimeType = "image/jpeg",
+                        capturedAtMillis = timestamp
+                    )
+                }
+                _cameraState.update {
+                    it.copy(
+                        isCapturing = false,
+                        captureComplete = true,
+                        reviewDraftId = draft.id
+                    )
                 }
                 
             } catch (e: Exception) {
                 _cameraState.update {
                     it.copy(
                         isCapturing = false,
-                        isUploading = false,
                         error = e.message ?: "Capture failed"
                     )
                 }
@@ -154,4 +117,3 @@ class CameraViewModel @Inject constructor(
         cameraExecutor.shutdown()
     }
 }
-

@@ -85,12 +85,14 @@ class TokenStorage @Inject constructor(
     
     // ==================== Clear ====================
     
-    override fun clearAll() {
+    override fun clearAll(clearDeviceId: Boolean) {
         sharedPreferences.edit().apply {
             remove(KEY_ACCESS_TOKEN)
             remove(KEY_REFRESH_TOKEN)
             remove(KEY_USER_ID)
-            // Keep device ID across logouts
+            if (clearDeviceId) {
+                remove(KEY_DEVICE_ID)
+            }
         }.apply()
     }
     

@@ -126,6 +126,13 @@ class CaptureSigningService @Inject constructor(
             null
         }
     }
+
+    override fun resetSigningKey() {
+        if (keyStore.containsAlias(KEY_ALIAS)) {
+            keyStore.deleteEntry(KEY_ALIAS)
+        }
+        generateKeyIfNeeded()
+    }
     
     // ==================== Private Methods ====================
     

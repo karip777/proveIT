@@ -128,6 +128,7 @@ If you want to point Android at a different backend URL, override it when you ru
 
 ```bash
 ./scripts/android-dev-setup.sh --api-base-url https://your-host.example.com/api/v1
+./scripts/android-dev-setup.sh --api-base-url http://10.0.2.2:3000/api/v1 --app-base-url http://localhost:3000
 ```
 
 What the wrapper does:
@@ -139,10 +140,33 @@ What the wrapper does:
 5. Writes `android/local.properties` with:
    - `sdk.dir`
    - `proveit.apiBaseUrl`
+   - `proveit.appBaseUrl`
 
 The debug Android app reads its local API base URL from `android/local.properties` first, then from the `PROVEIT_ANDROID_API_BASE_URL` environment variable, and finally falls back to `http://10.0.2.2:3000/api/v1`.
 
-### 5. Run Android tests
+The debug Android app also reads a separate website/share base URL from `proveit.appBaseUrl` or `PROVEIT_ANDROID_APP_BASE_URL`. If you use the default emulator API URL, the setup script derives `http://localhost:3000` for shared verify links so those links open from your Mac browser instead of pointing at the emulator-only `10.0.2.2` host.
+
+### 5. Start the Android developer workflow
+
+Run the Android daily wrapper from the repo root:
+
+```bash
+./scripts/android-dev-up.sh
+```
+
+What the wrapper does:
+
+1. Ensures the Android toolchain is configured via `./scripts/android-dev-setup.sh`
+2. Starts the backend with `npm run dev:https`
+3. Opens a Cloudflare quick tunnel to `https://localhost:3000`
+4. Writes `android/local.properties` with:
+   - `proveit.apiBaseUrl` pointing at the Cloudflare tunnel `/api/v1/`
+   - `proveit.appBaseUrl` pointing at the Cloudflare tunnel root
+5. Keeps the backend and tunnel running until you press `Ctrl-C`
+
+This is the preferred Android testing flow because it mirrors the iOS setup: HTTPS locally, a shareable public tunnel, and one command to prepare the app for testing on an emulator or physical Android device.
+
+### 6. Run Android tests
 
 ```bash
 ./scripts/android-test.sh
@@ -155,13 +179,15 @@ Optional flags:
 ./scripts/android-test.sh --assemble
 ```
 
-### 6. Run the Android app
+### 7. Run the Android app
 
 ```bash
 open -a "Android Studio" android
 ```
 
-Then build/run the debug app on an emulator or connected device. For emulator testing, keep the backend running locally and use the default `10.0.2.2` debug API URL. For a physical Android device, prefer an HTTPS backend URL and write it with `./scripts/android-dev-setup.sh --api-base-url ...`.
+Then build/run the debug app on an emulator or connected device while `./scripts/android-dev-up.sh` stays running in another terminal.
+
+If you specifically want a local-only emulator workflow without Cloudflare, keep the backend running locally and use the default `10.0.2.2` debug API URL from `./scripts/android-dev-setup.sh`.
 
 ### Environment Variables
 

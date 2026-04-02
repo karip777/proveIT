@@ -52,8 +52,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -x "$ANDROID_DIR/gradlew" ]] || die "Android Gradle wrapper not found at $ANDROID_DIR/gradlew"
-[[ -f "$ANDROID_DIR/local.properties" ]] || die "android/local.properties is missing. Run ./scripts/android-dev-setup.sh first."
-command -v java >/dev/null 2>&1 || die "java is required. Run ./scripts/android-dev-setup.sh first."
+[[ -f "$ANDROID_DIR/local.properties" ]] || die "android/local.properties is missing. Run ./scripts/android-dev-setup.sh or ./scripts/android-dev-up.sh first."
+command -v java >/dev/null 2>&1 || die "java is required. Run ./scripts/android-dev-setup.sh or ./scripts/android-dev-up.sh first."
 
 cd "$ANDROID_DIR"
 

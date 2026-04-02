@@ -10,6 +10,6 @@ interface TokenStore {
     fun getDeviceId(): String?
     fun saveDeviceId(deviceId: String)
     fun getOrCreateDeviceId(): String
-    fun clearAll()
+    fun clearAll(clearDeviceId: Boolean = false)
     fun hasValidTokens(): Boolean
 }
