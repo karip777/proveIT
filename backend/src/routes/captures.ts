@@ -10,12 +10,13 @@ import { uploadFile, deleteFile, getDisplayUrl, getDisplayUrls, getCaptureFilePa
 import { ApiError, isValidUuid } from '../lib/errors';
 import { Prisma } from '@prisma/client';
 import crypto from 'crypto';
-import { signImage, isC2PAEnabled } from '../services/c2pa';
+import { signAsset, isC2PAEnabled } from '../services/c2pa';
 import { verifyAssertion } from '../services/appAttest';
 import { uniqueThreeWordCode } from '../lib/hashWordMapper';
 import { blockchainService } from '../services/blockchain';
 import { computePerceptualHash } from '../services/imageFingerprint';
 import { deriveTrustTierFromEvidence, deriveTrustTierFromSignals, toPublicTrustTier, TrustCheck } from '../lib/trustTier';
+import { getFileExtensionForMimeType } from '../lib/media';
 
 export const capturesRouter = Router();
 
@@ -449,26 +450,30 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     const storedSignature = clientSignature || 'none';
     
     // Determine file extension from MIME type
-    const fileExtension = isVideo ? 'mov' : 'jpg';
+    const fileExtension = getFileExtensionForMimeType(
+      req.file.mimetype,
+      isVideo ? 'mov' : 'jpg',
+    );
 
-    // C2PA Content Credentials (images only)
+    // C2PA Content Credentials
     let c2paEnabled = false;
     let c2paManifestHash: string | null = null;
     let c2paClaimGenerator: string | null = null;
     let c2paTimestamp: Date | null = null;
     let c2paCertIssuer: string | null = null;
+    let c2paIngredients: Prisma.InputJsonValue | undefined;
     let c2paWarning: string | null = null;
     let uploadBuffer = req.file.buffer;
 
-    if (!isVideo && isC2PAEnabled()) {
+    if (isC2PAEnabled()) {
       try {
-        const result = await signImage({
-          imageBuffer: req.file.buffer,
+        const result = await signAsset({
+          assetBuffer: req.file.buffer,
           mimeType: req.file.mimetype,
           captureId,
           timestamp: capturedAt,
           fileHash: serverHash,
-          location: latitude && longitude ? { latitude, longitude } : undefined,
+          location: latitude !== null && longitude !== null ? { latitude, longitude } : undefined,
           deviceInfo: {
             platform: 'ios',
             appVersion: config.appVersion,
@@ -481,9 +486,12 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         c2paClaimGenerator = result.claimGenerator;
         c2paTimestamp = result.signedAt;
         c2paCertIssuer = result.certIssuer;
+        if (result.ingredients) {
+          c2paIngredients = JSON.parse(JSON.stringify(result.ingredients)) as Prisma.InputJsonValue;
+        }
       } catch (c2paError) {
         console.warn('C2PA signing failed, uploading without credentials:', c2paError);
-        c2paWarning = 'C2PA credential embedding failed; capture is verified but lacks portable provenance';
+        c2paWarning = 'Content Credentials embedding failed; capture is verified but lacks portable provenance';
       }
     }
 
@@ -528,6 +536,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         c2paClaimGenerator,
         c2paTimestamp,
         c2paCertIssuer,
+        ...(c2paIngredients !== undefined ? { c2paIngredients } : {}),
         blockchainEnabled: config.blockchain.enabled && verified,
         blockchainStatus: config.blockchain.enabled && verified
           ? (config.blockchain.batchEnabled ? 'PENDING' : 'SUBMITTED')
@@ -588,16 +597,19 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         details: { detail: check.detail },
       }));
 
-    if (!isVideo) {
-      logEntries.push({
-        captureId,
-        checkName: 'c2pa_signing',
-        passed: c2paEnabled,
-        details: c2paEnabled
-          ? { claimGenerator: c2paClaimGenerator, certIssuer: c2paCertIssuer }
-          : { note: isC2PAEnabled() ? 'C2PA signing failed' : 'C2PA not configured' },
-      });
-    }
+    logEntries.push({
+      captureId,
+      checkName: 'c2pa_signing',
+      passed: c2paEnabled,
+      details: c2paEnabled
+        ? {
+            claimGenerator: c2paClaimGenerator,
+            certIssuer: c2paCertIssuer,
+            manifestHash: c2paManifestHash,
+            mediaType: req.file.mimetype,
+          }
+        : { note: isC2PAEnabled() ? 'C2PA signing failed' : 'C2PA not configured' },
+    });
 
     await prisma.verificationLog.createMany({ data: logEntries });
     

@@ -26,9 +26,11 @@ function mockCapture(overrides: Record<string, unknown> = {}) {
     latitude: 40.71,
     longitude: -74.00,
     c2paEnabled: false,
+    c2paManifestHash: null,
     c2paClaimGenerator: null,
     c2paCertIssuer: null,
     c2paTimestamp: null,
+    c2paIngredients: null,
     blockchainStatus: 'CONFIRMED',
     blockchainTxHash: '0xabc123def456',
     blockchainBlockNum: 12345,
@@ -105,9 +107,11 @@ describe('GET /api/v1/verify/:id', () => {
     prismaMock.capture.findUnique.mockResolvedValue(
       mockCapture({
         c2paEnabled: true,
+        c2paManifestHash: 'manifest-abc123',
         c2paClaimGenerator: 'ProveIT',
         c2paCertIssuer: 'Self-signed',
         c2paTimestamp: new Date('2025-06-01T12:00:00Z'),
+        c2paIngredients: [{ title: 'Source asset', format: 'video/mp4' }],
       })
     );
 
@@ -115,6 +119,35 @@ describe('GET /api/v1/verify/:id', () => {
     expect(res.status).toBe(200);
     expect(res.body.c2pa.enabled).toBe(true);
     expect(res.body.c2pa.claim_generator).toBe('ProveIT');
+    expect(res.body.c2pa.manifest_hash).toBe('manifest-abc123');
+    expect(res.body.c2pa.ingredients).toEqual([{ title: 'Source asset', format: 'video/mp4' }]);
+  });
+
+  it('exposes verified video Content Credentials through the public API', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        filePath: 'captures/test.mp4',
+        mimeType: 'video/mp4',
+        c2paEnabled: true,
+        c2paManifestHash: 'video-manifest-hash',
+        c2paClaimGenerator: 'ProveIT/1.0.0',
+        c2paCertIssuer: 'ProveIT Dev Cert',
+        c2paTimestamp: new Date('2025-06-01T12:00:00Z'),
+        c2paIngredients: [{ title: 'Original upload', format: 'video/mp4' }],
+      })
+    );
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.is_video).toBe(true);
+    expect(res.body.c2pa).toEqual(expect.objectContaining({
+      enabled: true,
+      manifest_hash: 'video-manifest-hash',
+      claim_generator: 'ProveIT/1.0.0',
+      cert_issuer: 'ProveIT Dev Cert',
+      ingredients: [{ title: 'Original upload', format: 'video/mp4' }],
+    }));
   });
 
   it('reduces GPS precision to ~1km', async () => {
@@ -175,6 +208,26 @@ describe('GET /api/v1/verify/:id', () => {
 });
 
 describe('GET /verify/:id', () => {
+  it('renders Content Credentials for verified videos', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        filePath: 'captures/test.mp4',
+        mimeType: 'video/mp4',
+        c2paEnabled: true,
+        c2paClaimGenerator: 'ProveIT/1.0.0',
+        c2paCertIssuer: 'ProveIT Dev Cert',
+        c2paTimestamp: new Date('2025-06-01T12:00:00Z'),
+      })
+    );
+
+    const res = await request(publicApp).get(`/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('Content Credentials (C2PA)');
+    expect(res.text).toContain('This video contains an embedded C2PA manifest');
+    expect(res.text).toContain('<video controls>');
+  });
+
   it('renders failed captures with not-verified metadata and copy', async () => {
     prismaMock.capture.findUnique.mockResolvedValue(
       mockCapture({

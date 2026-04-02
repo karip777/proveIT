@@ -124,7 +124,9 @@ jest.mock('../../lib/storage', () => ({
   deleteFile: jest.fn().mockResolvedValue(undefined),
   deleteFiles: jest.fn().mockResolvedValue(undefined),
   deleteUserFiles: jest.fn().mockResolvedValue(0),
-  getCaptureFilePath: jest.fn().mockReturnValue('captures/user-1/cap-1.jpg'),
+  getCaptureFilePath: jest.fn().mockImplementation((userId: string, captureId: string, extension = 'jpg') => (
+    `captures/${userId}/${captureId}.${extension}`
+  )),
   getOriginalFilePath: jest.fn().mockImplementation((p: string) => {
     const dot = p.lastIndexOf('.');
     return dot === -1 ? `${p}.original` : `${p.slice(0, dot)}.original${p.slice(dot)}`;
@@ -134,7 +136,9 @@ jest.mock('../../lib/storage', () => ({
 
 // ── C2PA mock ───────────────────────────────────────────────────
 jest.mock('../../services/c2pa', () => ({
+  signAsset: jest.fn(),
   signImage: jest.fn(),
+  verifyAsset: jest.fn(),
   verifyImage: jest.fn(),
   isC2PAEnabled: jest.fn().mockReturnValue(false),
 }));

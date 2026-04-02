@@ -7,6 +7,7 @@ import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, form
 import { isValidUuid } from '../lib/errors';
 import { blockchainService } from '../services/blockchain';
 import { deriveTrustTierFromChecks, toPublicTrustTier } from '../lib/trustTier';
+import { getFileExtensionForMimeType } from '../lib/media';
 
 // ==================== HTML Verification Page ====================
 // Mounted at /verify/:id (app-level, serves HTML)
@@ -55,7 +56,10 @@ downloadRouter.get('/:id', async (req, res) => {
     }
 
     const wordCode = threeWordCode(capture.fileHash);
-    const ext = capture.mimeType.startsWith('video/') ? 'mov' : 'jpg';
+    const ext = getFileExtensionForMimeType(
+      capture.mimeType,
+      capture.mimeType.startsWith('video/') ? 'mov' : 'jpg',
+    );
     const filename = `ProveIT-${wordCode.replace(/\u00B7/g, '-')}.${ext}`;
 
     // Prefer the original (pre-C2PA) file so the SHA-256 hash matches.
@@ -99,9 +103,11 @@ verifyPageRouter.get('/:id', async (req, res) => {
         latitude: true,
         longitude: true,
         c2paEnabled: true,
+        c2paManifestHash: true,
         c2paClaimGenerator: true,
         c2paCertIssuer: true,
         c2paTimestamp: true,
+        c2paIngredients: true,
         blockchainStatus: true,
         blockchainTxHash: true,
         blockchainBlockNum: true,
@@ -220,9 +226,11 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         latitude: true,
         longitude: true,
         c2paEnabled: true,
+        c2paManifestHash: true,
         c2paClaimGenerator: true,
         c2paCertIssuer: true,
         c2paTimestamp: true,
+        c2paIngredients: true,
         blockchainStatus: true,
         blockchainTxHash: true,
         blockchainBlockNum: true,
@@ -294,8 +302,10 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       c2pa: capture.c2paEnabled ? {
         enabled: true,
         claim_generator: capture.c2paClaimGenerator,
+        manifest_hash: capture.c2paManifestHash,
         cert_issuer: capture.c2paCertIssuer,
         signed_at: capture.c2paTimestamp?.toISOString() || null,
+        ingredients: capture.c2paIngredients,
       } : { enabled: false },
       blockchain: {
         status: capture.blockchainStatus.toLowerCase(),
@@ -682,7 +692,7 @@ function renderVerificationPage(data: VerificationPageData): string {
               <span class="detail-value">${escapeHtml(formatDate(data.c2pa.timestamp))}</span>
             </div>` : ''}
           </div>
-          <div class="c2pa-note">This image contains an embedded C2PA manifest verifiable by Adobe Content Authenticity tools.</div>
+          <div class="c2pa-note">This ${data.isVideo ? 'video' : 'image'} contains an embedded C2PA manifest verifiable by Adobe Content Authenticity tools.</div>
         </div>` : ''}
 
         ${data.blockchain?.txHash ? `

@@ -2,11 +2,20 @@ import request from 'supertest';
 import crypto from 'crypto';
 import { prismaMock, mockAuthenticatedUser } from '../helpers/mocks';
 import { createTestApp } from '../helpers/app';
+import { isC2PAEnabled, signAsset } from '../../services/c2pa';
+import { uploadFile } from '../../lib/storage';
+import { config } from '../../config';
 
 const app = createTestApp();
+const originalVideoUploadEnabled = config.videoUploadEnabled;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  config.videoUploadEnabled = originalVideoUploadEnabled;
+});
+
+afterAll(() => {
+  config.videoUploadEnabled = originalVideoUploadEnabled;
 });
 
 function makeJpegBuffer(): Buffer {
@@ -15,9 +24,21 @@ function makeJpegBuffer(): Buffer {
   return Buffer.concat([header, padding]);
 }
 
+function makeMp4Buffer(): Buffer {
+  const buffer = Buffer.alloc(32);
+  buffer.writeUInt32BE(24, 0);
+  buffer.write('ftyp', 4, 'ascii');
+  buffer.write('isom', 8, 'ascii');
+  return buffer;
+}
+
 function hashBuffer(buf: Buffer): string {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
+
+const isC2PAEnabledMock = jest.mocked(isC2PAEnabled);
+const signAssetMock = jest.mocked(signAsset);
+const uploadFileMock = jest.mocked(uploadFile);
 
 // ── POST /api/v1/captures ───────────────────────────────────────
 
@@ -148,6 +169,99 @@ describe('POST /api/v1/captures', () => {
         verified: true,
         verificationStatus: 'VERIFIED',
       }),
+    }));
+  });
+
+  it('signs verified video uploads with C2PA and preserves the original file for hash-matching downloads', async () => {
+    const { userId } = mockAuthenticatedUser();
+    const videoBuf = makeMp4Buffer();
+    const signedVideoBuf = Buffer.concat([videoBuf, Buffer.from('c2pa')]);
+    const hash = hashBuffer(videoBuf);
+    const now = new Date('2026-04-02T09:30:00Z');
+
+    config.videoUploadEnabled = true;
+    prismaMock.device.findFirst.mockResolvedValue(null);
+    prismaMock.capture.create.mockResolvedValue({
+      id: 'cap-video',
+      userId,
+      filePath: 'captures/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/cap-video.mp4',
+      fileHash: hash,
+      fileSize: videoBuf.length,
+      mimeType: 'video/mp4',
+      capturedAt: now,
+      uploadedAt: now,
+      verified: true,
+      verificationStatus: 'VERIFIED',
+      latitude: null,
+      longitude: null,
+      deviceId: null,
+      device: null,
+    });
+    prismaMock.verificationLog.createMany.mockResolvedValue({ count: 1 });
+    isC2PAEnabledMock.mockReturnValue(true);
+    signAssetMock.mockResolvedValue({
+      signedBuffer: signedVideoBuf,
+      manifestHash: 'manifest-hash-123',
+      claimGenerator: 'ProveIT/1.0.0',
+      certIssuer: 'ProveIT Dev Cert',
+      signedAt: now,
+    });
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', videoBuf, {
+        filename: 'clip.mp4',
+        contentType: 'video/mp4',
+      })
+      .field('metadata', JSON.stringify({ client_hash: hash }));
+
+    expect(res.status).toBe(201);
+    expect(res.body.capture.verified).toBe(true);
+    expect(res.body.capture.mime_type).toBe('video/mp4');
+    expect(res.body.c2pa.enabled).toBe(true);
+    expect(signAssetMock).toHaveBeenCalledWith(expect.objectContaining({
+      assetBuffer: videoBuf,
+      mimeType: 'video/mp4',
+      fileHash: hash,
+    }));
+    const signedPath = uploadFileMock.mock.calls[0]?.[1];
+    const originalPath = uploadFileMock.mock.calls[1]?.[1];
+    expect(uploadFileMock).toHaveBeenNthCalledWith(
+      1,
+      signedVideoBuf,
+      expect.stringMatching(/^captures\/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\/.+\.mp4$/),
+      'video/mp4',
+    );
+    expect(uploadFileMock).toHaveBeenNthCalledWith(
+      2,
+      videoBuf,
+      expect.stringMatching(/^captures\/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\/.+\.original\.mp4$/),
+      'video/mp4',
+    );
+    expect(typeof signedPath).toBe('string');
+    expect(typeof originalPath).toBe('string');
+    expect(originalPath).toBe((signedPath as string).replace(/\.mp4$/, '.original.mp4'));
+    expect(prismaMock.capture.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        mimeType: 'video/mp4',
+        c2paEnabled: true,
+        c2paManifestHash: 'manifest-hash-123',
+        c2paClaimGenerator: 'ProveIT/1.0.0',
+        c2paCertIssuer: 'ProveIT Dev Cert',
+      }),
+    }));
+    expect(prismaMock.verificationLog.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          checkName: 'c2pa_signing',
+          passed: true,
+          details: expect.objectContaining({
+            manifestHash: 'manifest-hash-123',
+            mediaType: 'video/mp4',
+          }),
+        }),
+      ]),
     }));
   });
 
