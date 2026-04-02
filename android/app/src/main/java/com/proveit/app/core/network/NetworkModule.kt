@@ -74,7 +74,7 @@ object NetworkModule {
     @Singleton
     fun provideRetrofit(okHttpClient: OkHttpClient): Retrofit {
         return Retrofit.Builder()
-            .baseUrl(BuildConfig.API_BASE_URL)
+            .baseUrl(normalizeApiBaseUrl(BuildConfig.API_BASE_URL))
             .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
@@ -86,4 +86,3 @@ object NetworkModule {
         return retrofit.create(ApiService::class.java)
     }
 }
-

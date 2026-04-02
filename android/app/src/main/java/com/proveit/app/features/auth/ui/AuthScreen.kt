@@ -27,7 +27,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.proveit.app.features.auth.AuthViewModel
 
 /**
- * Authentication screen with login and signup forms.
+ * Authentication screen with guest, login, and signup paths.
  */
 @Composable
 fun AuthScreen(
@@ -74,9 +74,47 @@ fun AuthScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        
+
         Spacer(modifier = Modifier.height(48.dp))
-        
+
+        Button(
+            onClick = { viewModel.getStarted() },
+            enabled = !authState.isLoading,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (authState.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            } else {
+                Text("Get Started")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = "You can create an account later at any time.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Text(
+            text = if (isSignUpMode) "Create an account to sync across devices." else "Or sign in to an existing account.",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         // Form
         if (isSignUpMode) {
             SignUpForm(
@@ -124,6 +162,14 @@ private fun LoginForm(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        Text(
+            text = "Sign In",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center
+        )
+
         OutlinedTextField(
             value = email,
             onValueChange = { email = it },
@@ -375,4 +421,3 @@ private fun SignUpForm(
         }
     }
 }
-

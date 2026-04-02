@@ -2,12 +2,14 @@ package com.proveit.app.features.auth.data
 
 import android.os.Build
 import com.proveit.app.BuildConfig
+import com.proveit.app.core.auth.SupabaseAuthClient
 import com.proveit.app.core.models.DeviceInfo
 import com.proveit.app.core.models.User
 import com.proveit.app.core.network.ApiService
-import com.proveit.app.core.network.LoginRequest
-import com.proveit.app.core.network.SignUpRequest
-import com.proveit.app.core.storage.TokenStorage
+import com.proveit.app.core.network.SyncProfileRequest
+import com.proveit.app.core.security.SigningKeyProvider
+import com.proveit.app.core.storage.TokenStore
+import com.proveit.app.features.camera.data.DraftCaptureManager
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -17,7 +19,10 @@ import javax.inject.Singleton
 @Singleton
 class AuthRepository @Inject constructor(
     private val apiService: ApiService,
-    private val tokenStorage: TokenStorage
+    private val tokenStorage: TokenStore,
+    private val supabaseAuthClient: SupabaseAuthClient,
+    private val signingKeyProvider: SigningKeyProvider,
+    private val draftCaptureStore: DraftCaptureManager,
 ) {
     
     /**
@@ -30,8 +35,8 @@ class AuthRepository @Inject constructor(
         
         return try {
             val response = apiService.getProfile()
-            if (response.isSuccessful && response.body() != null) {
-                Result.success(response.body()!!)
+            if (response.isSuccessful && response.body()?.user != null) {
+                Result.success(response.body()!!.user)
             } else {
                 // Try to refresh token
                 refreshTokenAndRetry()
@@ -50,18 +55,11 @@ class AuthRepository @Inject constructor(
         displayName: String?
     ): Result<User> {
         return try {
-            val response = apiService.signUp(
-                SignUpRequest(email, password, displayName)
-            )
-            
-            if (response.isSuccessful && response.body() != null) {
-                val authResponse = response.body()!!
-                saveTokens(authResponse.accessToken, authResponse.refreshToken, authResponse.user.id)
-                registerDevice()
-                Result.success(authResponse.user)
-            } else {
-                Result.failure(Exception("Sign up failed: ${response.code()}"))
-            }
+            val session = supabaseAuthClient.signUp(email, password, displayName)
+            saveTokens(session.accessToken, session.refreshToken, session.userId)
+            syncProfile(displayName = displayName, isAnonymous = false)
+            registerDevice()
+            fetchProfileResult()
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -72,16 +70,26 @@ class AuthRepository @Inject constructor(
      */
     suspend fun login(email: String, password: String): Result<User> {
         return try {
-            val response = apiService.login(LoginRequest(email, password))
-            
-            if (response.isSuccessful && response.body() != null) {
-                val authResponse = response.body()!!
-                saveTokens(authResponse.accessToken, authResponse.refreshToken, authResponse.user.id)
-                registerDevice()
-                Result.success(authResponse.user)
-            } else {
-                Result.failure(Exception("Invalid credentials"))
-            }
+            val session = supabaseAuthClient.signIn(email, password)
+            saveTokens(session.accessToken, session.refreshToken, session.userId)
+            syncProfile(displayName = null, isAnonymous = false)
+            registerDevice()
+            fetchProfileResult()
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Starts an anonymous session.
+     */
+    suspend fun signInAnonymously(): Result<User> {
+        return try {
+            val session = supabaseAuthClient.signInAnonymously()
+            saveTokens(session.accessToken, session.refreshToken, session.userId)
+            syncProfile(displayName = null, isAnonymous = true)
+            registerDevice()
+            fetchProfileResult()
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -92,11 +100,22 @@ class AuthRepository @Inject constructor(
      */
     suspend fun logout() {
         try {
-            apiService.logout()
+            supabaseAuthClient.signOut()
         } catch (_: Exception) {
             // Ignore logout errors
         }
         tokenStorage.clearAll()
+    }
+
+    suspend fun resetApp() {
+        try {
+            supabaseAuthClient.signOut()
+        } catch (_: Exception) {
+            // Ignore reset sign-out errors
+        }
+        tokenStorage.clearAll(clearDeviceId = true)
+        signingKeyProvider.resetSigningKey()
+        draftCaptureStore.reset()
     }
     
     // ==================== Private Methods ====================
@@ -112,28 +131,34 @@ class AuthRepository @Inject constructor(
             ?: return Result.failure(Exception("No refresh token"))
         
         return try {
-            val refreshResponse = apiService.refreshToken(
-                com.proveit.app.core.network.RefreshTokenRequest(refreshToken)
-            )
-            
-            if (refreshResponse.isSuccessful && refreshResponse.body() != null) {
-                tokenStorage.saveAccessToken(refreshResponse.body()!!.accessToken)
-                
-                // Retry getting profile
-                val profileResponse = apiService.getProfile()
-                if (profileResponse.isSuccessful && profileResponse.body() != null) {
-                    Result.success(profileResponse.body()!!)
-                } else {
-                    tokenStorage.clearAll()
-                    Result.failure(Exception("Failed to get profile"))
-                }
-            } else {
-                tokenStorage.clearAll()
-                Result.failure(Exception("Token refresh failed"))
-            }
+            val session = supabaseAuthClient.refreshSession(refreshToken)
+            saveTokens(session.accessToken, session.refreshToken, session.userId)
+            fetchProfileResult()
         } catch (e: Exception) {
             tokenStorage.clearAll()
             Result.failure(e)
+        }
+    }
+
+    private suspend fun fetchProfileResult(): Result<User> {
+        val profileResponse = apiService.getProfile()
+        return if (profileResponse.isSuccessful && profileResponse.body()?.user != null) {
+            Result.success(profileResponse.body()!!.user)
+        } else {
+            Result.failure(Exception("Failed to get profile"))
+        }
+    }
+
+    private suspend fun syncProfile(displayName: String?, isAnonymous: Boolean) {
+        val response = apiService.syncProfile(
+            SyncProfileRequest(
+                displayName = displayName,
+                isAnonymous = isAnonymous,
+                username = null,
+            )
+        )
+        if (!response.isSuccessful) {
+            throw Exception("Failed to sync profile")
         }
     }
     
@@ -146,7 +171,8 @@ class AuthRepository @Inject constructor(
                 deviceModel = Build.DEVICE,
                 osVersion = Build.VERSION.RELEASE,
                 appVersion = BuildConfig.VERSION_NAME,
-                buildNumber = BuildConfig.VERSION_CODE.toString()
+                buildNumber = BuildConfig.VERSION_CODE.toString(),
+                publicKey = signingKeyProvider.getPublicKey(),
             )
             apiService.registerDevice(deviceInfo)
         } catch (_: Exception) {
@@ -154,4 +180,3 @@ class AuthRepository @Inject constructor(
         }
     }
 }
-

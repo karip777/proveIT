@@ -1,14 +1,57 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.kapt)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.hilt)
-    alias(libs.plugins.ksp)
+    id("com.google.dagger.hilt.android")
 }
+
+val localProperties = Properties().apply {
+    val localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.exists()) {
+        localPropertiesFile.inputStream().use(::load)
+    }
+}
+
+fun escapeBuildConfigString(value: String): String {
+    return value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+}
+
+fun resolveAndroidApiBaseUrl(defaultValue: String): String {
+    val rawValue = providers.gradleProperty("proveit.apiBaseUrl").orNull
+        ?: System.getenv("PROVEIT_ANDROID_API_BASE_URL")
+        ?: localProperties.getProperty("proveit.apiBaseUrl")
+        ?: defaultValue
+
+    return if (rawValue.endsWith("/")) rawValue else "$rawValue/"
+}
+
+fun deriveAndroidAppBaseUrl(apiBaseUrl: String): String {
+    val withoutApiPath = apiBaseUrl.removeSuffix("/").removeSuffix("/api/v1")
+    return withoutApiPath.replace("://10.0.2.2", "://localhost")
+}
+
+fun resolveAndroidAppBaseUrl(apiBaseUrl: String, defaultValue: String? = null): String {
+    val rawValue = providers.gradleProperty("proveit.appBaseUrl").orNull
+        ?: System.getenv("PROVEIT_ANDROID_APP_BASE_URL")
+        ?: localProperties.getProperty("proveit.appBaseUrl")
+        ?: defaultValue
+        ?: deriveAndroidAppBaseUrl(apiBaseUrl)
+
+    return rawValue.trimEnd('/')
+}
+
+val debugApiBaseUrl = resolveAndroidApiBaseUrl("http://10.0.2.2:3000/api/v1/")
+val debugAppBaseUrl = resolveAndroidAppBaseUrl(debugApiBaseUrl)
 
 android {
     namespace = "com.proveit.app"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.proveit.app"
@@ -24,13 +67,19 @@ android {
         }
         
         // Build config fields
-        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:3000/api/v1\"")
+        buildConfigField("String", "API_BASE_URL", "\"${escapeBuildConfigString(debugApiBaseUrl)}\"")
+        buildConfigField("String", "APP_BASE_URL", "\"${escapeBuildConfigString(debugAppBaseUrl)}\"")
+        buildConfigField("String", "SUPABASE_URL", "\"https://twwloqyceqhzwnqbauhz.supabase.co\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU\"")
     }
 
     buildTypes {
         debug {
             isMinifyEnabled = false
-            buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:3000/api/v1\"")
+            buildConfigField("String", "API_BASE_URL", "\"${escapeBuildConfigString(debugApiBaseUrl)}\"")
+            buildConfigField("String", "APP_BASE_URL", "\"${escapeBuildConfigString(debugAppBaseUrl)}\"")
+            buildConfigField("String", "SUPABASE_URL", "\"https://twwloqyceqhzwnqbauhz.supabase.co\"")
+            buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU\"")
         }
         release {
             isMinifyEnabled = true
@@ -39,17 +88,16 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            buildConfigField("String", "API_BASE_URL", "\"https://api.proveit.app/api/v1\"")
+            buildConfigField("String", "API_BASE_URL", "\"https://api.proveit.app/api/v1/\"")
+            buildConfigField("String", "APP_BASE_URL", "\"https://proveit-app.com\"")
+            buildConfigField("String", "SUPABASE_URL", "\"https://twwloqyceqhzwnqbauhz.supabase.co\"")
+            buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU\"")
         }
     }
     
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    
-    kotlinOptions {
-        jvmTarget = "17"
     }
     
     buildFeatures {
@@ -61,6 +109,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -84,7 +138,7 @@ dependencies {
     
     // Hilt
     implementation(libs.hilt.android)
-    ksp(libs.hilt.compiler)
+    kapt(libs.hilt.compiler)
     implementation(libs.hilt.navigation.compose)
     
     // Networking
@@ -92,6 +146,9 @@ dependencies {
     implementation(libs.retrofit.gson)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
+    implementation(libs.ktor.client.okhttp)
+    implementation(platform(libs.supabase.bom))
+    implementation(libs.supabase.auth)
     
     // CameraX
     implementation(libs.camerax.core)
@@ -124,4 +181,3 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
 }
-

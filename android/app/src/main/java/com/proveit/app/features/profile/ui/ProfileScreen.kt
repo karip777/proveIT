@@ -29,6 +29,7 @@ fun ProfileScreen(
 ) {
     val authState by authViewModel.authState.collectAsState()
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
     
     Scaffold(
         topBar = {
@@ -85,6 +86,21 @@ fun ProfileScreen(
             
             HorizontalDivider()
             
+            SettingsSection(title = "Account") {
+                SettingsItem(
+                    icon = Icons.Default.RestartAlt,
+                    title = "Reset App",
+                    titleColor = MaterialTheme.colorScheme.error,
+                    onClick = { showResetDialog = true }
+                )
+                SettingsItem(
+                    icon = Icons.AutoMirrored.Filled.Logout,
+                    title = "Log Out",
+                    titleColor = MaterialTheme.colorScheme.error,
+                    onClick = { showLogoutDialog = true }
+                )
+            }
+
             // Settings sections
             SettingsSection(title = "Settings") {
                 SettingsItem(
@@ -128,16 +144,7 @@ fun ProfileScreen(
                 )
             }
             
-            SettingsSection(title = "Account") {
-                SettingsItem(
-                    icon = Icons.AutoMirrored.Filled.Logout,
-                    title = "Log Out",
-                    titleColor = MaterialTheme.colorScheme.error,
-                    onClick = { showLogoutDialog = true }
-                )
-            }
-            
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(120.dp))
         }
     }
     
@@ -160,6 +167,30 @@ fun ProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Reset App") },
+            text = { Text("Clear your current session and local device state so you can test from a fresh start?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetDialog = false
+                        authViewModel.resetApp()
+                        onLogout()
+                    }
+                ) {
+                    Text("Reset App", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
                     Text("Cancel")
                 }
             }
@@ -232,4 +263,3 @@ private fun SettingsItem(
         }
     }
 }
-

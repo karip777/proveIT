@@ -19,6 +19,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.proveit.app.features.camera.ui.CameraScreen
+import com.proveit.app.features.camera.ui.CaptureReviewScreen
+import com.proveit.app.features.gallery.ui.CaptureDetailScreen
 import com.proveit.app.features.gallery.ui.GalleryScreen
 import com.proveit.app.features.profile.ui.ProfileScreen
 import com.proveit.app.ui.navigation.Screen
@@ -33,6 +35,8 @@ fun MainScreen(
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val showBottomBar = currentDestination?.route != Screen.CaptureDetail.route &&
+        currentDestination?.route != Screen.CaptureReview.route
     
     val tabs = listOf(
         BottomNavItem(
@@ -57,31 +61,33 @@ fun MainScreen(
     
     Scaffold(
         bottomBar = {
-            NavigationBar {
-                tabs.forEach { item ->
-                    val selected = currentDestination?.hierarchy?.any { 
-                        it.route == item.route 
-                    } == true
-                    
-                    NavigationBarItem(
-                        icon = {
-                            Icon(
-                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = item.label
-                            )
-                        },
-                        label = { Text(item.label) },
-                        selected = selected,
-                        onClick = {
-                            navController.navigate(item.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+            if (showBottomBar) {
+                NavigationBar {
+                    tabs.forEach { item ->
+                        val selected = currentDestination?.hierarchy?.any {
+                            it.route == item.route
+                        } == true
+
+                        NavigationBarItem(
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                    contentDescription = item.label
+                                )
+                            },
+                            label = { Text(item.label) },
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(item.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -101,12 +107,28 @@ fun MainScreen(
             
             composable(Screen.Camera.route) {
                 CameraScreen(
-                    onCaptureSaved = {
-                        // Navigate to gallery after successful capture
+                    onCaptureReady = { draftId ->
+                        navController.navigate(Screen.CaptureReview.createRoute(draftId))
+                    }
+                )
+            }
+
+            composable(Screen.CaptureReview.route) { backStackEntry ->
+                val draftId = backStackEntry.arguments?.getString("draftId") ?: return@composable
+                CaptureReviewScreen(
+                    draftId = draftId,
+                    onDone = {
                         navController.navigate(Screen.Gallery.route) {
                             popUpTo(Screen.Camera.route) { inclusive = false }
                         }
-                    }
+                    },
+                    onDelete = { navController.popBackStack() }
+                )
+            }
+
+            composable(Screen.CaptureDetail.route) {
+                CaptureDetailScreen(
+                    onBack = { navController.popBackStack() }
                 )
             }
             
@@ -123,4 +145,3 @@ private data class BottomNavItem(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 )
-

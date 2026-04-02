@@ -113,10 +113,51 @@ class AuthViewModel @Inject constructor(
             )
         }
     }
+
+    fun getStarted() {
+        viewModelScope.launch {
+            _authState.update { it.copy(isLoading = true, error = null) }
+
+            val result = authRepository.signInAnonymously()
+
+            result.fold(
+                onSuccess = { user ->
+                    _authState.update {
+                        it.copy(
+                            isLoading = false,
+                            isAuthenticated = true,
+                            user = user,
+                            error = null
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _authState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = error.message ?: "Could not get started"
+                        )
+                    }
+                }
+            )
+        }
+    }
     
     fun logout() {
         viewModelScope.launch {
             authRepository.logout()
+            _authState.update {
+                AuthState(
+                    isLoading = false,
+                    isAuthenticated = false
+                )
+            }
+        }
+    }
+
+    fun resetApp() {
+        viewModelScope.launch {
+            authRepository.resetApp()
             _authState.update {
                 AuthState(
                     isLoading = false,
@@ -140,4 +181,3 @@ data class AuthState(
     val user: User? = null,
     val error: String? = null
 )
-

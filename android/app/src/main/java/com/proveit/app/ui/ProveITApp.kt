@@ -1,5 +1,7 @@
 package com.proveit.app.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,15 +64,10 @@ fun ProveITApp(
 @Composable
 private fun SplashScreen() {
     // Splash screen implementation
-    androidx.compose.foundation.layout.Box(
+    Box(
         modifier = androidx.compose.ui.Modifier.fillMaxSize(),
         contentAlignment = androidx.compose.ui.Alignment.Center
     ) {
         androidx.compose.material3.CircularProgressIndicator()
     }
 }
-
-private fun androidx.compose.ui.Modifier.fillMaxSize() = this.then(
-    androidx.compose.foundation.layout.fillMaxSize()
-)
-

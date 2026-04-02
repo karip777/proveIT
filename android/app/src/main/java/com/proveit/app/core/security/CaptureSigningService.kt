@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import com.google.gson.Gson
 import com.proveit.app.BuildConfig
 import com.proveit.app.core.models.CaptureMetadata
+import com.proveit.app.core.models.SignedMetadata
 import com.proveit.app.core.storage.TokenStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.KeyPairGenerator
@@ -24,12 +25,13 @@ class CaptureSigningService @Inject constructor(
     @ApplicationContext private val context: Context,
     private val tokenStorage: TokenStorage,
     private val gson: Gson
-) {
+) : SigningKeyProvider {
     
     companion object {
         private const val KEY_ALIAS = "proveit_signing_key"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val SIGNATURE_ALGORITHM = "SHA256withECDSA"
+        private const val SIGNATURE_ALGORITHM = "ECDSA-P256"
+        private const val KEYSTORE_SIGNATURE_ALGORITHM = "SHA256withECDSA"
     }
     
     private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply {
@@ -55,28 +57,47 @@ class CaptureSigningService @Inject constructor(
         
         // 2. Create metadata
         val metadata = CaptureMetadata(
-            captureId = captureId,
-            timestamp = timestamp,
+            capturedAt = java.time.Instant.ofEpochMilli(timestamp).toString(),
+            clientHash = imageHash,
             deviceId = tokenStorage.getOrCreateDeviceId(),
-            appVersion = BuildConfig.VERSION_NAME,
+            latitude = latitude,
+            longitude = longitude,
+            signature = null,
+            signatureAlgorithm = null,
+            signedMetadata = null
+        )
+
+        val signedMetadata = SignedMetadata(
+            captureId = captureId,
+            capturedAt = metadata.capturedAt,
             imageHash = imageHash,
             latitude = latitude,
-            longitude = longitude
+            longitude = longitude,
+            appVersion = BuildConfig.VERSION_NAME
         )
-        
-        // 3. Encode metadata to JSON
-        val metadataJson = gson.toJson(metadata)
-        val metadataBytes = metadataJson.toByteArray(Charsets.UTF_8)
-        
+
+        // 3. Encode signed metadata to JSON and sign it
+        val signedMetadataJson = gson.toJson(signedMetadata)
+        val metadataBytes = signedMetadataJson.toByteArray(Charsets.UTF_8)
+
         // 4. Sign metadata
         val signature = sign(metadataBytes)
-        
+
+        val uploadMetadata = metadata.copy(
+            signature = signature,
+            signatureAlgorithm = SIGNATURE_ALGORITHM,
+            signedMetadata = signedMetadataJson
+        )
+        val metadataJson = gson.toJson(uploadMetadata)
+
         return SignedCapture(
+            captureId = captureId,
             imageData = imageData,
-            metadata = metadata,
+            metadata = uploadMetadata,
             metadataJson = metadataJson,
             signature = signature,
-            signatureAlgorithm = SIGNATURE_ALGORITHM
+            signatureAlgorithm = SIGNATURE_ALGORITHM,
+            signedMetadataJson = signedMetadataJson
         )
     }
     
@@ -85,7 +106,7 @@ class CaptureSigningService @Inject constructor(
      */
     fun verifyCapture(signedCapture: SignedCapture): Boolean {
         return try {
-            val metadataBytes = signedCapture.metadataJson.toByteArray(Charsets.UTF_8)
+            val metadataBytes = signedCapture.signedMetadataJson.toByteArray(Charsets.UTF_8)
             val signatureBytes = Base64.getDecoder().decode(signedCapture.signature)
             
             verify(metadataBytes, signatureBytes)
@@ -97,13 +118,20 @@ class CaptureSigningService @Inject constructor(
     /**
      * Gets the public key for server registration.
      */
-    fun getPublicKey(): String? {
+    override fun getPublicKey(): String? {
         return try {
             val publicKey = keyStore.getCertificate(KEY_ALIAS)?.publicKey
             publicKey?.encoded?.let { Base64.getEncoder().encodeToString(it) }
         } catch (e: Exception) {
             null
         }
+    }
+
+    override fun resetSigningKey() {
+        if (keyStore.containsAlias(KEY_ALIAS)) {
+            keyStore.deleteEntry(KEY_ALIAS)
+        }
+        generateKeyIfNeeded()
     }
     
     // ==================== Private Methods ====================
@@ -137,7 +165,7 @@ class CaptureSigningService @Inject constructor(
     private fun sign(data: ByteArray): String {
         val privateKey = keyStore.getKey(KEY_ALIAS, null) as java.security.PrivateKey
         
-        val signature = Signature.getInstance(SIGNATURE_ALGORITHM).apply {
+        val signature = Signature.getInstance(KEYSTORE_SIGNATURE_ALGORITHM).apply {
             initSign(privateKey)
             update(data)
         }
@@ -150,7 +178,7 @@ class CaptureSigningService @Inject constructor(
         val publicKey = keyStore.getCertificate(KEY_ALIAS)?.publicKey
             ?: return false
         
-        val signature = Signature.getInstance(SIGNATURE_ALGORITHM).apply {
+        val signature = Signature.getInstance(KEYSTORE_SIGNATURE_ALGORITHM).apply {
             initVerify(publicKey)
             update(data)
         }
@@ -163,11 +191,13 @@ class CaptureSigningService @Inject constructor(
  * Data class representing a signed capture.
  */
 data class SignedCapture(
+    val captureId: String,
     val imageData: ByteArray,
     val metadata: CaptureMetadata,
     val metadataJson: String,
     val signature: String,
-    val signatureAlgorithm: String
+    val signatureAlgorithm: String,
+    val signedMetadataJson: String
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -189,4 +219,3 @@ data class SignedCapture(
         return result
     }
 }
-
