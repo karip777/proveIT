@@ -26,7 +26,7 @@ die() {
   exit 1
 }
 
-if [[ -z "${JAVA_HOME:-}" ]] && command -v brew >/dev/null 2>&1 && brew list openjdk@17 >/dev/null 2>&1; then
+if command -v brew >/dev/null 2>&1 && brew list openjdk@17 >/dev/null 2>&1 && [[ -z "${JAVA_HOME:-}" || ! -x "${JAVA_HOME}/bin/java" ]]; then
   export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"
   export PATH="$JAVA_HOME/bin:$PATH"
 fi

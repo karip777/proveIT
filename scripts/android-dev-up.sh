@@ -5,12 +5,15 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
 ANDROID_DIR="$ROOT_DIR/android"
 LOCAL_PROPERTIES="$ANDROID_DIR/local.properties"
+DEFAULT_APP_BASE_URL="https://proveit-app.com"
 CERT_FILE="$BACKEND_DIR/certs/local-https/dev-cert.pem"
 KEY_FILE="$BACKEND_DIR/certs/local-https/dev-key.pem"
 HEALTH_URL="https://localhost:3000/health"
 CLOUDFLARE_URL_REGEX='https://[A-Za-z0-9.-]+\.trycloudflare\.com'
 
 SDK_DIR_OVERRIDE=""
+APP_BASE_URL_OVERRIDE=""
+SKIP_INSTALL=0
 
 TMP_DIR=""
 BACKEND_LOG=""
@@ -22,14 +25,17 @@ TUNNEL_TAIL_PID=""
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/android-dev-up.sh [--sdk-dir PATH]
+Usage: ./scripts/android-dev-up.sh [--sdk-dir PATH] [--app-base-url URL] [--no-install]
 
 Starts the local HTTPS backend, opens a Cloudflare quick tunnel to it,
 and writes android/local.properties for Android emulator or device testing.
 
 Options:
-  --sdk-dir PATH   Override the Android SDK root used by android-dev-setup.sh
-  --help           Show this help message
+  --sdk-dir PATH       Override the Android SDK root used by android-dev-setup.sh
+  --app-base-url URL   Override the verify/share link base URL. Defaults to
+                       https://proveit-app.com to match iOS.
+  --no-install         Skip the Gradle debug install refresh step.
+  --help               Show this help message
 EOF
 }
 
@@ -44,6 +50,86 @@ require_command() {
   if ! command -v "$command_name" >/dev/null 2>&1; then
     die "$command_name is required. $install_hint"
   fi
+}
+
+read_local_property() {
+  local key="$1"
+  if [[ ! -f "$LOCAL_PROPERTIES" ]]; then
+    return 0
+  fi
+
+  sed -n "s/^${key}=//p" "$LOCAL_PROPERTIES" | tail -n 1
+}
+
+bootstrap_java_home() {
+  if [[ -n "${JAVA_HOME:-}" ]] && command -v java >/dev/null 2>&1; then
+    return 0
+  fi
+
+  if command -v brew >/dev/null 2>&1 && brew list openjdk@17 >/dev/null 2>&1; then
+    export JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home"
+    export PATH="$JAVA_HOME/bin:$PATH"
+  fi
+}
+
+bootstrap_android_tools() {
+  local sdk_dir="${SDK_DIR_OVERRIDE:-$(read_local_property sdk.dir)}"
+
+  if [[ -z "$sdk_dir" && -n "${ANDROID_SDK_ROOT:-}" ]]; then
+    sdk_dir="$ANDROID_SDK_ROOT"
+  fi
+
+  if [[ -z "$sdk_dir" && -n "${ANDROID_HOME:-}" ]]; then
+    sdk_dir="$ANDROID_HOME"
+  fi
+
+  if [[ -z "$sdk_dir" ]] && command -v brew >/dev/null 2>&1 && brew list --cask android-commandlinetools >/dev/null 2>&1; then
+    sdk_dir="$(brew --prefix)/share/android-commandlinetools"
+  fi
+
+  if [[ -n "$sdk_dir" ]]; then
+    export ANDROID_SDK_ROOT="$sdk_dir"
+    export ANDROID_HOME="$sdk_dir"
+    export PATH="$sdk_dir/platform-tools:$PATH"
+  fi
+}
+
+count_connected_devices() {
+  adb devices | awk 'NR > 1 && $2 == "device" { count++ } END { print count + 0 }'
+}
+
+refresh_debug_install() {
+  if [[ "$SKIP_INSTALL" -eq 1 ]]; then
+    echo "Skipping debug install refresh (--no-install)."
+    return 0
+  fi
+
+  bootstrap_java_home
+  bootstrap_android_tools
+
+  command -v java >/dev/null 2>&1 || die "java is required to build/install the Android app. Run ./scripts/android-dev-setup.sh first."
+  command -v adb >/dev/null 2>&1 || die "adb is required to install the Android app. Run ./scripts/android-dev-setup.sh first."
+  [[ -x "$ANDROID_DIR/gradlew" ]] || die "Android Gradle wrapper not found at $ANDROID_DIR/gradlew"
+
+  adb start-server >/dev/null 2>&1 || true
+
+  local device_count
+  device_count="$(count_connected_devices)"
+
+  if [[ "$device_count" -eq 0 ]]; then
+    echo "No connected Android device or emulator detected. Building the debug app so Android Studio can launch it with one click once a device is running..."
+    (cd "$ANDROID_DIR" && ./gradlew assembleDebug)
+    return 0
+  fi
+
+  echo "Refreshing Android debug install on $device_count connected device(s)..."
+  (
+    cd "$ANDROID_DIR"
+    if ! ./gradlew uninstallDebug; then
+      echo "Existing debug install was not removed cleanly; continuing with installDebug."
+    fi
+    ./gradlew installDebug
+  )
 }
 
 normalize_api_url() {
@@ -171,6 +257,15 @@ while [[ $# -gt 0 ]]; do
       SDK_DIR_OVERRIDE="$2"
       shift 2
       ;;
+    --app-base-url)
+      [[ $# -ge 2 ]] || die "--app-base-url requires a value."
+      APP_BASE_URL_OVERRIDE="$2"
+      shift 2
+      ;;
+    --no-install)
+      SKIP_INSTALL=1
+      shift
+      ;;
     --help|-h)
       usage
       exit 0
@@ -221,7 +316,7 @@ TUNNEL_PID="$!"
 
 PUBLIC_URL="$(wait_for_tunnel_url)"
 API_BASE_URL="$(normalize_api_url "$PUBLIC_URL")"
-APP_BASE_URL="${PUBLIC_URL%/}"
+APP_BASE_URL="${APP_BASE_URL_OVERRIDE:-$DEFAULT_APP_BASE_URL}"
 
 echo "Configuring Android local properties..."
 SETUP_ARGS=(--api-base-url "$API_BASE_URL" --app-base-url "$APP_BASE_URL")
@@ -229,6 +324,7 @@ if [[ -n "$SDK_DIR_OVERRIDE" ]]; then
   SETUP_ARGS+=(--sdk-dir "$SDK_DIR_OVERRIDE")
 fi
 "$ROOT_DIR/scripts/android-dev-setup.sh" "${SETUP_ARGS[@]}"
+refresh_debug_install
 
 echo
 echo "Active API URL: $API_BASE_URL"
@@ -238,9 +334,9 @@ echo
 echo "Next steps:"
 echo "  1. Open Android Studio:"
 echo "     open -a \"Android Studio\" \"$ANDROID_DIR\""
-echo "  2. Run the app on your emulator or Android device."
+echo "  2. Click Run in Android Studio to launch or relaunch the app on your emulator or Android device."
 echo "  3. Keep this script running while testing."
-echo "  4. Shared verify links will use the Cloudflare tunnel URL."
+echo "  4. Shared verify links will use $APP_BASE_URL."
 echo "  5. Press Ctrl-C here when finished."
 echo
 

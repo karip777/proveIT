@@ -1,0 +1,67 @@
+# AGENTS
+
+Terse repo guidance for coding agents. Use this alongside [README.md](/Users/bencohen/Desktop/prove-it/README.md), not instead of it.
+
+## Defaults
+
+- Prefer repo scripts over ad hoc commands.
+- Do not invent alternate mobile test loops if the scripts already cover them.
+- Treat the iOS dev flow as the baseline for Android parity decisions.
+
+## Mobile Dev Loops
+
+### iOS
+
+1. Run `./scripts/ios-dev-up.sh`
+2. Click Run in Xcode to launch or relaunch the app
+
+Notes:
+- Keep `ios-dev-up.sh` running while testing.
+- The script starts the HTTPS backend, opens the Cloudflare tunnel, and writes `ios/ProveIT IOS/Secrets.xcconfig`.
+- Shared verify links still resolve at `https://proveit-app.com/verify/{id}`.
+
+### Android
+
+Preferred parity loop:
+
+1. Start an emulator or connect a device
+2. Run `./scripts/android-dev-up.sh`
+3. Click Run in Android Studio to launch or relaunch the app
+
+Notes:
+- Keep `android-dev-up.sh` running while testing.
+- The script bootstraps `JAVA_HOME`/Android tooling, writes `android/local.properties`, and refreshes the debug install when a device/emulator is already connected.
+- If no device is connected yet, the script builds the debug app so Android Studio can install it once you click Run.
+- Do not default to manual `export JAVA_HOME=...` or direct `./gradlew uninstallDebug installDebug` calls unless you are debugging the script itself.
+- Android debug share links should default to `https://proveit-app.com`, matching iOS, even when API traffic uses a local/tunneled backend.
+
+## Tests
+
+- Android unit tests: `./scripts/android-test.sh`
+- Android unit tests + debug assemble: `./scripts/android-test.sh --assemble`
+- Prefer the wrapper over raw Gradle so JDK/bootstrap assumptions stay consistent.
+- For broader setup and prerequisites, refer to [README.md](/Users/bencohen/Desktop/prove-it/README.md).
+
+## Verification And Artifacts
+
+Given a capture or verification ID, the canonical public endpoints are:
+
+- Verification page: `https://proveit-app.com/verify/{id}`
+- Verification JSON: `https://proveit-app.com/api/v1/verify/{id}`
+- Original-file download: `https://proveit-app.com/download/{id}`
+
+Use cases:
+
+- Fetch structured verification state from `/api/v1/verify/{id}`.
+- Fetch the original uploaded artifact from `/download/{id}` when you need the downloadable proof asset.
+- Use the verification page for manual QA of rendered trust, C2PA, and blockchain details.
+
+Implementation references:
+
+- Public route mounting: [backend/src/index.ts](/Users/bencohen/Desktop/prove-it/backend/src/index.ts#L196)
+- Verification and download handlers: [backend/src/routes/verify.ts](/Users/bencohen/Desktop/prove-it/backend/src/routes/verify.ts#L1)
+
+## Editing Scope
+
+- Keep workflow docs aligned with actual scripts.
+- If you change iOS or Android testing behavior, update both `README.md` and this file.
