@@ -249,6 +249,7 @@ describe('POST /api/v1/captures', () => {
     mockAuthenticatedUser();
     const mp4Buf = makeMp4Buffer();
     const hash = hashBuffer(mp4Buf);
+    config.videoUploadEnabled = true;
 
     prismaMock.device.findFirst.mockResolvedValue({
       id: 'device-ios',
