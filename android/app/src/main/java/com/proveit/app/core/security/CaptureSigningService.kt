@@ -46,19 +46,22 @@ class CaptureSigningService @Inject constructor(
      * Signs a capture and returns the signed capture data.
      */
     fun signCapture(
-        imageData: ByteArray,
+        fileData: ByteArray,
         captureId: String,
         timestamp: Long,
         latitude: Double?,
-        longitude: Double?
+        longitude: Double?,
+        mimeType: String,
     ): SignedCapture {
         // 1. Compute image hash
-        val imageHash = computeHash(imageData)
-        
+        val imageHash = computeHash(fileData)
+        val mediaType = if (mimeType.startsWith("video/")) "video" else "photo"
+
         // 2. Create metadata
         val metadata = CaptureMetadata(
             capturedAt = java.time.Instant.ofEpochMilli(timestamp).toString(),
             clientHash = imageHash,
+            mediaType = mediaType,
             deviceId = tokenStorage.getOrCreateDeviceId(),
             latitude = latitude,
             longitude = longitude,
@@ -92,7 +95,9 @@ class CaptureSigningService @Inject constructor(
 
         return SignedCapture(
             captureId = captureId,
-            imageData = imageData,
+            fileData = fileData,
+            mimeType = mimeType,
+            fileExtension = fileExtensionForMimeType(mimeType),
             metadata = uploadMetadata,
             metadataJson = metadataJson,
             signature = signature,
@@ -161,6 +166,14 @@ class CaptureSigningService @Inject constructor(
         val hashBytes = digest.digest(data)
         return hashBytes.joinToString("") { "%02x".format(it) }
     }
+
+    private fun fileExtensionForMimeType(mimeType: String): String {
+        return when (mimeType.lowercase()) {
+            "video/mp4" -> "mp4"
+            "video/quicktime", "video/mov" -> "mov"
+            else -> "jpg"
+        }
+    }
     
     private fun sign(data: ByteArray): String {
         val privateKey = keyStore.getKey(KEY_ALIAS, null) as java.security.PrivateKey
@@ -192,7 +205,9 @@ class CaptureSigningService @Inject constructor(
  */
 data class SignedCapture(
     val captureId: String,
-    val imageData: ByteArray,
+    val fileData: ByteArray,
+    val mimeType: String,
+    val fileExtension: String,
     val metadata: CaptureMetadata,
     val metadataJson: String,
     val signature: String,
@@ -205,7 +220,9 @@ data class SignedCapture(
         
         other as SignedCapture
         
-        if (!imageData.contentEquals(other.imageData)) return false
+        if (!fileData.contentEquals(other.fileData)) return false
+        if (mimeType != other.mimeType) return false
+        if (fileExtension != other.fileExtension) return false
         if (metadata != other.metadata) return false
         if (signature != other.signature) return false
         
@@ -213,7 +230,9 @@ data class SignedCapture(
     }
     
     override fun hashCode(): Int {
-        var result = imageData.contentHashCode()
+        var result = fileData.contentHashCode()
+        result = 31 * result + mimeType.hashCode()
+        result = 31 * result + fileExtension.hashCode()
         result = 31 * result + metadata.hashCode()
         result = 31 * result + signature.hashCode()
         return result

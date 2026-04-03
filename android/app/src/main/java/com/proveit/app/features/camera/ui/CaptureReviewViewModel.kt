@@ -47,15 +47,16 @@ class CaptureReviewViewModel @Inject constructor(
             _state.update { it.copy(isVerifying = true, error = null) }
 
             try {
-                val imageBytes = withContext(Dispatchers.IO) {
+                val fileBytes = withContext(Dispatchers.IO) {
                     File(draft.filePath).readBytes()
                 }
                 val signedCapture = captureSigningService.signCapture(
-                    imageData = imageBytes,
+                    fileData = fileBytes,
                     captureId = UUID.randomUUID().toString(),
                     timestamp = draft.capturedAtMillis,
                     latitude = null,
-                    longitude = null
+                    longitude = null,
+                    mimeType = draft.mimeType,
                 )
 
                 val result = captureRepository.uploadCapture(signedCapture)

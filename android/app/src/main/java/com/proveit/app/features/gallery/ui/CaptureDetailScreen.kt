@@ -1,5 +1,7 @@
 package com.proveit.app.features.gallery.ui
 
+import android.net.Uri
+import android.widget.VideoView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 
@@ -82,10 +85,9 @@ fun CaptureDetailScreen(
                         .fillMaxSize()
                         .padding(padding)
                 ) {
-                    AsyncImage(
-                        model = capture.fileUrl,
-                        contentDescription = "Capture",
-                        contentScale = ContentScale.Fit,
+                    RemoteCapturePreview(
+                        fileUrl = capture.fileUrl,
+                        isVideo = capture.isVideo,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -144,5 +146,34 @@ fun CaptureDetailScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RemoteCapturePreview(
+    fileUrl: String,
+    isVideo: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (isVideo) {
+        AndroidView(
+            factory = { context ->
+                VideoView(context).apply {
+                    setVideoURI(Uri.parse(fileUrl))
+                    setOnPreparedListener { player ->
+                        player.isLooping = true
+                        start()
+                    }
+                }
+            },
+            modifier = modifier
+        )
+    } else {
+        AsyncImage(
+            model = fileUrl,
+            contentDescription = "Capture",
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+        )
     }
 }

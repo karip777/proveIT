@@ -7,6 +7,7 @@ const publicApp = createPublicTestApp();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prismaMock.capture.findUnique.mockReset();
 });
 
 const VALID_UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
