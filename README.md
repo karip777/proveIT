@@ -104,6 +104,7 @@ What the wrapper does:
 5. Keeps the backend and tunnel running until you press `Ctrl-C`
 
 This flow hard-fails on insecure URLs because physical-device iOS development requires an HTTPS backend path. The script will not write an insecure `API_BASE_URL`.
+Shared verify links still resolve at [proveit-app.com](https://proveit-app.com), even while the app talks to the temporary tunnel-backed API.
 
 ### 3. Run the iOS app
 
@@ -123,6 +124,7 @@ Run the Android setup wrapper from the repo root:
 ```
 
 By default this configures the Android emulator to talk to the local backend at `http://10.0.2.2:3000/api/v1`.
+Shared verify links default to [proveit-app.com](https://proveit-app.com) so Android matches the iOS share flow.
 
 If you want to point Android at a different backend URL, override it when you run the setup script:
 
@@ -144,7 +146,7 @@ What the wrapper does:
 
 The debug Android app reads its local API base URL from `android/local.properties` first, then from the `PROVEIT_ANDROID_API_BASE_URL` environment variable, and finally falls back to `http://10.0.2.2:3000/api/v1`.
 
-The debug Android app also reads a separate website/share base URL from `proveit.appBaseUrl` or `PROVEIT_ANDROID_APP_BASE_URL`. If you use the default emulator API URL, the setup script derives `http://localhost:3000` for shared verify links so those links open from your Mac browser instead of pointing at the emulator-only `10.0.2.2` host.
+The debug Android app also reads a separate website/share base URL from `proveit.appBaseUrl` or `PROVEIT_ANDROID_APP_BASE_URL`. The default is `https://proveit-app.com` so Android debug shares match iOS. If you explicitly want share links to follow a local or tunnel-backed website instead, pass `--app-base-url`.
 
 ### 5. Start the Android developer workflow
 
@@ -161,10 +163,11 @@ What the wrapper does:
 3. Opens a Cloudflare quick tunnel to `https://localhost:3000`
 4. Writes `android/local.properties` with:
    - `proveit.apiBaseUrl` pointing at the Cloudflare tunnel `/api/v1/`
-   - `proveit.appBaseUrl` pointing at the Cloudflare tunnel root
-5. Keeps the backend and tunnel running until you press `Ctrl-C`
+   - `proveit.appBaseUrl` pointing at `https://proveit-app.com` by default for parity with iOS
+5. Bootstraps `JAVA_HOME`/Android tooling and refreshes the debug app install when an emulator or device is already connected
+6. Keeps the backend and tunnel running until you press `Ctrl-C`
 
-This is the preferred Android testing flow because it mirrors the iOS setup: HTTPS locally, a shareable public tunnel, and one command to prepare the app for testing on an emulator or physical Android device.
+This is the preferred Android testing flow because it now mirrors the iOS setup: one script to prepare backend/config/build state, then one click in the IDE to run the app.
 
 ### 6. Run Android tests
 
@@ -188,6 +191,8 @@ open -a "Android Studio" android
 ```
 
 Then build/run the debug app on an emulator or connected device while `./scripts/android-dev-up.sh` stays running in another terminal.
+
+If an emulator or device was already running when `./scripts/android-dev-up.sh` started, the script will already have refreshed the debug install for you. If no device was connected yet, it still builds the debug app so Android Studio can install and launch it once you click Run.
 
 If you specifically want a local-only emulator workflow without Cloudflare, keep the backend running locally and use the default `10.0.2.2` debug API URL from `./scripts/android-dev-setup.sh`.
 

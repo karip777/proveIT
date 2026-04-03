@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANDROID_DIR="$ROOT_DIR/android"
 LOCAL_PROPERTIES="$ANDROID_DIR/local.properties"
+DEFAULT_APP_BASE_URL="https://proveit-app.com"
 
 API_BASE_URL_OVERRIDE=""
 APP_BASE_URL_OVERRIDE=""
@@ -25,8 +26,7 @@ Options:
                        http://10.0.2.2:3000/api/v1/ for the Android emulator.
   --app-base-url URL   Override the debug APP_BASE_URL used for verify/share
                        links. Defaults to the existing local.properties value,
-                       or derives from the API URL. For the emulator default
-                       API URL, this becomes http://localhost:3000.
+                       or https://proveit-app.com to match iOS.
   --sdk-dir PATH       Override the Android SDK root.
   --help               Show this help message.
 EOF
@@ -115,16 +115,6 @@ EOF
   printf '%s\n' "$output"
 }
 
-derive_app_base_url() {
-  local api_base_url="$1"
-  local derived
-
-  derived="${api_base_url%/}"
-  derived="${derived%/api/v1}"
-  derived="${derived/10.0.2.2/localhost}"
-  printf '%s\n' "$derived"
-}
-
 install_formula_if_missing() {
   local formula="$1"
   if ! brew list "$formula" >/dev/null 2>&1; then
@@ -157,6 +147,15 @@ write_local_properties() {
   } >"$temp_file"
 
   mv "$temp_file" "$LOCAL_PROPERTIES"
+}
+
+sdk_packages_installed() {
+  local sdk_dir="$1"
+
+  [[ -d "$sdk_dir/platform-tools" ]] &&
+  [[ -d "$sdk_dir/platforms/android-36" ]] &&
+  [[ -d "$sdk_dir/build-tools/35.0.0" ]] &&
+  [[ -d "$sdk_dir/build-tools/36.0.0" ]]
 }
 
 while [[ $# -gt 0 ]]; do
@@ -217,21 +216,25 @@ API_BASE_URL="$(normalize_api_url "$API_BASE_URL")"
 
 APP_BASE_URL="${APP_BASE_URL_OVERRIDE:-$(read_existing_property proveit.appBaseUrl)}"
 if [[ -z "$APP_BASE_URL" ]]; then
-  APP_BASE_URL="$(derive_app_base_url "$API_BASE_URL")"
+  APP_BASE_URL="$DEFAULT_APP_BASE_URL"
 fi
 APP_BASE_URL="$(normalize_app_url "$APP_BASE_URL")"
 
-echo "Accepting Android SDK licenses..."
-set +o pipefail
-yes | sdkmanager --sdk_root="$SDK_DIR" --licenses >/dev/null
-set -o pipefail
+if sdk_packages_installed "$SDK_DIR"; then
+  echo "Android SDK packages already installed."
+else
+  echo "Accepting Android SDK licenses..."
+  set +o pipefail
+  yes | sdkmanager --sdk_root="$SDK_DIR" --licenses >/dev/null
+  set -o pipefail
 
-echo "Installing Android SDK packages..."
-sdkmanager --sdk_root="$SDK_DIR" \
-  "platform-tools" \
-  "platforms;android-36" \
-  "build-tools;35.0.0" \
-  "build-tools;36.0.0" >/dev/null
+  echo "Installing Android SDK packages..."
+  sdkmanager --sdk_root="$SDK_DIR" \
+    "platform-tools" \
+    "platforms;android-36" \
+    "build-tools;35.0.0" \
+    "build-tools;36.0.0" >/dev/null
+fi
 
 write_local_properties "$SDK_DIR" "$API_BASE_URL" "$APP_BASE_URL"
 
@@ -246,6 +249,6 @@ echo "Next steps:"
 echo "  1. Run Android unit tests:"
 echo "     ./scripts/android-test.sh"
 echo "  2. Build a debug app:"
-echo "     cd android && ./gradlew assembleDebug"
+echo "     cd android && ./gradlew installDebug"
 echo "  3. Open Android Studio:"
 echo "     open -a \"Android Studio\" \"$ANDROID_DIR\""

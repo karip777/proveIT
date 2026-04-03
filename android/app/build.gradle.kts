@@ -16,6 +16,8 @@ val localProperties = Properties().apply {
     }
 }
 
+val defaultAndroidAppBaseUrl = "https://proveit-app.com"
+
 fun escapeBuildConfigString(value: String): String {
     return value
         .replace("\\", "\\\\")
@@ -47,7 +49,7 @@ fun resolveAndroidAppBaseUrl(apiBaseUrl: String, defaultValue: String? = null): 
 }
 
 val debugApiBaseUrl = resolveAndroidApiBaseUrl("http://10.0.2.2:3000/api/v1/")
-val debugAppBaseUrl = resolveAndroidAppBaseUrl(debugApiBaseUrl)
+val debugAppBaseUrl = resolveAndroidAppBaseUrl(debugApiBaseUrl, defaultAndroidAppBaseUrl)
 
 android {
     namespace = "com.proveit.app"
