@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -78,12 +77,13 @@ fun MainScreen(
                             label = { Text(item.label) },
                             selected = selected,
                             onClick = {
+                                if (selected) {
+                                    return@NavigationBarItem
+                                }
+
                                 navController.navigate(item.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
+                                    popUpTo(navController.graph.startDestinationId)
                                     launchSingleTop = true
-                                    restoreState = true
                                 }
                             }
                         )
