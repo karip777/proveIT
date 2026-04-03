@@ -172,6 +172,8 @@ This is the preferred Android testing flow because it mirrors the iOS setup: HTT
 ./scripts/android-test.sh
 ```
 
+Use this wrapper instead of calling `./gradlew` directly. It bootstraps `JAVA_HOME` from the Homebrew `openjdk@17` install when needed and verifies that `android/local.properties` exists before running Gradle.
+
 Optional flags:
 
 ```bash
