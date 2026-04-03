@@ -7,7 +7,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Capture model representing a verified photo.
+ * Capture model representing a verified capture.
  */
 data class Capture(
     val id: String,
@@ -71,6 +71,9 @@ data class Capture(
      */
     val hasLocation: Boolean
         get() = latitude != null && longitude != null
+
+    val isVideo: Boolean
+        get() = mimeType.startsWith("video/")
 }
 
 /**
@@ -164,6 +167,8 @@ data class CaptureMetadata(
     val capturedAt: String,
     @SerializedName("client_hash")
     val clientHash: String,
+    @SerializedName("media_type")
+    val mediaType: String?,
     @SerializedName("device_id")
     val deviceId: String,
     val latitude: Double?,

@@ -1,5 +1,7 @@
 package com.proveit.app.features.camera.ui
 
+import android.net.Uri
+import android.widget.VideoView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import java.io.File
@@ -92,10 +95,9 @@ fun CaptureReviewScreen(
                         .fillMaxSize()
                         .padding(padding)
                 ) {
-                    AsyncImage(
-                        model = File(state.draft!!.filePath),
-                        contentDescription = "Captured media",
-                        contentScale = ContentScale.Fit,
+                    DraftMediaPreview(
+                        filePath = state.draft!!.filePath,
+                        mimeType = state.draft!!.mimeType,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -143,5 +145,34 @@ fun CaptureReviewScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DraftMediaPreview(
+    filePath: String,
+    mimeType: String,
+    modifier: Modifier = Modifier
+) {
+    if (mimeType.startsWith("video/")) {
+        AndroidView(
+            factory = { context ->
+                VideoView(context).apply {
+                    setVideoURI(Uri.fromFile(File(filePath)))
+                    setOnPreparedListener { player ->
+                        player.isLooping = true
+                        start()
+                    }
+                }
+            },
+            modifier = modifier
+        )
+    } else {
+        AsyncImage(
+            model = File(filePath),
+            contentDescription = "Captured media",
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+        )
     }
 }

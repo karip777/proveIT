@@ -11,9 +11,43 @@ const MIME_TYPE_TO_EXTENSION: Record<string, string> = {
 
 export const ALLOWED_CAPTURE_MIME_TYPES = new Set(Object.keys(MIME_TYPE_TO_EXTENSION));
 
+const IOS_NATIVE_CAPTURE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'video/quicktime',
+  'video/mov',
+]);
+
+const ANDROID_NATIVE_CAPTURE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'video/mp4',
+]);
+
 export function getFileExtensionForMimeType(
   mimeType: string,
   fallback = 'bin',
 ): string {
   return MIME_TYPE_TO_EXTENSION[mimeType.toLowerCase()] || fallback;
+}
+
+export function getAllowedNativeCaptureMimeTypes(platform?: string): Set<string> | null {
+  const normalizedPlatform = platform?.toLowerCase();
+
+  if (normalizedPlatform === 'ios') {
+    return IOS_NATIVE_CAPTURE_MIME_TYPES;
+  }
+
+  if (normalizedPlatform === 'android') {
+    return ANDROID_NATIVE_CAPTURE_MIME_TYPES;
+  }
+
+  return null;
+}
+
+export function isAllowedNativeCaptureMimeType(
+  platform: string | undefined,
+  mimeType: string,
+): boolean {
+  const allowedMimeTypes = getAllowedNativeCaptureMimeTypes(platform);
+  if (!allowedMimeTypes) return false;
+  return allowedMimeTypes.has(mimeType.toLowerCase());
 }

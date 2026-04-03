@@ -64,8 +64,8 @@ describe('GET /download/:id', () => {
   it('uses the real file extension in the download filename', async () => {
     prismaMock.capture.findUnique.mockResolvedValue({
       id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
-      filePath: 'captures/test.png',
-      mimeType: 'image/png',
+      filePath: 'captures/test.mov',
+      mimeType: 'video/quicktime',
       fileHash: 'a'.repeat(64),
       verified: true,
       verificationStatus: 'VERIFIED',
@@ -77,10 +77,10 @@ describe('GET /download/:id', () => {
 
     expect(res.status).toBe(302);
     expect(getSignedUrl).toHaveBeenCalledWith(
-      'captures/test.png',
+      'captures/test.mov',
       300,
       expect.objectContaining({
-        download: expect.stringMatching(/^ProveIT-.*\.png$/),
+        download: expect.stringMatching(/^ProveIT-.*\.mov$/),
       }),
     );
   });

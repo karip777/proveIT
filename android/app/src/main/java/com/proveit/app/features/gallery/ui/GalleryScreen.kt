@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.PlayCircleFilled
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
@@ -179,12 +180,28 @@ private fun CaptureGridItem(
                 onClick = onClick
             )
     ) {
-        AsyncImage(
-            model = capture.fileUrl,
-            contentDescription = "Capture",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (capture.isVideo) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayCircleFilled,
+                    contentDescription = "Video capture",
+                    tint = Color.White,
+                    modifier = Modifier.size(42.dp)
+                )
+            }
+        } else {
+            AsyncImage(
+                model = capture.fileUrl,
+                contentDescription = "Capture",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         
         // Verification badge
         Box(

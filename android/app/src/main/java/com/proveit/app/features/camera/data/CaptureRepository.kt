@@ -27,7 +27,7 @@ class CaptureRepository @Inject constructor(
             val imagePart = MultipartBody.Part.createFormData(
                 requestParts.filePartName,
                 requestParts.filename,
-                signedCapture.imageData.toRequestBody("image/jpeg".toMediaType())
+                signedCapture.fileData.toRequestBody(signedCapture.mimeType.toMediaType())
             )
             
             val metadataPart = requestParts.metadataJson

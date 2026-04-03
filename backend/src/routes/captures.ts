@@ -16,7 +16,12 @@ import { uniqueThreeWordCode } from '../lib/hashWordMapper';
 import { blockchainService } from '../services/blockchain';
 import { computePerceptualHash } from '../services/imageFingerprint';
 import { deriveTrustTierFromEvidence, deriveTrustTierFromSignals, toPublicTrustTier, TrustCheck } from '../lib/trustTier';
-import { ALLOWED_CAPTURE_MIME_TYPES, getFileExtensionForMimeType } from '../lib/media';
+import {
+  ALLOWED_CAPTURE_MIME_TYPES,
+  getAllowedNativeCaptureMimeTypes,
+  getFileExtensionForMimeType,
+  isAllowedNativeCaptureMimeType,
+} from '../lib/media';
 
 export const capturesRouter = Router();
 
@@ -225,6 +230,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     const userId = req.user!.id;
     const captureId = uuidv4();
     const isVideo = req.file.mimetype.startsWith('video/');
+    const normalizedMimeType = req.file.mimetype.toLowerCase();
 
     if (isVideo && !config.videoUploadEnabled) {
       throw new ApiError(403, 'Video uploads are not currently enabled');
@@ -315,9 +321,26 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     const deviceRecord = (clientDeviceId)
       ? await prisma.device.findFirst({
           where: { userId, deviceId: clientDeviceId },
-          select: { id: true, publicKey: true, attested: true, attestPublicKey: true, attestCounter: true },
+          select: {
+            id: true,
+            platform: true,
+            publicKey: true,
+            attested: true,
+            attestPublicKey: true,
+            attestCounter: true,
+          },
         })
       : null;
+    const devicePlatform = deviceRecord?.platform?.toLowerCase() ?? null;
+
+    if (devicePlatform && !isAllowedNativeCaptureMimeType(devicePlatform, normalizedMimeType)) {
+      const allowedMimeTypes = getAllowedNativeCaptureMimeTypes(devicePlatform);
+      const allowedList = allowedMimeTypes ? Array.from(allowedMimeTypes).join(', ') : 'none';
+      throw new ApiError(
+        415,
+        `${devicePlatform} captures must use one of: ${allowedList}`,
+      );
+    }
 
     // Check 2: Signature verification (ECDSA P-256 preferred, HMAC-SHA256 legacy fallback)
     let signatureValid = false;
@@ -440,9 +463,10 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     
     // Determine file extension from MIME type
     const fileExtension = getFileExtensionForMimeType(
-      req.file.mimetype,
+      normalizedMimeType,
       isVideo ? 'mov' : 'jpg',
     );
+    const assetPlatform = devicePlatform || 'web';
 
     // C2PA Content Credentials
     let c2paEnabled = false;
@@ -464,7 +488,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           fileHash: serverHash,
           location: latitude !== null && longitude !== null ? { latitude, longitude } : undefined,
           deviceInfo: {
-            platform: 'ios',
+            platform: assetPlatform,
             appVersion: config.appVersion,
           },
         });
@@ -511,6 +535,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         fileSize: req.file.buffer.length,
         mimeType: req.file.mimetype,
         capturedAt,
+        ...(deviceRecord ? { deviceId: deviceRecord.id } : {}),
         verified,
         verificationStatus,
         signature: storedSignature,
@@ -542,7 +567,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           capturedAt,
           verified: true,
           captureId,
-          devicePlatform: 'ios',
+          devicePlatform: assetPlatform,
         });
 
         await prisma.capture.update({

@@ -42,12 +42,6 @@ function makeJpegBuffer(): Buffer {
   return Buffer.concat([header, padding]);
 }
 
-function makePngBuffer(): Buffer {
-  const header = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
-  const padding = Buffer.alloc(64);
-  return Buffer.concat([header, padding]);
-}
-
 function makeMp4Buffer(brand = 'isom'): Buffer {
   return Buffer.concat([
     Buffer.from([
@@ -202,27 +196,114 @@ describe('POST /api/v1/captures', () => {
     }));
   });
 
-  it('preserves png uploads with a png storage path', async () => {
+  it('stores ios quicktime captures with a mov storage path', async () => {
     const { userId } = mockAuthenticatedUser();
-    const pngBuf = makePngBuffer();
-    const hash = hashBuffer(pngBuf);
+    const movBuf = makeMp4Buffer('qt  ');
+    const hash = hashBuffer(movBuf);
     const now = new Date();
 
-    prismaMock.device.findFirst.mockResolvedValue(null);
+    prismaMock.device.findFirst.mockResolvedValue({
+      id: 'device-ios',
+      platform: 'ios',
+      publicKey: null,
+      attested: false,
+      attestPublicKey: null,
+      attestCounter: 0,
+    });
     prismaMock.capture.create.mockResolvedValue({
-      id: 'cap-png',
+      id: 'cap-mov',
       userId,
-      filePath: `captures/${userId}/cap-png.png`,
+      filePath: `captures/${userId}/cap-mov.mov`,
       fileHash: hash,
-      fileSize: pngBuf.length,
-      mimeType: 'image/png',
+      fileSize: movBuf.length,
+      mimeType: 'video/quicktime',
       capturedAt: now,
       uploadedAt: now,
       verified: true,
       verificationStatus: 'VERIFIED',
       latitude: null,
       longitude: null,
-      deviceId: null,
+      deviceId: 'device-ios',
+      device: null,
+    });
+    prismaMock.verificationLog.createMany.mockResolvedValue({ count: 1 });
+    config.videoUploadEnabled = true;
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', movBuf, {
+        filename: 'test.mov',
+        contentType: 'video/quicktime',
+      })
+      .field('metadata', JSON.stringify({
+        client_hash: hash,
+        device_id: 'ios-device-1',
+      }));
+
+    expect(res.status).toBe(201);
+    expect(getCaptureFilePath).toHaveBeenCalledWith(userId, expect.any(String), 'mov');
+  });
+
+  it('rejects mp4 uploads from ios devices', async () => {
+    mockAuthenticatedUser();
+    const mp4Buf = makeMp4Buffer();
+    const hash = hashBuffer(mp4Buf);
+
+    prismaMock.device.findFirst.mockResolvedValue({
+      id: 'device-ios',
+      platform: 'ios',
+      publicKey: null,
+      attested: false,
+      attestPublicKey: null,
+      attestCounter: 0,
+    });
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', mp4Buf, {
+        filename: 'test.mp4',
+        contentType: 'video/mp4',
+      })
+      .field('metadata', JSON.stringify({
+        client_hash: hash,
+        device_id: 'ios-device-1',
+      }));
+
+    expect(res.status).toBe(415);
+    expect(res.body.error).toContain('ios captures must use one of');
+  });
+
+  it('stores android video captures with an mp4 storage path', async () => {
+    const { userId } = mockAuthenticatedUser();
+    const mp4Buf = makeMp4Buffer();
+    const hash = hashBuffer(mp4Buf);
+    const now = new Date();
+
+    config.videoUploadEnabled = true;
+    prismaMock.device.findFirst.mockResolvedValue({
+      id: 'device-android',
+      platform: 'android',
+      publicKey: null,
+      attested: false,
+      attestPublicKey: null,
+      attestCounter: 0,
+    });
+    prismaMock.capture.create.mockResolvedValue({
+      id: 'cap-android-mp4',
+      userId,
+      filePath: `captures/${userId}/cap-android-mp4.mp4`,
+      fileHash: hash,
+      fileSize: mp4Buf.length,
+      mimeType: 'video/mp4',
+      capturedAt: now,
+      uploadedAt: now,
+      verified: true,
+      verificationStatus: 'VERIFIED',
+      latitude: null,
+      longitude: null,
+      deviceId: 'device-android',
       device: null,
     });
     prismaMock.verificationLog.createMany.mockResolvedValue({ count: 1 });
@@ -230,14 +311,17 @@ describe('POST /api/v1/captures', () => {
     const res = await request(app)
       .post('/api/v1/captures')
       .set('Authorization', 'Bearer valid-token')
-      .attach('file', pngBuf, {
-        filename: 'test.png',
-        contentType: 'image/png',
+      .attach('file', mp4Buf, {
+        filename: 'test.mp4',
+        contentType: 'video/mp4',
       })
-      .field('metadata', JSON.stringify({ client_hash: hash }));
+      .field('metadata', JSON.stringify({
+        client_hash: hash,
+        device_id: 'android-device-1',
+      }));
 
     expect(res.status).toBe(201);
-    expect(getCaptureFilePath).toHaveBeenCalledWith(userId, expect.any(String), 'png');
+    expect(getCaptureFilePath).toHaveBeenCalledWith(userId, expect.any(String), 'mp4');
   });
 
   it('signs verified video uploads with C2PA and preserves the original file for hash-matching downloads', async () => {

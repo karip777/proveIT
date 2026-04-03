@@ -11,7 +11,7 @@ data class CaptureUploadRequestParts(
 fun buildCaptureUploadRequestParts(signedCapture: SignedCapture): CaptureUploadRequestParts {
     return CaptureUploadRequestParts(
         filePartName = "file",
-        filename = "${signedCapture.captureId}.jpg",
+        filename = "${signedCapture.captureId}.${signedCapture.fileExtension}",
         metadataJson = signedCapture.metadataJson,
     )
 }
