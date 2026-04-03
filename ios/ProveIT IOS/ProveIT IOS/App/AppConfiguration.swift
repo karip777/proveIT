@@ -103,6 +103,22 @@ enum AppConfiguration {
         }
         return current.baseURL
     }
+
+    static var appBaseURL: String {
+        let trimmed = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
+        guard var components = URLComponents(string: trimmed),
+              components.scheme != nil,
+              components.host != nil
+        else {
+            return trimmed.replacingOccurrences(of: "/api/v1", with: "")
+        }
+
+        if components.path.hasSuffix("/api/v1") {
+            components.path = String(components.path.dropLast("/api/v1".count))
+        }
+
+        return components.string?.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? trimmed
+    }
     
     static let apiTimeout: TimeInterval = 30
     static let uploadTimeout: TimeInterval = 120
