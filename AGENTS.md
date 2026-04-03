@@ -42,6 +42,42 @@ Notes:
 - Prefer the wrapper over raw Gradle so JDK/bootstrap assumptions stay consistent.
 - For broader setup and prerequisites, refer to [README.md](/Users/bencohen/Desktop/prove-it/README.md).
 
+## PR Publishing Gate
+
+Do not publish, push for review, or open a pull request until every local check that corresponds to the affected repository area has passed for the current diff.
+
+Treat this as a hard gate, not a best effort:
+
+- If Android files or the Android CI workflow are touched, run the same command path the workflow runs and require success before publishing:
+  - `./scripts/android-test.sh --clean --assemble`
+  - `cd android && ./gradlew lintDebug`
+- If backend files or the backend CI workflow are touched, run the backend equivalents before publishing:
+  - `cd backend && npm ci`
+  - `cd backend && npx prisma generate`
+  - `cd backend && npm test -- --forceExit`
+  - `cd backend && npx tsc --noEmit`
+  - `cd backend && npm run lint`
+- If iOS files are touched, run the relevant Xcode test command for the impacted scheme and require success before publishing.
+
+## Scope Matching
+
+Map changed paths to the checks that would run in CI for those paths. If a change spans multiple areas, all corresponding local checks must pass before a PR is published.
+
+- `android/**`, `scripts/android-*.sh`, `.github/workflows/android-ci.yml`:
+  run Android test, build, and lint locally.
+- `backend/**`, `.github/workflows/ci.yml`:
+  run backend test, typecheck, and lint locally.
+- Workflow edits:
+  run the local commands implied by the edited workflow, even if no product code changed.
+
+## Blockers
+
+If a required local check cannot be run, do not publish the PR.
+
+- Stop and report the blocker clearly.
+- Either fix the environment and run the check, or leave the work unpublished.
+- Do not rely on remote CI to discover issues that should have been caught by the matching local workflow.
+
 ## Verification And Artifacts
 
 Given a capture or verification ID, the canonical public endpoints are:
