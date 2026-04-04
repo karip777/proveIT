@@ -2,16 +2,24 @@ package com.proveit.app.features.verify.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.VideoView
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView as AndroidTextView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,28 +30,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -70,7 +75,6 @@ private val VerifySoftMuted = Color(0xFF737373)
 private val VerifyHint = Color(0xFF525252)
 private val VerifyBlue = Color(0xFF3B82F6)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VerifyScreen(
     viewModel: VerifyViewModel = hiltViewModel()
@@ -120,7 +124,6 @@ fun VerifyScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VerifyLookupPage(
     query: String,
@@ -183,9 +186,9 @@ private fun VerifyLookupPage(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(20.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.Center,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 VerifyTrustLabel("HARDWARE-SIGNED")
@@ -271,6 +274,9 @@ private fun VerifyDetailPage(
     onDownload: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
+    val backInteractionSource = remember { MutableInteractionSource() }
+    val downloadInteractionSource = remember { MutableInteractionSource() }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -283,7 +289,11 @@ private fun VerifyDetailPage(
             color = Color.White,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.clickable(onClick = onBack)
+            modifier = Modifier.clickable(
+                interactionSource = backInteractionSource,
+                indication = null,
+                onClick = onBack
+            )
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -434,7 +444,11 @@ private fun VerifyDetailPage(
                             .fillMaxWidth()
                             .background(VerifyCard, RoundedCornerShape(10.dp))
                             .border(1.dp, VerifyBorder, RoundedCornerShape(10.dp))
-                            .clickable(onClick = onDownload)
+                            .clickable(
+                                interactionSource = downloadInteractionSource,
+                                indication = null,
+                                onClick = onDownload
+                            )
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -485,64 +499,138 @@ private fun VerifySearchForm(
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, VerifyBorder, RoundedCornerShape(12.dp))
-            .background(VerifyCard, RoundedCornerShape(12.dp))
-    ) {
-        TextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-            modifier = Modifier
-                .weight(1f)
-                .background(VerifyCard, RoundedCornerShape(12.dp)),
-            placeholder = {
-                Text(text = placeholder, color = VerifyHint, fontSize = 15.sp)
-            },
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = VerifyCard,
-                unfocusedContainerColor = VerifyCard,
-                disabledContainerColor = VerifyCard,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                disabledTextColor = Color.White,
-                cursorColor = Color.White,
-                focusedPlaceholderColor = VerifyHint,
-                unfocusedPlaceholderColor = VerifyHint
-            )
-        )
+    val onQueryChangeState = rememberUpdatedState(onQueryChange)
+    val onSubmitState = rememberUpdatedState(onSubmit)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val fieldHeightPx = with(density) { 56.dp.roundToPx() }
+    val cornerRadiusPx = with(density) { 12.dp.toPx() }
+    val strokeWidthPx = with(density) { 1.dp.roundToPx() }
+    val horizontalPaddingPx = with(density) { 16.dp.roundToPx() }
+    val verticalPaddingPx = with(density) { 15.dp.roundToPx() }
+    val buttonHorizontalPaddingPx = with(density) { 24.dp.roundToPx() }
+    val progressSizePx = with(density) { 18.dp.roundToPx() }
 
-        Box(
-            modifier = Modifier
-                .background(VerifyAccent, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
-                .clickable(enabled = !isLoading, onClick = onSubmit)
-                .padding(horizontal = 24.dp, vertical = 15.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = Color(0xFF041305)
+    AndroidView(
+        modifier = Modifier.fillMaxWidth(),
+        factory = { context ->
+            val backgroundDrawable = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = cornerRadiusPx
+                setColor(VerifyCard.toArgb())
+                setStroke(strokeWidthPx, VerifyBorder.toArgb())
+            }
+            val buttonDrawable = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadii = floatArrayOf(
+                    0f, 0f,
+                    cornerRadiusPx, cornerRadiusPx,
+                    cornerRadiusPx, cornerRadiusPx,
+                    0f, 0f
                 )
-            } else {
-                Text(
-                    text = "Verify",
-                    color = Color(0xFF041305),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
+                setColor(VerifyAccent.toArgb())
+            }
+
+            val editText = EditText(context).apply {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                setTextColor(android.graphics.Color.WHITE)
+                setHintTextColor(VerifyHint.toArgb())
+                setPadding(horizontalPaddingPx, verticalPaddingPx, horizontalPaddingPx, verticalPaddingPx)
+                setSingleLine(true)
+                imeOptions = EditorInfo.IME_ACTION_SEARCH
+                textSize = 15f
+                minHeight = fieldHeightPx
+                gravity = Gravity.CENTER_VERTICAL
+                setOnEditorActionListener { _, actionId, _ ->
+                    if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                        onSubmitState.value()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                    override fun afterTextChanged(s: Editable?) {
+                        val updatedText = s?.toString().orEmpty()
+                        if (updatedText != query) {
+                            onQueryChangeState.value(updatedText)
+                        }
+                    }
+                })
+            }
+
+            val buttonText = AndroidTextView(context).apply {
+                text = "Verify"
+                setTextColor(Color(0xFF041305).toArgb())
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+            }
+
+            val progressBar = ProgressBar(context).apply {
+                isIndeterminate = true
+                visibility = android.view.View.GONE
+            }
+
+            val buttonContainer = FrameLayout(context).apply {
+                background = buttonDrawable
+                setPadding(buttonHorizontalPaddingPx, verticalPaddingPx, buttonHorizontalPaddingPx, verticalPaddingPx)
+                minimumHeight = fieldHeightPx
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onSubmitState.value() }
+                addView(
+                    buttonText,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER
+                    )
+                )
+                addView(
+                    progressBar,
+                    FrameLayout.LayoutParams(progressSizePx, progressSizePx, Gravity.CENTER)
                 )
             }
+
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = backgroundDrawable
+                addView(
+                    editText,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                )
+                addView(
+                    buttonContainer,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+                tag = VerifySearchFormHolder(
+                    editText = editText,
+                    button = buttonContainer,
+                    buttonText = buttonText,
+                    progressBar = progressBar
+                )
+            }
+        },
+        update = { view ->
+            val holder = view.tag as VerifySearchFormHolder
+            if (holder.editText.text?.toString() != query) {
+                holder.editText.setText(query)
+                holder.editText.setSelection(query.length)
+            }
+            holder.editText.hint = placeholder
+            holder.editText.isEnabled = !isLoading
+            holder.button.isEnabled = !isLoading
+            holder.button.alpha = if (isLoading) 0.85f else 1f
+            holder.buttonText.visibility = if (isLoading) android.view.View.GONE else android.view.View.VISIBLE
+            holder.progressBar.visibility = if (isLoading) android.view.View.VISIBLE else android.view.View.GONE
         }
-    }
+    )
 }
 
 @Composable
@@ -602,6 +690,13 @@ private fun VerifyMedia(verification: PublicVerification) {
     }
 }
 
+private data class VerifySearchFormHolder(
+    val editText: EditText,
+    val button: FrameLayout,
+    val buttonText: AndroidTextView,
+    val progressBar: ProgressBar
+)
+
 @Composable
 private fun VerifyStatusBadge(verified: Boolean) {
     val tint = if (verified) VerifyAccent else Color(0xFFEF4444)
@@ -647,6 +742,8 @@ private fun VerifyLinkRow(
     color: Color,
     onClick: () -> Unit
 ) {
+    val linkInteractionSource = remember { MutableInteractionSource() }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
@@ -659,7 +756,11 @@ private fun VerifyLinkRow(
             fontWeight = FontWeight.Medium,
             fontFamily = FontFamily.Monospace,
             textAlign = TextAlign.End,
-            modifier = Modifier.clickable(onClick = onClick)
+            modifier = Modifier.clickable(
+                interactionSource = linkInteractionSource,
+                indication = null,
+                onClick = onClick
+            )
         )
     }
 }
