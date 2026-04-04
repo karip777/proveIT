@@ -222,6 +222,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         uploadedAt: true,
         verified: true,
         verificationStatus: true,
+        showAttribution: true,
         hiddenAt: true,
         latitude: true,
         longitude: true,
@@ -237,7 +238,11 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         blockchainNetwork: true,
         blockchainTimestamp: true,
         profile: {
-          select: { suspendedAt: true },
+          select: {
+            suspendedAt: true,
+            username: true,
+            displayName: true,
+          },
         },
         verificationLog: {
           orderBy: { checkedAt: 'desc' },
@@ -264,6 +269,12 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
     const wordCode = threeWordCode(capture.fileHash);
     const fileUrl = await getDisplayUrl(capture.filePath);
     const trustTier = deriveTrustTierFromChecks(capture.verificationStatus, capture.verificationLog);
+    const capturedBy = capture.showAttribution && capture.profile
+      ? (capture.profile.username || capture.profile.displayName || null)
+      : null;
+    const authorUsername = capture.showAttribution && capture.profile?.username
+      ? capture.profile.username
+      : null;
 
     // Reduce GPS precision on public endpoint (~1km, 2 decimal places)
     const lat = capture.latitude !== null ? Math.round(capture.latitude * 100) / 100 : null;
@@ -293,10 +304,12 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       file_size: capture.fileSize,
       mime_type: capture.mimeType,
       is_video: capture.mimeType.startsWith('video/'),
-      verified: capture.verificationStatus === 'VERIFIED',
+      verified: capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING',
       verification_status: capture.verificationStatus.toLowerCase(),
       captured_at: capture.capturedAt.toISOString(),
       uploaded_at: capture.uploadedAt.toISOString(),
+      captured_by: capturedBy,
+      author_username: authorUsername,
       latitude: lat,
       longitude: lng,
       c2pa: capture.c2paEnabled ? {

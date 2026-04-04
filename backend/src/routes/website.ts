@@ -6,6 +6,7 @@ import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, authPageStyles, renderNav, renderFooter, escapeHtml } from '../lib/htmlShared';
 
 export const websiteRouter = Router();
+export const lookupApiRouter = Router();
 
 const lookupSchema = z.object({
   q: z.string().max(256).default(''),
@@ -99,6 +100,102 @@ websiteRouter.get('/terms', (_req, res) => {
 
 websiteRouter.post('/lookup', handleLookup);
 websiteRouter.get('/lookup', handleLookup);
+lookupApiRouter.get('/', handleLookupApi);
+
+async function resolveLookupQuery(rawQuery: string): Promise<string | null> {
+  const visibleFilter = {
+    hiddenAt: null,
+    OR: [
+      { profile: { is: null } },
+      { profile: { suspendedAt: null } },
+    ],
+  };
+
+  // ------------------------------------------------------------------
+  // Strategy 1: UUID – direct capture ID
+  // ------------------------------------------------------------------
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (uuidRegex.test(rawQuery)) {
+    const exists = await prisma.capture.findFirst({
+      where: { id: rawQuery, verificationStatus: 'VERIFIED', ...visibleFilter },
+      select: { id: true },
+    });
+    if (exists) return exists.id;
+  }
+
+  // ------------------------------------------------------------------
+  // Strategy 2: Full verification URL – extract UUID from it
+  // ------------------------------------------------------------------
+  const urlMatch = rawQuery.match(
+    /verify\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i,
+  );
+  if (urlMatch) {
+    const exists = await prisma.capture.findFirst({
+      where: { id: urlMatch[1], verificationStatus: 'VERIFIED', ...visibleFilter },
+      select: { id: true },
+    });
+    if (exists) return exists.id;
+  }
+
+  // ------------------------------------------------------------------
+  // Strategy 3: Three-word code
+  // ------------------------------------------------------------------
+  const normalised = rawQuery.replace(/[\u00B7·.,\-\s]+/g, '\u00B7').toLowerCase();
+  const words = normalised.split('\u00B7');
+
+  if (words.length === 3 && words.every((w: string) => w.length >= 2)) {
+    const match = await prisma.capture.findFirst({
+      where: {
+        wordCode: normalised,
+        verificationStatus: 'VERIFIED',
+        ...visibleFilter,
+      },
+      select: { id: true },
+      orderBy: { capturedAt: 'desc' },
+    });
+
+    if (match) return match.id;
+
+    const fallback = await prisma.capture.findFirst({
+      where: {
+        wordCode: null,
+        verificationStatus: 'VERIFIED',
+        ...visibleFilter,
+      },
+      select: { id: true, fileHash: true },
+    });
+    if (fallback) {
+      const allLegacy = await prisma.capture.findMany({
+        where: {
+          wordCode: null,
+          verificationStatus: 'VERIFIED',
+          ...visibleFilter,
+        },
+        select: { id: true, fileHash: true },
+      });
+      const legacyMatch = allLegacy.find((c) => threeWordCode(c.fileHash).toLowerCase() === normalised);
+      if (legacyMatch) return legacyMatch.id;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Strategy 4: Full or partial SHA-256 hash (min 12 hex chars)
+  // ------------------------------------------------------------------
+  const hexRegex = /^[0-9a-f]{12,64}$/i;
+  if (hexRegex.test(rawQuery)) {
+    const capture = await prisma.capture.findFirst({
+      where: {
+        fileHash: { startsWith: rawQuery.toLowerCase() },
+        verificationStatus: 'VERIFIED',
+        ...visibleFilter,
+      },
+      select: { id: true },
+    });
+    if (capture) return capture.id;
+  }
+
+  return null;
+}
 
 async function handleLookup(req: Request, res: Response): Promise<void> {
   const parsed = lookupSchema.safeParse(req.body?.q ? req.body : req.query);
@@ -110,121 +207,49 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
   }
 
   try {
-    const visibleFilter = {
-      hiddenAt: null,
-      OR: [
-        { profile: { is: null } },
-        { profile: { suspendedAt: null } },
-      ],
-    };
-
-    // ------------------------------------------------------------------
-    // Strategy 1: UUID – direct capture ID
-    // ------------------------------------------------------------------
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (uuidRegex.test(rawQuery)) {
-      const exists = await prisma.capture.findFirst({
-        where: { id: rawQuery, verificationStatus: 'VERIFIED', ...visibleFilter },
-        select: { id: true },
-      });
-      if (exists) {
-        res.redirect(303, `/verify/${exists.id}`);
-        return;
-      }
+    const matchId = await resolveLookupQuery(rawQuery);
+    if (matchId) {
+      res.redirect(303, `/verify/${matchId}`);
+      return;
     }
 
-    // ------------------------------------------------------------------
-    // Strategy 2: Full verification URL – extract UUID from it
-    // ------------------------------------------------------------------
-    const urlMatch = rawQuery.match(
-      /verify\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i,
-    );
-    if (urlMatch) {
-      const exists = await prisma.capture.findFirst({
-        where: { id: urlMatch[1], verificationStatus: 'VERIFIED', ...visibleFilter },
-        select: { id: true },
-      });
-      if (exists) {
-        res.redirect(303, `/verify/${exists.id}`);
-        return;
-      }
-    }
-
-    // ------------------------------------------------------------------
-    // Strategy 3: Three-word code – e.g. "ocean·bright·summit"
-    // Normalise separators (interpuncts, dots, hyphens, spaces) to ·
-    // ------------------------------------------------------------------
-    const normalised = rawQuery.replace(/[\u00B7·.,\-\s]+/g, '\u00B7').toLowerCase();
-    const words = normalised.split('\u00B7');
-
-    if (words.length === 3 && words.every((w: string) => w.length >= 2)) {
-      const match = await prisma.capture.findFirst({
-        where: {
-          wordCode: normalised,
-          verificationStatus: 'VERIFIED',
-          ...visibleFilter,
-        },
-        select: { id: true },
-        orderBy: { capturedAt: 'desc' },
-      });
-
-      if (match) {
-        res.redirect(303, `/verify/${match.id}`);
-        return;
-      }
-
-      // Fallback: recompute from hash for captures that pre-date the wordCode column
-      const fallback = await prisma.capture.findFirst({
-        where: {
-          wordCode: null,
-          verificationStatus: 'VERIFIED',
-          ...visibleFilter,
-        },
-        select: { id: true, fileHash: true },
-      });
-      if (fallback) {
-        const allLegacy = await prisma.capture.findMany({
-          where: {
-            wordCode: null,
-            verificationStatus: 'VERIFIED',
-            ...visibleFilter,
-          },
-          select: { id: true, fileHash: true },
-        });
-        const legacyMatch = allLegacy.find((c) => threeWordCode(c.fileHash).toLowerCase() === normalised);
-        if (legacyMatch) {
-          res.redirect(303, `/verify/${legacyMatch.id}`);
-          return;
-        }
-      }
-    }
-
-    // ------------------------------------------------------------------
-    // Strategy 4: Full or partial SHA-256 hash (min 12 hex chars)
-    // ------------------------------------------------------------------
-    const hexRegex = /^[0-9a-f]{12,64}$/i;
-    if (hexRegex.test(rawQuery)) {
-      const capture = await prisma.capture.findFirst({
-        where: {
-          fileHash: { startsWith: rawQuery.toLowerCase() },
-          verificationStatus: 'VERIFIED',
-          ...visibleFilter,
-        },
-        select: { id: true },
-      });
-      if (capture) {
-        res.redirect(303, `/verify/${capture.id}`);
-        return;
-      }
-    }
-
-    // ------------------------------------------------------------------
-    // Nothing matched
-    // ------------------------------------------------------------------
     res.send(renderSearchResultsPage(rawQuery));
   } catch (error) {
     if (config.nodeEnv === 'development') console.error('Lookup error:', error);
     res.status(500).send(renderSearchResultsPage(rawQuery, true));
+  }
+}
+
+async function handleLookupApi(req: Request, res: Response): Promise<void> {
+  const parsed = lookupSchema.safeParse(req.query);
+  const rawQuery = (parsed.success ? parsed.data.q : '').trim();
+
+  if (!rawQuery) {
+    res.status(400).json({ error: 'Query is required' });
+    return;
+  }
+
+  try {
+    const matchId = await resolveLookupQuery(rawQuery);
+
+    if (!matchId) {
+      res.status(404).json({
+        error: 'No match found',
+        query: rawQuery,
+      });
+      return;
+    }
+
+    res.json({
+      query: rawQuery,
+      match: {
+        id: matchId,
+        verification_url: `${config.appBaseUrl}/verify/${matchId}`,
+      },
+    });
+  } catch (error) {
+    if (config.nodeEnv === 'development') console.error('Lookup API error:', error);
+    res.status(500).json({ error: 'Lookup failed' });
   }
 }
 

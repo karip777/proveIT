@@ -21,6 +21,8 @@ import com.proveit.app.core.network.UsernameAvailabilityResponse
 import com.proveit.app.core.security.SigningKeyProvider
 import com.proveit.app.core.storage.TokenStore
 import com.proveit.app.features.camera.data.DraftCaptureManager
+import com.proveit.app.features.verify.PublicVerification
+import com.proveit.app.features.verify.VerificationLookupResponse
 import kotlinx.coroutines.runBlocking
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -275,6 +277,14 @@ private class FakeApiService : ApiService {
     }
 
     override suspend fun getCapture(id: String): Response<CaptureResponse> {
+        throw NotImplementedError()
+    }
+
+    override suspend fun lookupVerification(query: String): Response<VerificationLookupResponse> {
+        throw NotImplementedError()
+    }
+
+    override suspend fun getPublicVerification(id: String): Response<PublicVerification> {
         throw NotImplementedError()
     }
 

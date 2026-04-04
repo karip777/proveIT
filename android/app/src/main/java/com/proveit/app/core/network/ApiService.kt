@@ -7,6 +7,8 @@ import com.proveit.app.core.models.CaptureUploadResponse
 import com.proveit.app.core.models.DeviceInfo
 import com.proveit.app.core.models.UserEnvelope
 import com.proveit.app.core.models.UserProfileResponse
+import com.proveit.app.features.verify.PublicVerification
+import com.proveit.app.features.verify.VerificationLookupResponse
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.Response
@@ -63,6 +65,16 @@ interface ApiService {
     suspend fun getCapture(
         @Path("id") id: String
     ): Response<CaptureResponse>
+
+    @GET("lookup")
+    suspend fun lookupVerification(
+        @Query("q") query: String
+    ): Response<VerificationLookupResponse>
+
+    @GET("verify/{id}")
+    suspend fun getPublicVerification(
+        @Path("id") id: String
+    ): Response<PublicVerification>
     
     @DELETE("captures/{id}")
     suspend fun deleteCapture(

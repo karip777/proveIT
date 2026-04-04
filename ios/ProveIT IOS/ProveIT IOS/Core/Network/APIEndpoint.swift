@@ -29,6 +29,8 @@ enum APIEndpoint {
     case getFeed(page: Int, limit: Int)
     case getFeedCapture(id: String)
     case getUserCaptures(userId: String, page: Int, limit: Int)
+    case lookupVerification(query: String)
+    case getPublicVerification(id: String)
     
     // MARK: - Attestation
     case submitAttestation(deviceId: String, attestation: String, keyId: String)
@@ -85,6 +87,10 @@ enum APIEndpoint {
             return "/feed/\(id.urlPathEncoded)"
         case .getUserCaptures(let userId, let page, let limit):
             return "/users/\(userId.urlPathEncoded)/captures?page=\(page)&limit=\(limit)"
+        case .lookupVerification(let query):
+            return "/lookup?q=\(query.urlQueryEncoded)"
+        case .getPublicVerification(let id):
+            return "/verify/\(id.urlPathEncoded)"
             
         // Attestation
         case .submitAttestation:
@@ -103,7 +109,8 @@ enum APIEndpoint {
         case .deleteAccount, .deleteCapture, .deleteDevice:
             return .delete
         case .checkUsername, .getProfile, .getPublicProfile, .getCaptures, .getCapture, .getDevices,
-             .verifyCaptureBlockchain, .getFeed, .getFeedCapture, .getUserCaptures:
+             .verifyCaptureBlockchain, .getFeed, .getFeedCapture, .getUserCaptures,
+             .lookupVerification, .getPublicVerification:
             return .get
         case .updateProfile:
             return .patch
@@ -113,7 +120,8 @@ enum APIEndpoint {
     var requiresAuth: Bool {
         switch self {
         // Feed endpoints are public (read-only) but benefit from auth for personalization
-        case .checkUsername, .getFeed, .getFeedCapture, .getUserCaptures, .getPublicProfile:
+        case .checkUsername, .getFeed, .getFeedCapture, .getUserCaptures, .getPublicProfile,
+             .lookupVerification, .getPublicVerification:
             return false
         default:
             return true
@@ -219,5 +227,9 @@ struct AttestationRequest: Encodable {
 private extension String {
     var urlPathEncoded: String {
         addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? self
+    }
+
+    var urlQueryEncoded: String {
+        addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? self
     }
 }

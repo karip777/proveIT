@@ -2,13 +2,14 @@ package com.proveit.app.features.verify.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -28,54 +29,108 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
 import com.proveit.app.BuildConfig
-import com.proveit.app.features.verify.buildVerifyLookupUrl
+import com.proveit.app.core.network.normalizeAppBaseUrl
+import com.proveit.app.features.verify.PublicVerification
+import com.proveit.app.features.verify.VerifyScreenState
+import com.proveit.app.features.verify.VerifyViewModel
+import java.text.DecimalFormat
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 private val VerifyBackground = Color(0xFF0A0A0A)
 private val VerifyCard = Color(0xFF171717)
 private val VerifyBorder = Color(0xFF333333)
+private val VerifyCardBorder = Color(0xFF262626)
 private val VerifyAccent = Color(0xFF22C55E)
 private val VerifyMuted = Color(0xFFA3A3A3)
+private val VerifySoftMuted = Color(0xFF737373)
 private val VerifyHint = Color(0xFF525252)
+private val VerifyBlue = Color(0xFF3B82F6)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VerifyScreen(
-    onOpenLookup: (Intent) -> Unit = {}
+    viewModel: VerifyViewModel = hiltViewModel()
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
-    fun submit() {
-        val lookupUrl = buildVerifyLookupUrl(
-            appBaseUrl = BuildConfig.APP_BASE_URL,
-            rawQuery = query
-        ) ?: return
+    val state by viewModel.state.collectAsState()
+    val context = LocalContext.current
 
-        onOpenLookup(
-            Intent(Intent.ACTION_VIEW, Uri.parse(lookupUrl)).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-            }
-        )
+    when (val screen = state.screen) {
+        VerifyScreenState.Lookup -> {
+            VerifyLookupPage(
+                query = state.query,
+                isLoading = state.isLoading,
+                placeholder = "Enter word code, hash, or verification link...",
+                onQueryChange = viewModel::updateQuery,
+                onSubmit = viewModel::submit
+            )
+        }
+
+        is VerifyScreenState.NotFound -> {
+            VerifyNotFoundPage(
+                query = state.query,
+                resultQuery = screen.query,
+                isLoading = state.isLoading,
+                isError = screen.isError,
+                onQueryChange = viewModel::updateQuery,
+                onSubmit = viewModel::submit
+            )
+        }
+
+        is VerifyScreenState.Detail -> {
+            VerifyDetailPage(
+                verification = screen.verification,
+                onBack = viewModel::resetToLookup,
+                onDownload = {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("${normalizeAppBaseUrl(BuildConfig.APP_BASE_URL)}/download/${screen.verification.id}")
+                        )
+                    )
+                },
+                onOpenUrl = { url ->
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }
+            )
+        }
     }
+}
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VerifyLookupPage(
+    query: String,
+    isLoading: Boolean,
+    placeholder: String,
+    onQueryChange: (String) -> Unit,
+    onSubmit: () -> Unit
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -92,26 +147,8 @@ fun VerifyScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(modifier = Modifier.height(24.dp))
-
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .background(
-                        brush = Brush.linearGradient(
-                            colors = listOf(Color(0xFF22C55E), Color(0xFF16A34A))
-                        ),
-                        shape = RoundedCornerShape(18.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "\uD83D\uDEE1",
-                    fontSize = 34.sp
-                )
-            }
-
+            VerifyShield()
             Spacer(modifier = Modifier.height(28.dp))
-
             Text(
                 text = buildAnnotatedString {
                     append("Verify any photo or\nvideo is ")
@@ -125,9 +162,7 @@ fun VerifyScreen(
                 fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center
             )
-
             Spacer(modifier = Modifier.height(20.dp))
-
             Text(
                 text = "ProveIT uses cryptographic verification to prove photos and videos haven't been tampered with. Verify any capture instantly.",
                 color = VerifyMuted,
@@ -136,69 +171,15 @@ fun VerifyScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
-
             Spacer(modifier = Modifier.height(28.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        width = 1.dp,
-                        color = VerifyBorder,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    .background(VerifyCard, RoundedCornerShape(12.dp))
-            ) {
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(
-                        color = Color.White,
-                        fontSize = 15.sp
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { submit() }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 18.dp, vertical = 15.dp),
-                    decorationBox = { innerTextField ->
-                        if (query.isBlank()) {
-                            Text(
-                                text = "Enter word code, hash, or verification link...",
-                                color = VerifyHint,
-                                fontSize = 15.sp
-                            )
-                        }
-                        innerTextField()
-                    }
-                )
-
-                Box(
-                    modifier = Modifier
-                        .background(
-                            color = VerifyAccent,
-                            shape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { submit() }
-                        )
-                        .padding(horizontal = 24.dp, vertical = 15.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Verify",
-                        color = Color(0xFF041305),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
+            VerifySearchForm(
+                query = query,
+                placeholder = placeholder,
+                isLoading = isLoading,
+                onQueryChange = onQueryChange,
+                onSubmit = onSubmit
+            )
             Spacer(modifier = Modifier.height(12.dp))
-
             Text(
                 text = "Try: room-tooled-macro  |  room tooled macro  |  room,tooled,macro  |  a SHA-256 hash",
                 color = VerifyHint,
@@ -207,9 +188,7 @@ fun VerifyScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
-
             Spacer(modifier = Modifier.height(20.dp))
-
             FlowRow(
                 horizontalArrangement = Arrangement.Center,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -218,6 +197,350 @@ fun VerifyScreen(
                 VerifyTrustLabel("HARDWARE-SIGNED")
                 VerifyTrustLabel("SERVER-VERIFIED")
                 VerifyTrustLabel("BLOCKCHAIN-SEALED")
+            }
+        }
+    }
+}
+
+@Composable
+private fun VerifyNotFoundPage(
+    query: String,
+    resultQuery: String,
+    isLoading: Boolean,
+    isError: Boolean,
+    onQueryChange: (String) -> Unit,
+    onSubmit: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(VerifyBackground)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .safeDrawingPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(modifier = Modifier.height(48.dp))
+            Text(
+                text = if (isError) "⚠️" else "\uD83D\uDD0E",
+                fontSize = 48.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = if (isError) "Something went wrong" else "No match found",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = resultQuery,
+                color = VerifyMuted,
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier
+                    .background(VerifyCard, RoundedCornerShape(8.dp))
+                    .border(1.dp, VerifyCardBorder, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = if (isError) {
+                    "An error occurred while searching. Please try again in a moment."
+                } else {
+                    "We couldn't find a verified capture matching your query. Make sure you're entering a valid three-word code, SHA-256 hash, or verification link."
+                },
+                color = VerifySoftMuted,
+                fontSize = 14.sp,
+                lineHeight = 22.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            VerifySearchForm(
+                query = query,
+                placeholder = "Try again...",
+                isLoading = isLoading,
+                onQueryChange = onQueryChange,
+                onSubmit = onSubmit
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerifyDetailPage(
+    verification: PublicVerification,
+    onBack: () -> Unit,
+    onDownload: () -> Unit,
+    onOpenUrl: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(VerifyBackground)
+            .statusBarsPadding()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Text(
+            text = "Back",
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clickable(onClick = onBack)
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(VerifyCard, RoundedCornerShape(16.dp))
+                .border(1.dp, VerifyCardBorder, RoundedCornerShape(16.dp))
+        ) {
+            VerifyMedia(verification = verification)
+
+            Column(
+                modifier = Modifier.padding(20.dp)
+            ) {
+                VerifyStatusBadge(verification.displayVerified)
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = verification.wordCode,
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = verification.subtitleText,
+                    color = VerifySoftMuted,
+                    fontSize = 13.sp
+                )
+
+                Column(
+                    modifier = Modifier
+                        .padding(top = 16.dp)
+                        .border(0.dp, Color.Transparent)
+                ) {
+                    Spacer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(VerifyCardBorder)
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    verification.capturedBy?.let {
+                        VerifyDetailRow("Captured by", it)
+                    }
+                    VerifyDetailRow("Captured", formatDate(verification.capturedAt))
+                    VerifyDetailRow("Verified", formatDate(verification.uploadedAt))
+                    VerifyDetailRow("Type", verification.mediaTypeLabel)
+                    VerifyDetailRow("Size", formatFileSize(verification.fileSize))
+                    if (verification.latitude != null && verification.longitude != null) {
+                        VerifyDetailRow(
+                            "Location",
+                            "${DecimalFormat("0.00").format(verification.latitude)}, ${DecimalFormat("0.00").format(verification.longitude)}"
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "SHA-256: ${verification.fileHash}",
+                    color = VerifyMuted,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(VerifyBackground, RoundedCornerShape(8.dp))
+                        .border(1.dp, VerifyCardBorder, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+
+                if (verification.c2pa.enabled) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    VerifySectionCard(
+                        title = "CONTENT CREDENTIALS (C2PA)",
+                        tint = VerifyAccent,
+                        background = Color(0xFF0C1A12),
+                        border = Color(0x4D22C55E)
+                    ) {
+                        VerifyDetailRow("Signed by", verification.c2pa.claimGenerator ?: "ProveIT")
+                        VerifyDetailRow("Certificate", verification.c2pa.certIssuer ?: "Self-signed (dev)")
+                        verification.c2pa.signedAt?.let {
+                            VerifyDetailRow("Signed at", formatDate(it))
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "This ${if (verification.isVideo) "video" else "image"} contains an embedded C2PA manifest verifiable by Adobe Content Authenticity tools.",
+                            color = VerifyHint,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                if (verification.blockchain.txHash != null) {
+                    VerifySectionCard(
+                        title = "ON-CHAIN PROOF (BASE L2)",
+                        tint = VerifyBlue,
+                        background = Color(0xFF0C0F1A),
+                        border = Color(0x4D3B82F6)
+                    ) {
+                        val txHash = verification.blockchain.txHash
+                        if (verification.blockchain.explorerUrl != null) {
+                            VerifyLinkRow(
+                                label = "Transaction",
+                                value = "${txHash!!.take(10)}...${txHash.takeLast(8)}",
+                                color = VerifyBlue,
+                                onClick = { onOpenUrl(verification.blockchain.explorerUrl) }
+                            )
+                        } else {
+                            VerifyDetailRow("Transaction", "${txHash!!.take(10)}...${txHash.takeLast(8)}")
+                        }
+                        verification.blockchain.blockNumber?.let {
+                            VerifyDetailRow("Block", "#${DecimalFormat("#,###").format(it)}")
+                        }
+                        VerifyDetailRow("Network", verification.blockchain.networkLabel)
+                        verification.blockchain.registeredAt?.let {
+                            VerifyDetailRow("Registered", formatDate(it))
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "This capture's SHA-256 hash is permanently recorded on the Base blockchain, providing tamper-proof proof of existence.",
+                            color = VerifyHint,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                } else if (verification.blockchain.status == "pending") {
+                    VerifySectionCard(
+                        title = "BLOCKCHAIN REGISTRATION PENDING",
+                        tint = Color(0xFFEAB308),
+                        background = Color(0xFF1A1708),
+                        border = Color(0x4DEAB308)
+                    ) {
+                        Text(
+                            text = "This capture is queued for on-chain registration. It will be recorded on the Base blockchain shortly.",
+                            color = VerifyHint,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                if (verification.displayVerified) {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(VerifyCard, RoundedCornerShape(10.dp))
+                            .border(1.dp, VerifyBorder, RoundedCornerShape(10.dp))
+                            .clickable(onClick = onDownload)
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Download Original ${verification.mediaTypeLabel}",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Download the original, uncompressed file to independently verify its SHA-256 hash.",
+                        color = VerifyHint,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VerifyShield() {
+    Box(
+        modifier = Modifier
+            .size(72.dp)
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF22C55E), Color(0xFF16A34A))
+                ),
+                shape = RoundedCornerShape(18.dp)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text = "\uD83D\uDEE1", fontSize = 34.sp)
+    }
+}
+
+@Composable
+private fun VerifySearchForm(
+    query: String,
+    placeholder: String,
+    isLoading: Boolean,
+    onQueryChange: (String) -> Unit,
+    onSubmit: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, VerifyBorder, RoundedCornerShape(12.dp))
+            .background(VerifyCard, RoundedCornerShape(12.dp))
+    ) {
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 18.dp, vertical = 15.dp),
+            decorationBox = { innerTextField ->
+                if (query.isBlank()) {
+                    Text(text = placeholder, color = VerifyHint, fontSize = 15.sp)
+                }
+                innerTextField()
+            }
+        )
+
+        Box(
+            modifier = Modifier
+                .background(VerifyAccent, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
+                .clickable(enabled = !isLoading, onClick = onSubmit)
+                .padding(horizontal = 24.dp, vertical = 15.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = Color(0xFF041305)
+                )
+            } else {
+                Text(
+                    text = "Verify",
+                    color = Color(0xFF041305),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -245,8 +568,151 @@ private fun VerifyTrustLabel(label: String) {
     }
 }
 
+@Composable
+private fun VerifyMedia(verification: PublicVerification) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.Black)
+    ) {
+        if (verification.isVideo) {
+            AndroidView(
+                factory = { context ->
+                    VideoView(context).apply {
+                        setVideoURI(Uri.parse(verification.fileUrl))
+                        setOnPreparedListener { player ->
+                            player.isLooping = true
+                            start()
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(320.dp)
+            )
+        } else {
+            AsyncImage(
+                model = verification.fileUrl,
+                contentDescription = "Verified capture",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(320.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerifyStatusBadge(verified: Boolean) {
+    val tint = if (verified) VerifyAccent else Color(0xFFEF4444)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .background(tint.copy(alpha = 0.12f), CircleShape)
+            .border(1.dp, tint.copy(alpha = 0.25f), CircleShape)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        Text(text = if (verified) "✓" else "✗", color = tint, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = if (verified) "Verified" else "Not Verified",
+            color = tint,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun VerifyDetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = label, color = VerifySoftMuted, fontSize = 13.sp)
+        Text(
+            text = value,
+            color = Color(0xFFD4D4D4),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.End
+        )
+    }
+}
+
+@Composable
+private fun VerifyLinkRow(
+    label: String,
+    value: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = label, color = VerifySoftMuted, fontSize = 13.sp)
+        Text(
+            text = value,
+            color = color,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace,
+            textAlign = TextAlign.End,
+            modifier = Modifier.clickable(onClick = onClick)
+        )
+    }
+}
+
+@Composable
+private fun VerifySectionCard(
+    title: String,
+    tint: Color,
+    background: Color,
+    border: Color,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(background, RoundedCornerShape(10.dp))
+            .border(1.dp, border, RoundedCornerShape(10.dp))
+            .padding(14.dp)
+    ) {
+        Text(
+            text = title,
+            color = tint,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.5.sp
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        content()
+    }
+}
+
+private fun formatDate(date: java.util.Date): String {
+    val formatter = SimpleDateFormat("MMMM d, yyyy 'at' h:mm a z", Locale.US)
+    return formatter.format(date)
+}
+
+private fun formatFileSize(bytes: Int): String {
+    return when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    }
+}
+
 @Preview
 @Composable
 private fun VerifyScreenPreview() {
-    VerifyScreen()
+    VerifyLookupPage(
+        query = "",
+        isLoading = false,
+        placeholder = "Enter word code, hash, or verification link...",
+        onQueryChange = {},
+        onSubmit = {}
+    )
 }

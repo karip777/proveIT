@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -35,7 +34,6 @@ import com.proveit.app.ui.navigation.Screen
 fun MainScreen(
     onLogout: () -> Unit
 ) {
-    val context = LocalContext.current
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -144,9 +142,7 @@ fun MainScreen(
             }
 
             composable(Screen.Verify.route) {
-                VerifyScreen(
-                    onOpenLookup = { intent -> context.startActivity(intent) }
-                )
+                VerifyScreen()
             }
             
             composable(Screen.Profile.route) {
