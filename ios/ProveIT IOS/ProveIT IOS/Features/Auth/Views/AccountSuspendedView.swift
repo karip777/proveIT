@@ -9,7 +9,7 @@ struct AccountSuspendedView: View {
             Spacer()
             
             VStack(spacing: 20) {
-                Image(systemName: "exclamationmark.shield.fill")
+                Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 72))
                     .foregroundStyle(.red.opacity(0.8))
                 
@@ -57,7 +57,7 @@ struct AccountSuspendedView: View {
                     .frame(maxWidth: .infinity)
                     .padding()
                     .background(Color.accentColor)
-                    .foregroundColor(.white)
+                    .foregroundColor(Theme.Colors.onPrimary)
                     .cornerRadius(14)
                 }
                 

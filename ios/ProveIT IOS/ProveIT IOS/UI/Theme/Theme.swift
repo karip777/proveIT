@@ -7,6 +7,8 @@ enum Theme {
     
     enum Colors {
         static let primary = Color.accentColor
+        static let brandYellow = Color(red: 0.969, green: 0.729, blue: 0.141)
+        static let onPrimary = Color.black
         static let secondary = Color.secondary
         static let background = Color(.systemBackground)
         static let secondaryBackground = Color(.secondarySystemBackground)
@@ -22,7 +24,7 @@ enum Theme {
         static let success = Color.green
         static let warning = Color.orange
         static let error = Color.red
-        static let info = Color.blue
+        static let info = Color.accentColor
         
         // Feed specific
         static let cardBackground = Color(.secondarySystemBackground)
@@ -129,7 +131,7 @@ extension View {
             .frame(maxWidth: .infinity)
             .padding()
             .background(Theme.Colors.primary)
-            .foregroundColor(.white)
+            .foregroundColor(Theme.Colors.onPrimary)
             .cornerRadius(Theme.CornerRadius.md)
     }
     
@@ -338,14 +340,20 @@ struct AvatarView: View {
         Circle()
             .fill(Theme.Colors.primary.gradient)
             .overlay {
-                Text(initials)
-                    .font(.system(size: size * 0.4, weight: .semibold))
-                    .foregroundColor(.white)
+                if displayName == nil || displayName?.isEmpty == true {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: size * 0.4, weight: .semibold))
+                        .foregroundColor(.white)
+                } else {
+                    Text(initials)
+                        .font(.system(size: size * 0.4, weight: .semibold))
+                        .foregroundColor(.white)
+                }
             }
     }
     
     private var initials: String {
-        guard let name = displayName, !name.isEmpty else { return "?" }
+        guard let name = displayName, !name.isEmpty else { return "" }
         let components = name.components(separatedBy: " ")
         if components.count >= 2 {
             let first = components.first?.first ?? Character(" ")

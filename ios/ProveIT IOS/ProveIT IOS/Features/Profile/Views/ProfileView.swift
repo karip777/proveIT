@@ -15,13 +15,6 @@ struct ProfileView: View {
     var body: some View {
         NavigationStack {
             List {
-                // Anonymous upgrade banner
-                if authManager.isAnonymous {
-                    Section {
-                        anonymousUpgradeBanner
-                    }
-                }
-                
                 // Profile header
                 Section {
                     profileHeader
@@ -45,6 +38,13 @@ struct ProfileView: View {
                 // Account
                 Section {
                     accountSection
+                }
+                
+                // Link captures CTA (anonymous users)
+                if authManager.isAnonymous {
+                    Section {
+                        linkCapturesBanner
+                    }
                 }
             }
             .navigationTitle("Profile")
@@ -82,24 +82,22 @@ struct ProfileView: View {
         }
     }
     
-    // MARK: - Anonymous Upgrade Banner
+    // MARK: - Link Captures Banner
     
-    private var anonymousUpgradeBanner: some View {
+    private var linkCapturesBanner: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Image(systemName: "person.crop.circle.badge.plus")
+                Image(systemName: "link.badge.plus")
                     .font(.title2)
                     .foregroundStyle(Color.accentColor)
                 
-                Text("Create an Account")
+                Text("Link captures to your account")
                     .font(.headline)
             }
             
-            VStack(alignment: .leading, spacing: 6) {
-                benefitRow("Your identity shown on verification pages")
-                benefitRow("Link captures to your profile")
-                benefitRow("Access your captures on any device")
-            }
+            Text("Create an account to link your captures to your identity, access them on any device, and show your name on verification pages.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             
             Button {
                 showingUpgradeSheet = true
@@ -113,17 +111,6 @@ struct ProfileView: View {
             .padding(.top, 4)
         }
         .padding(.vertical, 8)
-    }
-    
-    private func benefitRow(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.green)
-            Text(text)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
     }
     
     // MARK: - Profile Header
@@ -244,16 +231,10 @@ struct ProfileView: View {
     private var accountSection: some View {
         Group {
             if authManager.isAnonymous {
-                Button {
-                    showingUpgradeSheet = true
-                } label: {
-                    Label("Create Account", systemImage: "person.crop.circle.badge.plus")
-                }
-                
                 Button(role: .destructive) {
                     showingLogoutAlert = true
                 } label: {
-                    Label("Reset App", systemImage: "arrow.counterclockwise")
+                    Label("Logout", systemImage: "rectangle.portrait.and.arrow.right")
                 }
             } else {
                 Button(role: .destructive) {
