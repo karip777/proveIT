@@ -17,20 +17,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -139,10 +137,6 @@ private fun VerifyLookupPage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .safeDrawingPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -219,10 +213,6 @@ private fun VerifyNotFoundPage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .safeDrawingPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -285,8 +275,6 @@ private fun VerifyDetailPage(
         modifier = Modifier
             .fillMaxSize()
             .background(VerifyBackground)
-            .statusBarsPadding()
-            .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 16.dp)
     ) {
@@ -390,23 +378,23 @@ private fun VerifyDetailPage(
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
-                if (verification.blockchain.txHash != null) {
+                val txHash = verification.blockchain.txHash
+                if (txHash != null) {
                     VerifySectionCard(
                         title = "ON-CHAIN PROOF (BASE L2)",
                         tint = VerifyBlue,
                         background = Color(0xFF0C0F1A),
                         border = Color(0x4D3B82F6)
                     ) {
-                        val txHash = verification.blockchain.txHash
                         if (verification.blockchain.explorerUrl != null) {
                             VerifyLinkRow(
                                 label = "Transaction",
-                                value = "${txHash!!.take(10)}...${txHash.takeLast(8)}",
+                                value = "${txHash.take(10)}...${txHash.takeLast(8)}",
                                 color = VerifyBlue,
                                 onClick = { onOpenUrl(verification.blockchain.explorerUrl) }
                             )
                         } else {
-                            VerifyDetailRow("Transaction", "${txHash!!.take(10)}...${txHash.takeLast(8)}")
+                            VerifyDetailRow("Transaction", "${txHash.take(10)}...${txHash.takeLast(8)}")
                         }
                         verification.blockchain.blockNumber?.let {
                             VerifyDetailRow("Block", "#${DecimalFormat("#,###").format(it)}")
@@ -503,7 +491,7 @@ private fun VerifySearchForm(
             .border(1.dp, VerifyBorder, RoundedCornerShape(12.dp))
             .background(VerifyCard, RoundedCornerShape(12.dp))
     ) {
-        BasicTextField(
+        TextField(
             value = query,
             onValueChange = onQueryChange,
             singleLine = true,
@@ -512,13 +500,24 @@ private fun VerifySearchForm(
             keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 18.dp, vertical = 15.dp),
-            decorationBox = { innerTextField ->
-                if (query.isBlank()) {
-                    Text(text = placeholder, color = VerifyHint, fontSize = 15.sp)
-                }
-                innerTextField()
-            }
+                .background(VerifyCard, RoundedCornerShape(12.dp)),
+            placeholder = {
+                Text(text = placeholder, color = VerifyHint, fontSize = 15.sp)
+            },
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = VerifyCard,
+                unfocusedContainerColor = VerifyCard,
+                disabledContainerColor = VerifyCard,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                disabledTextColor = Color.White,
+                cursorColor = Color.White,
+                focusedPlaceholderColor = VerifyHint,
+                unfocusedPlaceholderColor = VerifyHint
+            )
         )
 
         Box(
