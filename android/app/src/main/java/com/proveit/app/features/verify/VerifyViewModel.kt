@@ -13,7 +13,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class VerifyViewModel @Inject constructor(
-    private val apiService: ApiService
+    private val apiService: ApiService,
+    private val websiteLookupClient: WebsiteLookupClient
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(VerifyUiState())
@@ -39,29 +40,7 @@ class VerifyViewModel @Inject constructor(
                 )
             }
 
-            val nextScreen = try {
-                val lookupResponse = apiService.lookupVerification(trimmedQuery)
-                when {
-                    lookupResponse.isSuccessful -> {
-                        val matchId = lookupResponse.body()?.match?.id
-                        if (matchId.isNullOrEmpty()) {
-                            VerifyScreenState.NotFound(trimmedQuery, isError = true)
-                        } else {
-                            val detailResponse = apiService.getPublicVerification(matchId)
-                            if (detailResponse.isSuccessful) {
-                                detailResponse.body()?.let { VerifyScreenState.Detail(it) }
-                                    ?: VerifyScreenState.NotFound(trimmedQuery, isError = true)
-                            } else {
-                                VerifyScreenState.NotFound(trimmedQuery, isError = detailResponse.code() != 404)
-                            }
-                        }
-                    }
-                    lookupResponse.code() == 404 -> VerifyScreenState.NotFound(trimmedQuery, isError = false)
-                    else -> VerifyScreenState.NotFound(trimmedQuery, isError = true)
-                }
-            } catch (_: Exception) {
-                VerifyScreenState.NotFound(trimmedQuery, isError = true)
-            }
+            val nextScreen = resolveNextScreen(trimmedQuery)
 
             _state.update {
                 it.copy(
@@ -69,6 +48,58 @@ class VerifyViewModel @Inject constructor(
                     screen = nextScreen
                 )
             }
+        }
+    }
+
+    private suspend fun resolveNextScreen(query: String): VerifyScreenState {
+        val lookupResult = resolveLookup(query)
+
+        return when (lookupResult) {
+            is LookupResolution.Found -> {
+                val detailResponse = try {
+                    apiService.getPublicVerification(lookupResult.verificationId)
+                } catch (_: Exception) {
+                    null
+                }
+
+                when {
+                    detailResponse == null -> VerifyScreenState.NotFound(query, isError = true)
+                    detailResponse.isSuccessful -> {
+                        detailResponse.body()?.let { VerifyScreenState.Detail(it) }
+                            ?: VerifyScreenState.NotFound(query, isError = true)
+                    }
+                    detailResponse.code() == 404 -> VerifyScreenState.NotFound(query, isError = false)
+                    else -> VerifyScreenState.NotFound(query, isError = true)
+                }
+            }
+            LookupResolution.NotFound -> VerifyScreenState.NotFound(query, isError = false)
+            LookupResolution.Error -> VerifyScreenState.NotFound(query, isError = true)
+        }
+    }
+
+    private suspend fun resolveLookup(query: String): LookupResolution {
+        val apiLookupResult = try {
+            val response = apiService.lookupVerification(query)
+            when {
+                response.isSuccessful -> {
+                    response.body()?.match?.id?.takeIf { it.isNotBlank() }?.let(LookupResolution::Found)
+                        ?: LookupResolution.Error
+                }
+                response.code() == 404 -> LookupResolution.NotFound
+                else -> LookupResolution.Error
+            }
+        } catch (_: Exception) {
+            LookupResolution.Error
+        }
+
+        if (apiLookupResult is LookupResolution.Found) {
+            return apiLookupResult
+        }
+
+        return when (val websiteLookupResult = websiteLookupClient.lookupVerificationId(query)) {
+            is WebsiteLookupResult.Found -> LookupResolution.Found(websiteLookupResult.verificationId)
+            WebsiteLookupResult.NotFound -> LookupResolution.NotFound
+            is WebsiteLookupResult.Error -> apiLookupResult
         }
     }
 }
@@ -83,4 +114,10 @@ sealed interface VerifyScreenState {
     data object Lookup : VerifyScreenState
     data class NotFound(val query: String, val isError: Boolean) : VerifyScreenState
     data class Detail(val verification: PublicVerification) : VerifyScreenState
+}
+
+private sealed interface LookupResolution {
+    data class Found(val verificationId: String) : LookupResolution
+    data object NotFound : LookupResolution
+    data object Error : LookupResolution
 }

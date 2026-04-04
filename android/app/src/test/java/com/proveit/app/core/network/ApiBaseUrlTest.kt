@@ -65,6 +65,16 @@ class ApiBaseUrlTest {
     }
 
     @Test
+    fun `returns production app fallback only for cloudflare quick tunnels`() {
+        assertEquals(
+            "$productionAppBaseUrl/",
+            fallbackAppBaseUrlOrNull("https://example-name.trycloudflare.com")?.toString()
+        )
+        assertNotNull(fallbackAppBaseUrlOrNull("https://example-name.trycloudflare.com"))
+        assertNull(fallbackAppBaseUrlOrNull("https://proveit-app.com"))
+    }
+
+    @Test
     fun `derives health endpoint from api base url`() {
         assertEquals(
             "https://example-name.trycloudflare.com/health",

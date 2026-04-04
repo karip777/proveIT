@@ -4,6 +4,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal const val productionApiBaseUrl = "https://proveit-app.com/api/v1/"
+internal const val productionAppBaseUrl = "https://proveit-app.com"
 
 internal fun normalizeApiBaseUrl(rawUrl: String): String {
     return if (rawUrl.endsWith("/")) rawUrl else "$rawUrl/"
@@ -29,9 +30,26 @@ internal fun isQuickTunnelApiBaseUrl(rawUrl: String): Boolean {
     }
 }
 
+internal fun isQuickTunnelBaseUrl(rawUrl: String): Boolean {
+    return try {
+        val normalizedUrl = if (rawUrl.contains("://")) rawUrl else normalizeApiBaseUrl(rawUrl)
+        normalizedUrl.toHttpUrl().host.endsWith(".trycloudflare.com")
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+}
+
 internal fun fallbackApiBaseUrlOrNull(rawUrl: String): HttpUrl? {
     return if (isQuickTunnelApiBaseUrl(rawUrl)) {
         productionApiBaseUrl.toHttpUrl()
+    } else {
+        null
+    }
+}
+
+internal fun fallbackAppBaseUrlOrNull(rawUrl: String): HttpUrl? {
+    return if (isQuickTunnelBaseUrl(rawUrl)) {
+        productionAppBaseUrl.toHttpUrl()
     } else {
         null
     }
