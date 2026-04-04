@@ -8,8 +8,8 @@
     
     <!-- Production: only allow HTTPS -->
     <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">proveit-app.com</domain>
         <domain includeSubdomains="true">proveit.app</domain>
         <domain includeSubdomains="true">api.proveit.app</domain>
     </domain-config>
 </network-security-config>
-

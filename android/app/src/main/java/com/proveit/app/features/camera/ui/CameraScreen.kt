@@ -91,12 +91,6 @@ fun CameraScreen(
         hasCameraPermission = granted
     }
 
-    LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
-        }
-    }
-
     LaunchedEffect(cameraState.reviewDraftId) {
         val draftId = cameraState.reviewDraftId ?: return@LaunchedEffect
         if (cameraState.captureComplete) {

@@ -1,6 +1,10 @@
 package com.proveit.app.core.network
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ApiBaseUrlTest {
@@ -15,8 +19,8 @@ class ApiBaseUrlTest {
     @Test
     fun `keeps trailing slash when already present`() {
         assertEquals(
-            "https://api.proveit.app/api/v1/",
-            normalizeApiBaseUrl("https://api.proveit.app/api/v1/")
+            "https://proveit-app.com/api/v1/",
+            normalizeApiBaseUrl("https://proveit-app.com/api/v1/")
         )
     }
 
@@ -31,8 +35,8 @@ class ApiBaseUrlTest {
     @Test
     fun `derives production app url from production api url`() {
         assertEquals(
-            "https://api.proveit.app",
-            deriveAppBaseUrl("https://api.proveit.app/api/v1/")
+            "https://proveit-app.com",
+            deriveAppBaseUrl("https://proveit-app.com/api/v1/")
         )
     }
 
@@ -41,6 +45,30 @@ class ApiBaseUrlTest {
         assertEquals(
             "https://proveit-app.com",
             normalizeAppBaseUrl("https://proveit-app.com/")
+        )
+    }
+
+    @Test
+    fun `detects cloudflare quick tunnel api urls`() {
+        assertTrue(isQuickTunnelApiBaseUrl("https://example-name.trycloudflare.com/api/v1/"))
+        assertFalse(isQuickTunnelApiBaseUrl("https://proveit-app.com/api/v1/"))
+    }
+
+    @Test
+    fun `returns production fallback only for cloudflare quick tunnels`() {
+        assertEquals(
+            productionApiBaseUrl,
+            fallbackApiBaseUrlOrNull("https://example-name.trycloudflare.com/api/v1/")?.toString()
+        )
+        assertNotNull(fallbackApiBaseUrlOrNull("https://example-name.trycloudflare.com/api/v1/"))
+        assertNull(fallbackApiBaseUrlOrNull("https://proveit-app.com/api/v1/"))
+    }
+
+    @Test
+    fun `derives health endpoint from api base url`() {
+        assertEquals(
+            "https://example-name.trycloudflare.com/health",
+            deriveHealthUrl("https://example-name.trycloudflare.com/api/v1/")?.toString()
         )
     }
 }
