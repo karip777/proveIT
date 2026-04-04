@@ -511,7 +511,7 @@ extension LocalCaptureDetailView {
             if capture.isVideo {
                 Label("Video", systemImage: "video.fill")
                     .font(.caption.weight(.medium))
-                    .foregroundColor(.blue)
+                    .foregroundColor(.accentColor)
             }
             
             if capture.status != .verified {
@@ -608,7 +608,7 @@ extension LocalCaptureDetailView {
                 }
                 .buttonStyle(.bordered)
             } else if capture.status == .verified {
-                Label("Verified captures are stored on-chain and cannot be deleted.", systemImage: "lock.shield")
+                Label("Verified captures are stored on-chain and cannot be deleted.", systemImage: "lock.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)

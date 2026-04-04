@@ -46,20 +46,23 @@ struct RootView: View {
 struct LaunchScreen: View {
     var body: some View {
         ZStack {
-            Color.accentColor
+            Theme.Colors.brandYellow
                 .ignoresSafeArea()
             
             VStack(spacing: 16) {
-                Image(systemName: "checkmark.shield.fill")
-                    .font(.system(size: 80))
-                    .foregroundColor(.white)
+                Image("ProveITLogo")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 100, height: 100)
+                    .foregroundColor(.black)
                 
                 Text("ProveIT")
                     .font(.system(size: 36, weight: .bold, design: .rounded))
-                    .foregroundColor(.white)
+                    .foregroundColor(.black)
                 
                 ProgressView()
-                    .tint(.white)
+                    .tint(.black)
                     .padding(.top, 32)
             }
         }

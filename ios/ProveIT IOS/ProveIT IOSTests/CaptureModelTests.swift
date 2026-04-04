@@ -59,9 +59,9 @@ final class CaptureModelTests: XCTestCase {
 
     func testVerificationStatusIconNames() {
         XCTAssertEqual(VerificationStatus.pending.iconName, "clock")
-        XCTAssertEqual(VerificationStatus.verified.iconName, "checkmark.shield.fill")
-        XCTAssertEqual(VerificationStatus.failed.iconName, "xmark.shield.fill")
-        XCTAssertEqual(VerificationStatus.expired.iconName, "exclamationmark.shield.fill")
+        XCTAssertEqual(VerificationStatus.verified.iconName, "checkmark.seal.fill")
+        XCTAssertEqual(VerificationStatus.failed.iconName, "xmark.seal.fill")
+        XCTAssertEqual(VerificationStatus.expired.iconName, "exclamationmark.triangle.fill")
     }
 
     func testVerificationStatusColors() {

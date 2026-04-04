@@ -155,7 +155,7 @@ enum WatermarkRenderer {
         shieldPath.addLine(to: CGPoint(x: left, y: top + width * 0.2))
         shieldPath.close()
         
-        UIColor(red: 0.2, green: 0.8, blue: 0.4, alpha: 1.0).setFill()
+        UIColor(red: 0.969, green: 0.729, blue: 0.141, alpha: 1.0).setFill()
         shieldPath.fill()
         
         // Checkmark
@@ -168,7 +168,7 @@ enum WatermarkRenderer {
         checkPath.addLine(to: CGPoint(x: checkCX - checkScale * 0.3, y: checkCY + checkScale))
         checkPath.addLine(to: CGPoint(x: checkCX + checkScale * 1.2, y: checkCY - checkScale * 0.8))
         
-        UIColor.white.setStroke()
+        UIColor.black.setStroke()
         checkPath.lineWidth = width * 0.1
         checkPath.lineCapStyle = .round
         checkPath.lineJoinStyle = .round

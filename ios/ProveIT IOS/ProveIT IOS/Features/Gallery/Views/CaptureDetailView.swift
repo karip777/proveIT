@@ -197,7 +197,7 @@ struct CaptureDetailView: View {
             .buttonStyle(.bordered)
             
             if isImmutable {
-                Label("Verified captures are stored on-chain and cannot be deleted.", systemImage: "lock.shield")
+                Label("Verified captures are stored on-chain and cannot be deleted.", systemImage: "lock.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)

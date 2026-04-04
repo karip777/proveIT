@@ -42,12 +42,16 @@ struct LoginView: View {
             VStack(spacing: 32) {
                 // Logo
                 VStack(spacing: 12) {
-                    Image(systemName: "checkmark.shield.fill")
-                        .font(.system(size: 64))
+                    Image("ProveITLogo")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 72, height: 72)
                         .foregroundStyle(Color.accentColor)
                     
                     Text("ProveIT")
                         .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.accentColor)
                     
                     Text("Authentic captures, verified.")
                         .font(.subheadline)
@@ -121,7 +125,7 @@ struct LoginView: View {
                         HStack {
                             if viewModel.isLoading {
                                 ProgressView()
-                                    .tint(.white)
+                                    .tint(Theme.Colors.onPrimary)
                             } else {
                                 Text("Sign In")
                                     .fontWeight(.semibold)
@@ -130,7 +134,7 @@ struct LoginView: View {
                         .frame(maxWidth: .infinity)
                         .padding()
                         .background(viewModel.isValid ? Color.accentColor : Color.gray)
-                        .foregroundColor(.white)
+                        .foregroundColor(viewModel.isValid ? Theme.Colors.onPrimary : .white)
                         .cornerRadius(12)
                     }
                     .disabled(!viewModel.isValid || viewModel.isLoading)
@@ -186,7 +190,7 @@ struct ForgotPasswordView: View {
             VStack(spacing: 24) {
                 if sent {
                     VStack(spacing: 16) {
-                        Image(systemName: "envelope.badge.shield.half.filled")
+                        Image(systemName: "envelope.circle.fill")
                             .font(.system(size: 56))
                             .foregroundStyle(Color.accentColor)
                         
@@ -236,7 +240,7 @@ struct ForgotPasswordView: View {
                         } label: {
                             HStack {
                                 if isSending {
-                                    ProgressView().tint(.white)
+                                    ProgressView().tint(Theme.Colors.onPrimary)
                                 } else {
                                     Text("Send Reset Link")
                                         .fontWeight(.semibold)
@@ -245,7 +249,7 @@ struct ForgotPasswordView: View {
                             .frame(maxWidth: .infinity)
                             .padding()
                             .background(email.contains("@") ? Color.accentColor : Color.gray)
-                            .foregroundColor(.white)
+                            .foregroundColor(email.contains("@") ? Theme.Colors.onPrimary : .white)
                             .cornerRadius(12)
                         }
                         .disabled(!email.contains("@") || isSending)
@@ -385,7 +389,7 @@ struct SignUpView: View {
                         HStack {
                             if viewModel.isLoading {
                                 ProgressView()
-                                    .tint(.white)
+                                    .tint(Theme.Colors.onPrimary)
                             } else {
                                 Text("Create Account")
                                     .fontWeight(.semibold)
@@ -394,7 +398,7 @@ struct SignUpView: View {
                         .frame(maxWidth: .infinity)
                         .padding()
                         .background(viewModel.isValid ? Color.accentColor : Color.gray)
-                        .foregroundColor(.white)
+                        .foregroundColor(viewModel.isValid ? Theme.Colors.onPrimary : .white)
                         .cornerRadius(12)
                     }
                     .disabled(!viewModel.isValid || viewModel.isLoading)
@@ -482,7 +486,7 @@ struct EmailConfirmationPendingView: View {
         VStack(spacing: 32) {
             Spacer()
             
-            Image(systemName: "envelope.badge.shield.half.filled")
+            Image(systemName: "envelope.circle.fill")
                 .font(.system(size: 72))
                 .foregroundStyle(Color.accentColor)
             
@@ -554,7 +558,7 @@ struct EmailConfirmationPendingView: View {
                     .frame(maxWidth: .infinity)
                     .padding()
                     .background(Color.accentColor)
-                    .foregroundColor(.white)
+                    .foregroundColor(Theme.Colors.onPrimary)
                     .cornerRadius(12)
             }
             .padding(.horizontal)

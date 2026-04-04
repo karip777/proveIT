@@ -327,7 +327,7 @@ struct CameraView: View {
                     .background(Color.red.opacity(0.2), in: Capsule())
                 } else {
                     HStack(spacing: 6) {
-                        Image(systemName: "checkmark.shield.fill")
+                        Image(systemName: "checkmark.seal.fill")
                             .foregroundColor(.green)
                         Text("Verified Capture")
                             .font(.system(size: 13, weight: .medium))

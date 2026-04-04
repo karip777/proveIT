@@ -62,12 +62,12 @@ struct CaptureReviewView: View {
                 VStack(spacing: 8) {
                     ZStack {
                         Circle()
-                            .fill(Color.blue)
+                            .fill(Color.accentColor)
                             .frame(width: 72, height: 72)
                         
                         Image(systemName: "checkmark")
                             .font(.system(size: 28, weight: .semibold))
-                            .foregroundColor(.white)
+                            .foregroundColor(Theme.Colors.onPrimary)
                     }
                     Text("Save")
                         .font(.caption)

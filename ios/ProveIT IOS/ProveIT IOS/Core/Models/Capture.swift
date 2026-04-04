@@ -149,9 +149,9 @@ enum VerificationStatus: String, Codable {
     var iconName: String {
         switch self {
         case .pending: return "clock"
-        case .verified: return "checkmark.shield.fill"
-        case .failed: return "xmark.shield.fill"
-        case .expired: return "exclamationmark.shield.fill"
+        case .verified: return "checkmark.seal.fill"
+        case .failed: return "xmark.seal.fill"
+        case .expired: return "exclamationmark.triangle.fill"
         }
     }
     

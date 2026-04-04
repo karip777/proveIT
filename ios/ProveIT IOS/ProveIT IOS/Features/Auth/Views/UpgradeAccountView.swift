@@ -99,7 +99,7 @@ struct UpgradeAccountView: View {
                             .frame(maxWidth: .infinity)
                             .padding()
                             .background(isValid ? Color.accentColor : Color.gray)
-                            .foregroundColor(.white)
+                            .foregroundColor(isValid ? Theme.Colors.onPrimary : .white)
                             .cornerRadius(12)
                     }
                     .disabled(!isValid)
