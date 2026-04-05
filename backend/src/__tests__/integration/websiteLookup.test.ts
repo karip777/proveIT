@@ -25,3 +25,28 @@ describe('GET /lookup', () => {
     }));
   });
 });
+
+describe('GET /api/v1/lookup', () => {
+  it('returns a JSON match for a verified lookup query', async () => {
+    prismaMock.capture.findFirst.mockResolvedValue({
+      id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+    });
+
+    const res = await request(app).get('/api/v1/lookup').query({ q: 'ocean bright summit' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.match.id).toBe('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+    expect(res.body.match.verification_url).toContain('/verify/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+  });
+
+  it('returns 404 when no verified capture matches', async () => {
+    prismaMock.capture.findFirst.mockResolvedValue(null);
+    prismaMock.capture.findMany.mockResolvedValue([]);
+
+    const res = await request(app).get('/api/v1/lookup').query({ q: 'large apple feeder' });
+
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('No match found');
+    expect(res.body.query).toBe('large apple feeder');
+  });
+});

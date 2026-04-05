@@ -24,6 +24,15 @@ struct MainTabView: View {
                     )
                 }
                 .tag(AppState.Tab.gallery)
+
+            VerifyView()
+                .tabItem {
+                    Label(
+                        AppState.Tab.verify.title,
+                        systemImage: AppState.Tab.verify.icon
+                    )
+                }
+                .tag(AppState.Tab.verify)
             
             ProfileView()
                 .tabItem {
@@ -49,4 +58,3 @@ struct MainTabView: View {
         .environmentObject(AppState())
         .environmentObject(AuthManager.shared)
 }
-

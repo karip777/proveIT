@@ -5,9 +5,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.Camera
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -22,6 +24,7 @@ import com.proveit.app.features.camera.ui.CaptureReviewScreen
 import com.proveit.app.features.gallery.ui.CaptureDetailScreen
 import com.proveit.app.features.gallery.ui.GalleryScreen
 import com.proveit.app.features.profile.ui.ProfileScreen
+import com.proveit.app.features.verify.ui.VerifyScreen
 import com.proveit.app.ui.navigation.Screen
 
 /**
@@ -49,6 +52,12 @@ fun MainScreen(
             label = "Capture",
             selectedIcon = Icons.Filled.Camera,
             unselectedIcon = Icons.Outlined.Camera
+        ),
+        BottomNavItem(
+            route = Screen.Verify.route,
+            label = "Verify",
+            selectedIcon = Icons.Filled.VerifiedUser,
+            unselectedIcon = Icons.Outlined.VerifiedUser
         ),
         BottomNavItem(
             route = Screen.Profile.route,
@@ -130,6 +139,10 @@ fun MainScreen(
                 CaptureDetailScreen(
                     onBack = { navController.popBackStack() }
                 )
+            }
+
+            composable(Screen.Verify.route) {
+                VerifyScreen()
             }
             
             composable(Screen.Profile.route) {

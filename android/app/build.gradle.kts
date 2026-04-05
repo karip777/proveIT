@@ -90,7 +90,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            buildConfigField("String", "API_BASE_URL", "\"https://api.proveit.app/api/v1/\"")
+            buildConfigField("String", "API_BASE_URL", "\"https://proveit-app.com/api/v1/\"")
             buildConfigField("String", "APP_BASE_URL", "\"https://proveit-app.com\"")
             buildConfigField("String", "SUPABASE_URL", "\"https://twwloqyceqhzwnqbauhz.supabase.co\"")
             buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU\"")

@@ -12,7 +12,7 @@ import { capturesRouter } from '../../routes/captures';
 import { reportRouter, webReportRouter } from '../../routes/report';
 import { searchRouter } from '../../routes/search';
 import { adminRouter } from '../../routes/admin';
-import { websiteRouter } from '../../routes/website';
+import { lookupApiRouter, websiteRouter } from '../../routes/website';
 import { errorHandler } from '../../middleware/errorHandler';
 
 export function createTestApp() {
@@ -24,6 +24,7 @@ export function createTestApp() {
   app.use('/api/v1/users', usersRouter);
   app.use('/api/v1/feed', feedRouter);
   app.use('/api/v1/verify', verifyApiRouter);
+  app.use('/api/v1/lookup', lookupApiRouter);
   app.use('/api/v1', authRouter);
   app.use('/api/v1/captures', capturesRouter);
   app.use('/api/v1/reports', reportRouter);
@@ -47,6 +48,7 @@ export function createPublicTestApp() {
   });
 
   app.use('/api/v1/verify', verifyApiRouter);
+  app.use('/api/v1/lookup', lookupApiRouter);
   app.use('/verify', verifyPageRouter);
   app.use('/download', downloadRouter);
   app.use('/', websiteRouter);

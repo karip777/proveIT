@@ -18,7 +18,8 @@ final class AppState: ObservableObject {
     enum Tab: Int, CaseIterable, Identifiable {
         case camera = 0
         case gallery = 1
-        case profile = 2
+        case verify = 2
+        case profile = 3
         
         var id: Int { rawValue }
         
@@ -26,6 +27,7 @@ final class AppState: ObservableObject {
             switch self {
             case .camera: return "Capture"
             case .gallery: return "My Captures"
+            case .verify: return "Verify"
             case .profile: return "Profile"
             }
         }
@@ -34,6 +36,7 @@ final class AppState: ObservableObject {
             switch self {
             case .camera: return "camera.fill"
             case .gallery: return "photo.on.rectangle"
+            case .verify: return "checkmark.shield.fill"
             case .profile: return "person.fill"
             }
         }
@@ -75,4 +78,3 @@ final class AppState: ObservableObject {
         // Configure global appearance if needed
     }
 }
-

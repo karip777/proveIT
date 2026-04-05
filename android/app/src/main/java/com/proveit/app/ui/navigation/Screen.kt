@@ -11,6 +11,7 @@ sealed class Screen(val route: String) {
     // Main tabs
     data object Gallery : Screen("gallery")
     data object Camera : Screen("camera")
+    data object Verify : Screen("verify")
     data object Profile : Screen("profile")
     
     // Detail screens
