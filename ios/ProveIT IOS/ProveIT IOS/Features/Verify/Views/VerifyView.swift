@@ -188,37 +188,6 @@ struct VerifyView: View {
                         blockchainSection(verification)
                             .padding(.top, 16)
 
-                        if verification.displayVerified, let downloadUrl = verification.downloadUrl {
-                            Button {
-                                openURL(downloadUrl)
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "arrow.down")
-                                    Text("Download Original \(verification.mediaTypeLabel)")
-                                }
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                            }
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(fieldColor)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(borderColor, lineWidth: 1)
-                            )
-                            .padding(.top, 20)
-
-                            Text("Download the original, uncompressed file to independently verify its SHA-256 hash.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(hintColor)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, 8)
-                        }
-
                         Button {
                             reportTargetId = verification.id
                         } label: {

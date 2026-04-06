@@ -44,10 +44,6 @@ struct PublicVerification: Codable, Equatable {
             ? "Cryptographically verified \(mediaTypeLabel.lowercased())"
             : "\(mediaTypeLabel) failed verification checks"
     }
-
-    var downloadUrl: URL? {
-        URL(string: "\(AppConfiguration.appBaseURL)/download/\(id)")
-    }
 }
 
 struct PublicC2PAInfo: Codable, Equatable {

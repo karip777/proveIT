@@ -56,8 +56,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
-import com.proveit.app.BuildConfig
-import com.proveit.app.core.network.normalizeAppBaseUrl
 import com.proveit.app.features.verify.PublicVerification
 import com.proveit.app.features.verify.VerifyScreenState
 import com.proveit.app.features.verify.VerifyViewModel
@@ -108,14 +106,6 @@ fun VerifyScreen(
             VerifyDetailPage(
                 verification = screen.verification,
                 onBack = viewModel::resetToLookup,
-                onDownload = {
-                    context.startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("${normalizeAppBaseUrl(BuildConfig.APP_BASE_URL)}/download/${screen.verification.id}")
-                        )
-                    )
-                },
                 onOpenUrl = { url ->
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 }
@@ -271,11 +261,9 @@ private fun VerifyNotFoundPage(
 private fun VerifyDetailPage(
     verification: PublicVerification,
     onBack: () -> Unit,
-    onDownload: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
     val backInteractionSource = remember { MutableInteractionSource() }
-    val downloadInteractionSource = remember { MutableInteractionSource() }
 
     Column(
         modifier = Modifier
@@ -435,39 +423,6 @@ private fun VerifyDetailPage(
                             lineHeight = 16.sp
                         )
                     }
-                }
-
-                if (verification.displayVerified) {
-                    Spacer(modifier = Modifier.height(20.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(VerifyCard, RoundedCornerShape(10.dp))
-                            .border(1.dp, VerifyBorder, RoundedCornerShape(10.dp))
-                            .clickable(
-                                interactionSource = downloadInteractionSource,
-                                indication = null,
-                                onClick = onDownload
-                            )
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Download Original ${verification.mediaTypeLabel}",
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Download the original, uncompressed file to independently verify its SHA-256 hash.",
-                        color = VerifyHint,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }
