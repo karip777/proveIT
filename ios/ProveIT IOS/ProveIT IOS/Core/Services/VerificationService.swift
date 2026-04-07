@@ -63,11 +63,25 @@ final class VerificationService: ObservableObject {
             if let lat = capture.latitude, let lng = capture.longitude {
                 location = CaptureLocation(latitude: lat, longitude: lng)
             }
+            var sceneAnalysis: SceneAnalysis?
+            if let cap = capture.depthCapability,
+               let depthCap = DepthCapability(rawValue: cap) {
+                sceneAnalysis = SceneAnalysis(
+                    depthCapability: depthCap,
+                    depthVariance: capture.depthVariance ?? 0,
+                    depthEntropy: 0,
+                    flatSurfaceRatio: capture.flatSurfaceRatio ?? 0,
+                    screenDetected: capture.screenDetected ?? false,
+                    confidence: 0
+                )
+            }
+            
             let signedCapture = try signingService.signCapture(
                 imageData: fileData,
                 captureId: capture.id,
                 timestamp: capture.capturedAt,
-                location: location
+                location: location,
+                sceneAnalysis: sceneAnalysis
             )
             
             // 4. Encode the signed metadata JSON (exact bytes the signature was computed over)
@@ -91,6 +105,10 @@ final class VerificationService: ObservableObject {
             if let lat = capture.latitude { metadata["latitude"] = lat }
             if let lng = capture.longitude { metadata["longitude"] = lng }
             if let duration = capture.duration { metadata["duration"] = duration }
+            if let dc = capture.depthCapability { metadata["depth_capability"] = dc }
+            if let dv = capture.depthVariance { metadata["depth_variance"] = dv }
+            if let fsr = capture.flatSurfaceRatio { metadata["flat_surface_ratio"] = fsr }
+            if let sd = capture.screenDetected { metadata["screen_detected"] = sd }
             
             // 5b. Generate App Attest assertion (proves request is from genuine app on real device)
             if #available(iOS 14.0, *), DeviceService.shared.isDeviceAttested {

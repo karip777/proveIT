@@ -41,6 +41,10 @@ const captureMetadataSchema = z.object({
   app_attest_assertion: z.string().max(16384).optional(),
   media_type: z.string().max(32).optional(),
   duration: z.coerce.number().nonnegative().optional(),
+  depth_capability: z.enum(['lidar', 'stereo', 'none']).optional(),
+  depth_variance: z.coerce.number().nonnegative().optional(),
+  flat_surface_ratio: z.coerce.number().min(0).max(1).optional(),
+  screen_detected: z.union([z.boolean(), z.literal('true'), z.literal('false')]).optional(),
 }).strict();
 
 // Explicit MIME type allowlist — SVG and other dangerous types are excluded
@@ -247,6 +251,10 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     let signedMetadataRaw: string | null = null;
     let showAttribution = false;
     let appAttestAssertion: string | null = null;
+    let depthCapability: string | null = null;
+    let depthVariance: number | null = null;
+    let flatSurfaceRatio: number | null = null;
+    let screenDetected: boolean | null = null;
     
     if (req.body.metadata) {
       let rawMetadata: unknown;
@@ -284,6 +292,14 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       signatureAlgorithm = metadata.signature_algorithm ?? 'none';
       showAttribution = metadata.show_attribution === true || metadata.show_attribution === 'true';
       appAttestAssertion = metadata.app_attest_assertion ?? null;
+      depthCapability = metadata.depth_capability ?? null;
+      depthVariance = metadata.depth_variance ?? null;
+      flatSurfaceRatio = metadata.flat_surface_ratio ?? null;
+      screenDetected = metadata.screen_detected === true || metadata.screen_detected === 'true'
+        ? true
+        : metadata.screen_detected === false || metadata.screen_detected === 'false'
+          ? false
+          : null;
     }
     
     // Calculate SHA-256 hash of the file
@@ -458,6 +474,8 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       verificationStatus,
       hasValidSignature: signatureValid,
       hasValidAttestation: attestAssertionValid,
+      screenDetected: screenDetected ?? undefined,
+      depthCapability,
     });
     const storedSignature = clientSignature || 'none';
     
@@ -543,6 +561,10 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         showAttribution,
         latitude,
         longitude,
+        depthCapability,
+        depthVariance,
+        flatSurfaceRatio,
+        screenDetected,
         wordCode,
         perceptualHash,
         c2paEnabled,
@@ -610,6 +632,19 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         passed: check.passed,
         details: { detail: check.detail },
       }));
+
+    if (depthCapability) {
+      const depthPassed = depthCapability !== 'none' && screenDetected !== true;
+      checks.push({
+        name: 'depth_analysis',
+        passed: depthPassed,
+        detail: screenDetected
+          ? `Screen detected (${depthCapability}, variance=${depthVariance?.toFixed(4)}, flat=${flatSurfaceRatio?.toFixed(2)})`
+          : depthCapability === 'none'
+            ? 'No depth sensor available'
+            : `Scene appears natural (${depthCapability}, variance=${depthVariance?.toFixed(4)})`,
+      });
+    }
 
     logEntries.push({
       captureId,

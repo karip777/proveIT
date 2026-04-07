@@ -153,7 +153,11 @@ final class LocalCaptureStore: ObservableObject {
             longitude: metadata?.longitude,
             status: .local,
             createdAt: Date(),
-            mediaType: .photo
+            mediaType: .photo,
+            depthCapability: metadata?.sceneAnalysis?.depthCapability.rawValue,
+            depthVariance: metadata?.sceneAnalysis?.depthVariance,
+            flatSurfaceRatio: metadata?.sceneAnalysis?.flatSurfaceRatio,
+            screenDetected: metadata?.sceneAnalysis?.screenDetected
         )
         
         // Cache the thumbnail immediately for instant grid display
@@ -524,6 +528,12 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     // Video-specific
     var duration: TimeInterval?
     
+    // Depth / anti-recapture fields (optional, nil for older captures and video)
+    var depthCapability: String? = nil
+    var depthVariance: Float? = nil
+    var flatSurfaceRatio: Float? = nil
+    var screenDetected: Bool? = nil
+    
     // Populated after verification
     var verifiedAt: Date?
     var verificationId: String?
@@ -545,7 +555,9 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     
     private enum CodingKeys: String, CodingKey {
         case id, fileName, fileSize, capturedAt, latitude, longitude, status
-        case createdAt, mediaType, duration, verifiedAt, verificationId, fileHash, remoteUrl
+        case createdAt, mediaType, duration
+        case depthCapability, depthVariance, flatSurfaceRatio, screenDetected
+        case verifiedAt, verificationId, fileHash, remoteUrl
         // Legacy key for backwards compatibility with existing metadata.json
         case localPath
     }
@@ -560,7 +572,11 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         status: CaptureStatus,
         createdAt: Date,
         mediaType: MediaType = .photo,
-        duration: TimeInterval? = nil
+        duration: TimeInterval? = nil,
+        depthCapability: String? = nil,
+        depthVariance: Float? = nil,
+        flatSurfaceRatio: Float? = nil,
+        screenDetected: Bool? = nil
     ) {
         self.id = id
         self.fileName = fileName
@@ -572,6 +588,10 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         self.createdAt = createdAt
         self.mediaType = mediaType
         self.duration = duration
+        self.depthCapability = depthCapability
+        self.depthVariance = depthVariance
+        self.flatSurfaceRatio = flatSurfaceRatio
+        self.screenDetected = screenDetected
     }
     
     init(from decoder: Decoder) throws {
@@ -585,6 +605,10 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         mediaType = try container.decodeIfPresent(MediaType.self, forKey: .mediaType) ?? .photo
         duration = try container.decodeIfPresent(TimeInterval.self, forKey: .duration)
+        depthCapability = try container.decodeIfPresent(String.self, forKey: .depthCapability)
+        depthVariance = try container.decodeIfPresent(Float.self, forKey: .depthVariance)
+        flatSurfaceRatio = try container.decodeIfPresent(Float.self, forKey: .flatSurfaceRatio)
+        screenDetected = try container.decodeIfPresent(Bool.self, forKey: .screenDetected)
         verifiedAt = try container.decodeIfPresent(Date.self, forKey: .verifiedAt)
         verificationId = try container.decodeIfPresent(String.self, forKey: .verificationId)
         fileHash = try container.decodeIfPresent(String.self, forKey: .fileHash)
@@ -672,4 +696,5 @@ struct CaptureMetadataInfo {
     let timestamp: Date
     let latitude: Double?
     let longitude: Double?
+    let sceneAnalysis: SceneAnalysis?
 }

@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 struct CaptureResult {
     let fileData: Data
     let thumbnail: UIImage
+    let sceneAnalysis: SceneAnalysis?
 }
 
 enum CaptureMode: String, CaseIterable {
@@ -45,6 +46,9 @@ final class CameraManager: NSObject, ObservableObject {
     @Published private(set) var minZoom: CGFloat = 1.0
     @Published private(set) var maxZoom: CGFloat = 10.0
     @Published private(set) var availableZoomFactors: [CGFloat] = [1.0, 2.0]
+    
+    @Published private(set) var depthCapability: DepthCapability = .none
+    @Published private(set) var lastSceneAnalysis: SceneAnalysis?
     
     /// The device zoom factor that corresponds to the wide-angle lens ("1x" in user terms).
     /// On multi-lens phones this is the first switch-over factor; on single-lens it's 1.0.
@@ -96,7 +100,7 @@ final class CameraManager: NSObject, ObservableObject {
         }
         
         captureSession.beginConfiguration()
-        captureSession.sessionPreset = .high
+        captureSession.sessionPreset = .photo
         
         for input in captureSession.inputs {
             captureSession.removeInput(input)
@@ -137,6 +141,24 @@ final class CameraManager: NSObject, ObservableObject {
                     }
                 }
             }
+        }
+        
+        // Enable depth after all inputs/outputs are wired so format negotiation is complete
+        if photoOutput.isDepthDataDeliverySupported {
+            photoOutput.isDepthDataDeliveryEnabled = true
+            #if DEBUG
+            print("📐 Depth delivery enabled on photo output")
+            #endif
+        } else {
+            photoOutput.isDepthDataDeliveryEnabled = false
+            #if DEBUG
+            print("📐 Depth delivery NOT supported for current config")
+            #endif
+        }
+        
+        if let device = videoDeviceInput?.device {
+            let capability = DepthAnalyzer.detectCapability(for: device)
+            Task { @MainActor in self.depthCapability = capability }
         }
         
         // Audio input
@@ -533,8 +555,15 @@ final class CameraManager: NSObject, ObservableObject {
                     self.configureDeviceForCapture(newDevice)
                     self.applyInitialZoom(to: newDevice)
                     
+                    let newCapability = DepthAnalyzer.detectCapability(for: newDevice)
+                    
+                    if self.photoOutput.isDepthDataDeliverySupported {
+                        self.photoOutput.isDepthDataDeliveryEnabled = true
+                    }
+                    
                     Task { @MainActor in
                         self.cameraPosition = newPosition
+                        self.depthCapability = newCapability
                         self.updateZoomCapabilities(for: newDevice)
                         self.exposureOffset = 0
                     }
@@ -571,6 +600,11 @@ final class CameraManager: NSObject, ObservableObject {
                 
                 settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
                 settings.photoQualityPrioritization = .balanced
+                
+                if self.photoOutput.isDepthDataDeliverySupported
+                    && self.photoOutput.isDepthDataDeliveryEnabled {
+                    settings.isDepthDataDeliveryEnabled = true
+                }
                 
                 self.photoOutput.capturePhoto(with: settings, delegate: self)
             }
@@ -747,22 +781,52 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             return
         }
         
+        let depthData = photo.depthData
+        
+        #if DEBUG
+        if let dd = depthData {
+            let map = dd.depthDataMap
+            let w = CVPixelBufferGetWidth(map)
+            let h = CVPixelBufferGetHeight(map)
+            print("📐 Depth data received: \(w)×\(h), type=\(dd.depthDataType), accuracy=\(dd.depthDataAccuracy.rawValue)")
+        } else {
+            print("📐 Depth data: nil (not delivered by camera)")
+        }
+        #endif
+        
         Task { @MainActor [weak self] in
             let isFront = self?.cameraPosition == .front
+            let capability = self?.depthCapability ?? .none
             
             CameraManager.processingQueue.async {
-                // Mirror front camera photos to match the preview (save as the user saw it)
                 if isFront, let mirrored = CameraManager.mirrorImageHorizontally(fileData) {
                     fileData = mirrored
                 }
                 
                 let thumbnail = CameraManager.createThumbnail(from: fileData)
                     ?? UIImage(systemName: "photo")!
-                let result = CaptureResult(fileData: fileData, thumbnail: thumbnail)
+                
+                var sceneAnalysis: SceneAnalysis?
+                if let depthData = depthData {
+                    sceneAnalysis = DepthAnalyzer.shared.analyze(
+                        depthData: depthData,
+                        capability: capability
+                    )
+                    #if DEBUG
+                    print("📐 Scene analysis: var=\(sceneAnalysis!.depthVariance), entropy=\(sceneAnalysis!.depthEntropy), flat=\(sceneAnalysis!.flatSurfaceRatio), screen=\(sceneAnalysis!.screenDetected)")
+                    #endif
+                }
+                
+                let result = CaptureResult(
+                    fileData: fileData,
+                    thumbnail: thumbnail,
+                    sceneAnalysis: sceneAnalysis
+                )
                 
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.capturedImage = thumbnail
+                    self.lastSceneAnalysis = sceneAnalysis
                     self.photoContinuation?.resume(returning: result)
                     self.photoContinuation = nil
                 }

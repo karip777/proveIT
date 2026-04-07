@@ -85,6 +85,26 @@ struct CameraView: View {
                             }
                         }
                         
+                        if let analysis = cameraManager.lastSceneAnalysis, analysis.screenDetected {
+                            VStack {
+                                Spacer()
+                                HStack(spacing: 8) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundColor(.black)
+                                    Text("Screen detected — capture may be flagged")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundColor(.black)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .background(Color.yellow.opacity(0.95))
+                                .cornerRadius(10)
+                                .padding(.bottom, 12)
+                            }
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .animation(.easeInOut, value: cameraManager.lastSceneAnalysis?.screenDetected)
+                        }
+                        
                         if isPinching {
                             zoomIndicatorOverlay
                         }
@@ -340,9 +360,22 @@ struct CameraView: View {
                 
                 Spacer()
                 
-                // Placeholder for symmetry
-                Color.clear
-                    .frame(width: 44, height: 44)
+                if cameraManager.depthCapability != .none {
+                    HStack(spacing: 4) {
+                        Image(systemName: "cube.transparent")
+                            .font(.system(size: 11))
+                        Text(cameraManager.depthCapability == .lidar ? "LiDAR" : "Depth")
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .foregroundColor(.white.opacity(0.6))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.1), in: Capsule())
+                    .frame(width: 44, height: 44, alignment: .trailing)
+                } else {
+                    Color.clear
+                        .frame(width: 44, height: 44)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 12)
@@ -587,7 +620,8 @@ struct CameraView: View {
                 let metadata = CaptureMetadataInfo(
                     timestamp: Date(),
                     latitude: location?.latitude,
-                    longitude: location?.longitude
+                    longitude: location?.longitude,
+                    sceneAnalysis: result.sceneAnalysis
                 )
                 captureStore.saveCaptureData(
                     result.fileData,
@@ -623,7 +657,8 @@ struct CameraView: View {
                     let metadata = CaptureMetadataInfo(
                         timestamp: Date(),
                         latitude: videoLocation?.latitude,
-                        longitude: videoLocation?.longitude
+                        longitude: videoLocation?.longitude,
+                        sceneAnalysis: nil
                     )
                     
                     _ = captureStore.saveVideoCapture(from: videoURL, duration: duration, metadata: metadata)
