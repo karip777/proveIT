@@ -35,13 +35,21 @@ export function formatDate(date: Date): string {
 export function sharedStyles(): string {
   return `
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --brand: #f7ba24;
+      --brand-hover: #e5a80f;
+      --brand-soft: rgba(247, 186, 36, 0.14);
+      --brand-border: rgba(247, 186, 36, 0.32);
+      --brand-shadow: rgba(247, 186, 36, 0.28);
+      --on-brand: #050505;
+    }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background: #0a0a0a;
       color: #e5e5e5;
       min-height: 100vh;
     }
-    a { color: #22c55e; text-decoration: none; }
+    a { color: var(--brand); text-decoration: none; }
     a:hover { text-decoration: underline; }
     .container {
       max-width: 720px;
@@ -64,6 +72,9 @@ export function sharedStyles(): string {
       height: 56px;
     }
     .nav-logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
       font-size: 20px;
       font-weight: 700;
       color: #fff;
@@ -71,7 +82,21 @@ export function sharedStyles(): string {
       letter-spacing: -0.5px;
     }
     .nav-logo:hover { text-decoration: none; }
-    .nav-logo span { color: #22c55e; }
+    .nav-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--brand);
+      color: var(--on-brand);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 900;
+      line-height: 1;
+      box-shadow: 0 4px 14px var(--brand-shadow);
+    }
+    .nav-logo span:not(.nav-mark) { color: var(--brand); }
     .nav-links { display: flex; gap: 20px; align-items: center; }
     .nav-links a {
       font-size: 13px;
@@ -82,14 +107,14 @@ export function sharedStyles(): string {
     }
     .nav-links a:hover { color: #fff; text-decoration: none; }
     .nav-links .nav-cta {
-      background: #22c55e;
-      color: #000;
+      background: var(--brand);
+      color: var(--on-brand);
       padding: 6px 14px;
       border-radius: 8px;
       font-weight: 600;
       font-size: 13px;
     }
-    .nav-links .nav-cta:hover { background: #16a34a; }
+    .nav-links .nav-cta:hover { background: var(--brand-hover); }
 
     /* Footer */
     .site-footer {
@@ -109,7 +134,7 @@ export function renderNav(): string {
   return `
   <nav class="nav">
     <div class="nav-inner">
-      <a href="/" class="nav-logo">Prove<span>IT</span></a>
+      <a href="/" class="nav-logo"><span class="nav-mark">&#x2713;</span>Prove<span>IT</span></a>
       <div class="nav-links">
         <a href="/#how-it-works">How it works</a>
         <a href="/app/upload">Upload (Beta)</a>
@@ -149,13 +174,14 @@ export function authPageStyles(): string {
       width: 80px;
       height: 80px;
       margin: 0 auto 24px;
-      background: linear-gradient(135deg, #22c55e, #16a34a);
+      background: linear-gradient(135deg, var(--brand), var(--brand-hover));
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 40px;
-      box-shadow: 0 8px 32px rgba(34, 197, 94, 0.3);
+      box-shadow: 0 8px 32px var(--brand-shadow);
+      color: var(--on-brand);
     }
     .auth-page h1 {
       font-size: 28px;
@@ -180,15 +206,15 @@ export function authPageStyles(): string {
       display: inline-block;
       margin-top: 32px;
       padding: 12px 28px;
-      background: #22c55e;
-      color: #000;
+      background: var(--brand);
+      color: var(--on-brand);
       font-weight: 600;
       font-size: 15px;
       border-radius: 10px;
       text-decoration: none;
       transition: background 0.2s;
     }
-    .auth-page .home-link:hover { background: #16a34a; }
+    .auth-page .home-link:hover { background: var(--brand-hover); }
   `;
 }
 
@@ -292,7 +318,7 @@ export function reportStyles(): string {
       margin-top: 10px;
       text-align: center;
     }
-    .report-msg.success { color: #22c55e; }
+    .report-msg.success { color: var(--brand); }
     .report-msg.error { color: #ef4444; }
   `;
 }

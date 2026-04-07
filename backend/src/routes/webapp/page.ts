@@ -41,6 +41,8 @@ export function renderBrowserUploadPage(input: {
       overflow-y: hidden;
       overscroll-behavior-y: contain;
       padding: calc(env(safe-area-inset-top) + 20px) 22px calc(env(safe-area-inset-bottom) + 32px);
+      background: var(--brand);
+      color: var(--on-brand);
     }
     .welcome-screen.scrollable-y {
       overflow-y: auto;
@@ -61,23 +63,23 @@ export function renderBrowserUploadPage(input: {
       width: 80px;
       height: 90px;
       margin: 0 auto 16px;
-      background: linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%);
+      background: var(--on-brand);
       clip-path: polygon(50% 0%, 88% 16%, 88% 56%, 50% 100%, 12% 56%, 12% 16%);
       display: flex;
       align-items: center;
       justify-content: center;
-      filter: drop-shadow(0 10px 24px rgba(59, 130, 246, 0.28));
+      filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.22));
     }
     .shield-mark::before {
       content: "✓";
-      color: #020817;
+      color: var(--brand);
       font-size: 50px;
       font-weight: 800;
       transform: translateY(-2px);
     }
     .hero h1 {
       margin: 0;
-      color: #fafafa;
+      color: var(--on-brand);
       font-size: 40px;
       line-height: 1;
       letter-spacing: -0.9px;
@@ -85,7 +87,7 @@ export function renderBrowserUploadPage(input: {
     }
     .hero .tagline {
       margin: 10px 0 0;
-      color: #71717a;
+      color: rgba(0, 0, 0, 0.62);
       font-size: 16px;
       line-height: 1.4;
     }
@@ -105,12 +107,12 @@ export function renderBrowserUploadPage(input: {
       height: 24px;
       flex: 0 0 24px;
       margin-top: 2px;
-      color: #3b82f6;
+      color: var(--on-brand);
     }
     .feature-copy strong {
       display: block;
       margin: 0;
-      color: #f4f4f5;
+      color: var(--on-brand);
       font-size: 15px;
       line-height: 1.05;
       letter-spacing: -0.2px;
@@ -118,7 +120,7 @@ export function renderBrowserUploadPage(input: {
     }
     .feature-copy p {
       margin: 2px 0 0;
-      color: #71717a;
+      color: rgba(0, 0, 0, 0.62);
       font-size: 13px;
       line-height: 1.4;
     }
@@ -145,20 +147,20 @@ export function renderBrowserUploadPage(input: {
       filter: brightness(0.96);
     }
     .primary-btn {
-      border-color: #478adf;
-      background: #478adf;
+      border-color: #000;
+      background: #000;
       color: #fff;
     }
     .welcome-status {
       min-height: 16px;
       margin-top: 2px;
-      color: #71717a;
+      color: rgba(0, 0, 0, 0.55);
       text-align: center;
       font-size: 12px;
       line-height: 1.3;
     }
-    .welcome-status.success { color: #22c55e; }
-    .welcome-status.error { color: #ef4444; }
+    .welcome-status.success { color: #0f3d1f; }
+    .welcome-status.error { color: #7f1d1d; }
 
     .auth-modal {
       position: fixed;
@@ -210,8 +212,8 @@ export function renderBrowserUploadPage(input: {
       outline: none;
     }
     .auth-input:focus {
-      border-color: #60a5fa;
-      box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.2);
+      border-color: var(--brand);
+      box-shadow: 0 0 0 2px var(--brand-border);
     }
     .auth-row {
       display: flex;
@@ -229,9 +231,9 @@ export function renderBrowserUploadPage(input: {
       flex: 1;
     }
     .sheet-btn.primary {
-      background: #478adf;
-      color: #fff;
-      border-color: #478adf;
+      background: var(--brand);
+      color: var(--on-brand);
+      border-color: var(--brand);
     }
     .sheet-btn.secondary {
       background: #1a1b20;
@@ -252,7 +254,7 @@ export function renderBrowserUploadPage(input: {
       font-size: 12px;
       color: #9ca3af;
     }
-    .auth-sheet-status.success { color: #22c55e; }
+    .auth-sheet-status.success { color: var(--brand); }
     .auth-sheet-status.error { color: #ef4444; }
 
     .app-shell {
@@ -355,7 +357,7 @@ export function renderBrowserUploadPage(input: {
       gap: 7px;
     }
     .verified-pill .dot {
-      color: #4ade80;
+      color: var(--brand);
       font-size: 11px;
     }
     .camera-frame {
@@ -463,7 +465,7 @@ export function renderBrowserUploadPage(input: {
       -webkit-tap-highlight-color: transparent;
     }
     .mode-toggle.active {
-      color: #facc15;
+      color: var(--brand);
     }
     .mode-toggle.inactive {
       color: #71717a;
@@ -549,7 +551,7 @@ export function renderBrowserUploadPage(input: {
       font-size: 11px;
     }
     .capture-status.error { color: #ef4444; }
-    .capture-status.success { color: #22c55e; }
+    .capture-status.success { color: var(--brand); }
 
     .page-title {
       margin: 14px 2px 6px;
@@ -629,8 +631,8 @@ export function renderBrowserUploadPage(input: {
     }
     .empty-open-camera {
       border: none;
-      background: #3b82f6;
-      color: #eaf2ff;
+      background: var(--brand);
+      color: var(--on-brand);
       border-radius: 999px;
       font-size: 16px;
       font-weight: 500;
@@ -832,8 +834,8 @@ export function renderBrowserUploadPage(input: {
       min-height: 54px;
       border: none;
       border-radius: 15px;
-      background: #478adf;
-      color: #eff6ff;
+      background: var(--brand);
+      color: var(--on-brand);
       font-size: 16px;
       font-weight: 600;
     }
@@ -868,7 +870,7 @@ export function renderBrowserUploadPage(input: {
       line-height: 1.05;
     }
     .upgrade-title .icon {
-      color: #3b82f6;
+      color: var(--brand);
       width: 22px;
       height: 22px;
       display: inline-flex;
@@ -889,7 +891,7 @@ export function renderBrowserUploadPage(input: {
       margin-bottom: 5px;
     }
     .benefit .tick {
-      color: #4ade80;
+      color: var(--brand);
       font-size: 13px;
     }
     .upgrade-btn {
@@ -898,8 +900,8 @@ export function renderBrowserUploadPage(input: {
       min-height: 46px;
       border-radius: 999px;
       border: none;
-      background: #478adf;
-      color: #fff;
+      background: var(--brand);
+      color: var(--on-brand);
       font-size: 16px;
       font-weight: 600;
     }
@@ -912,11 +914,11 @@ export function renderBrowserUploadPage(input: {
       width: 66px;
       height: 66px;
       border-radius: 33px;
-      background: linear-gradient(145deg, #60a5fa, #3b82f6);
+      background: linear-gradient(145deg, var(--brand), var(--brand-hover));
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #dbeafe;
+      color: var(--on-brand);
       font-size: 34px;
       font-weight: 700;
       flex-shrink: 0;
@@ -972,7 +974,7 @@ export function renderBrowserUploadPage(input: {
       width: 18px;
       height: 18px;
       text-align: center;
-      color: #3b82f6;
+      color: var(--brand);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -990,7 +992,7 @@ export function renderBrowserUploadPage(input: {
       font-size: 13px;
     }
     .list-row.link-row {
-      color: #3b82f6;
+      color: var(--brand);
       text-decoration: none;
     }
     .list-row.danger {
@@ -1056,7 +1058,7 @@ export function renderBrowserUploadPage(input: {
     }
     .tab-btn.active {
       background: #3f3f46;
-      color: #60a5fa;
+      color: var(--brand);
     }
 
     @media (max-width: 380px) {

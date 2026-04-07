@@ -277,18 +277,20 @@ function renderLandingPage(): string {
       text-align: center;
       padding: 80px 0 48px;
     }
-    .hero-shield {
+    .hero-mark {
       width: 72px;
       height: 72px;
       margin: 0 auto 24px;
-      background: linear-gradient(135deg, #22c55e, #16a34a);
+      background: linear-gradient(135deg, var(--brand), var(--brand-hover));
       border-radius: 18px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 36px;
-      color: #fff;
-      box-shadow: 0 8px 32px rgba(34, 197, 94, 0.25);
+      font-size: 34px;
+      font-weight: 900;
+      line-height: 1;
+      color: var(--on-brand);
+      box-shadow: 0 8px 32px var(--brand-shadow);
     }
     .hero h1 {
       font-size: 42px;
@@ -298,7 +300,7 @@ function renderLandingPage(): string {
       line-height: 1.08;
       margin-bottom: 16px;
     }
-    .hero h1 .accent { color: #22c55e; }
+    .hero h1 .accent { color: var(--brand); }
     .hero .hero-sub {
       font-size: 17px;
       color: #a3a3a3;
@@ -327,7 +329,7 @@ function renderLandingPage(): string {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #22c55e;
+      background: var(--brand);
       display: inline-block;
     }
 
@@ -351,20 +353,20 @@ function renderLandingPage(): string {
       transition: border-color 0.2s;
     }
     .search-box input::placeholder { color: #525252; }
-    .search-box input:focus { border-color: #22c55e; }
+    .search-box input:focus { border-color: var(--brand); }
     .search-box button {
       padding: 14px 24px;
       font-size: 15px;
       font-weight: 600;
-      background: #22c55e;
-      color: #000;
+      background: var(--brand);
+      color: var(--on-brand);
       border: none;
       border-radius: 0 12px 12px 0;
       cursor: pointer;
       transition: background 0.2s;
       white-space: nowrap;
     }
-    .search-box button:hover { background: #16a34a; }
+    .search-box button:hover { background: var(--brand-hover); }
     .search-hint {
       font-size: 12px;
       color: #525252;
@@ -380,7 +382,7 @@ function renderLandingPage(): string {
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 1.5px;
-      color: #22c55e;
+      color: var(--brand);
       margin-bottom: 12px;
     }
     .section h2 {
@@ -445,15 +447,15 @@ function renderLandingPage(): string {
       width: 36px;
       height: 36px;
       margin: 0 auto 14px;
-      background: #22c55e15;
-      border: 1px solid #22c55e40;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-border);
       border-radius: 10px;
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 15px;
       font-weight: 700;
-      color: #22c55e;
+      color: var(--brand);
     }
     .step h3 {
       font-size: 15px;
@@ -539,18 +541,18 @@ function renderLandingPage(): string {
     .badge-link {
       display: inline-block;
       padding: 10px 20px;
-      background: #22c55e;
-      border: 1px solid #22c55e;
+      background: var(--brand);
+      border: 1px solid var(--brand);
       border-radius: 10px;
       font-size: 13px;
-      color: #041305;
+      color: var(--on-brand);
       font-weight: 700;
       text-decoration: none;
     }
     .badge-link:hover {
-      background: #16a34a;
-      border-color: #16a34a;
-      color: #041305;
+      background: var(--brand-hover);
+      border-color: var(--brand-hover);
+      color: var(--on-brand);
       text-decoration: none;
     }
 
@@ -572,7 +574,7 @@ function renderLandingPage(): string {
   <div class="container">
     <!-- Hero -->
     <div class="hero">
-      <div class="hero-shield">&#x1F6E1;</div>
+      <div class="hero-mark">&#x2713;</div>
       <h1>Verify any photo or<br>video is <span class="accent">real</span></h1>
       <p class="hero-sub">ProveIT uses cryptographic verification to prove photos and videos haven't been tampered with. Verify any capture instantly.</p>
 
@@ -660,7 +662,7 @@ function renderLandingPage(): string {
       <p class="section-desc">Every ProveIT capture passes through multiple independent layers of verification. No single point of trust.</p>
       <div class="pillars">
         <div class="pillar">
-          <div class="pillar-icon" style="background:#22c55e15;color:#22c55e;">&#x1F510;</div>
+          <div class="pillar-icon" style="background:var(--brand-soft);color:var(--brand);">&#x1F510;</div>
           <div>
             <h3>Hardware-Secured</h3>
             <p>Every capture is cryptographically bound to the device that took it, originating from tamper-resistant hardware.</p>
@@ -745,7 +747,7 @@ function legalPageStyles(): string {
       margin-bottom: 12px;
     }
     .legal li { margin-bottom: 6px; }
-    .legal a { color: #22c55e; }
+    .legal a { color: var(--brand); }
     .legal strong { color: #e5e5e5; }
   `;
 }
@@ -1101,21 +1103,21 @@ function renderPasswordResetPage(
       box-sizing: border-box;
       margin-bottom: 16px;
     }
-    .pw-form input:focus { border-color: #22c55e; }
+    .pw-form input:focus { border-color: var(--brand); }
     .pw-form input::placeholder { color: #525252; }
     .pw-form .pw-btn {
       width: 100%;
       padding: 14px;
       font-size: 15px;
       font-weight: 600;
-      background: #22c55e;
-      color: #000;
+      background: var(--brand);
+      color: var(--on-brand);
       border: none;
       border-radius: 10px;
       cursor: pointer;
       transition: background 0.2s, opacity 0.2s;
     }
-    .pw-form .pw-btn:hover { background: #16a34a; }
+    .pw-form .pw-btn:hover { background: var(--brand-hover); }
     .pw-form .pw-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .pw-msg { font-size: 14px; margin-top: 12px; }
     .pw-msg.error { color: #ef4444; }
@@ -1293,18 +1295,18 @@ function renderSearchResultsPage(query: string, isError = false): string {
       outline: none;
     }
     .search-box input::placeholder { color: #525252; }
-    .search-box input:focus { border-color: #22c55e; }
+    .search-box input:focus { border-color: var(--brand); }
     .search-box button {
       padding: 12px 20px;
       font-size: 14px;
       font-weight: 600;
-      background: #22c55e;
-      color: #000;
+      background: var(--brand);
+      color: var(--on-brand);
       border: none;
       border-radius: 0 12px 12px 0;
       cursor: pointer;
     }
-    .search-box button:hover { background: #16a34a; }
+    .search-box button:hover { background: var(--brand-hover); }
   </style>
 </head>
 <body>
