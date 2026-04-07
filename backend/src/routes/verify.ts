@@ -377,7 +377,9 @@ interface VerificationPageData {
 }
 
 function renderVerificationPage(data: VerificationPageData): string {
-  const statusColor = data.isVerified ? '#22c55e' : '#ef4444';
+  const statusColor = data.isVerified ? 'var(--brand)' : '#ef4444';
+  const statusBackground = data.isVerified ? 'var(--brand-soft)' : '#ef444420';
+  const statusBorder = data.isVerified ? 'var(--brand-border)' : '#ef444440';
   const statusText = data.isVerified ? 'Verified' : 'Not Verified';
   const statusIcon = data.isVerified ? '&#x2713;' : '&#x2717;';
   const mediaType = data.isVideo ? 'Video' : 'Photo';
@@ -446,9 +448,9 @@ function renderVerificationPage(data: VerificationPageData): string {
       border-radius: 20px;
       font-size: 14px;
       font-weight: 600;
-      background: ${statusColor}20;
+      background: ${statusBackground};
       color: ${statusColor};
-      border: 1px solid ${statusColor}40;
+      border: 1px solid ${statusBorder};
     }
     .status-icon { font-size: 16px; font-weight: 700; }
     .info { padding: 20px; }
@@ -487,12 +489,12 @@ function renderVerificationPage(data: VerificationPageData): string {
       overflow-wrap: break-word;
     }
     .author-link {
-      color: #22c55e;
+      color: var(--brand);
       font-weight: 600;
       text-decoration: none;
       transition: color 0.15s;
     }
-    .author-link:hover { color: #16a34a; text-decoration: underline; }
+    .author-link:hover { color: var(--brand-hover); text-decoration: underline; }
     .hash-value {
       font-family: 'SF Mono', 'Fira Code', monospace;
       font-size: 11px;
@@ -558,8 +560,8 @@ function renderVerificationPage(data: VerificationPageData): string {
     .c2pa-badge {
       margin-top: 16px;
       padding: 14px;
-      background: #0c1a12;
-      border: 1px solid #22c55e30;
+      background: rgba(247, 186, 36, 0.08);
+      border: 1px solid var(--brand-border);
       border-radius: 10px;
     }
     .c2pa-header {
@@ -572,7 +574,7 @@ function renderVerificationPage(data: VerificationPageData): string {
     .c2pa-title {
       font-size: 13px;
       font-weight: 600;
-      color: #22c55e;
+      color: var(--brand);
       text-transform: uppercase;
       letter-spacing: 0.5px;
     }
@@ -611,8 +613,8 @@ function renderVerificationPage(data: VerificationPageData): string {
     }
     .download-btn:hover {
       background: #1f1f1f;
-      border-color: #22c55e;
-      color: #22c55e;
+      border-color: var(--brand);
+      color: var(--brand);
       text-decoration: none;
     }
     .download-icon { font-size: 16px; }
@@ -784,14 +786,14 @@ function renderNotFoundPage(): string {
     .back-link {
       display: inline-block;
       padding: 10px 24px;
-      background: #22c55e;
-      color: #000;
+      background: var(--brand);
+      color: var(--on-brand);
       border-radius: 10px;
       font-weight: 600;
       font-size: 14px;
       text-decoration: none;
     }
-    .back-link:hover { background: #16a34a; text-decoration: none; }
+    .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
 </head>
 <body>
@@ -827,14 +829,14 @@ function renderErrorPage(): string {
     .back-link {
       display: inline-block;
       padding: 10px 24px;
-      background: #22c55e;
-      color: #000;
+      background: var(--brand);
+      color: var(--on-brand);
       border-radius: 10px;
       font-weight: 600;
       font-size: 14px;
       text-decoration: none;
     }
-    .back-link:hover { background: #16a34a; text-decoration: none; }
+    .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
 </head>
 <body>
@@ -870,14 +872,14 @@ function renderRemovedPage(): string {
     .back-link {
       display: inline-block;
       padding: 10px 24px;
-      background: #22c55e;
-      color: #000;
+      background: var(--brand);
+      color: var(--on-brand);
       border-radius: 10px;
       font-weight: 600;
       font-size: 14px;
       text-decoration: none;
     }
-    .back-link:hover { background: #16a34a; text-decoration: none; }
+    .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
 </head>
 <body>

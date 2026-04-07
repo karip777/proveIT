@@ -134,15 +134,15 @@ function renderAuthorPage(data: AuthorPageData): string {
       width: 80px;
       height: 80px;
       border-radius: 50%;
-      background: #22c55e20;
-      color: #22c55e;
+      background: var(--brand-soft);
+      color: var(--brand);
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 28px;
       font-weight: 700;
       margin: 0 auto 16px;
-      border: 2px solid #22c55e40;
+      border: 2px solid var(--brand-border);
     }
     .author-name {
       font-size: 24px;
@@ -170,7 +170,7 @@ function renderAuthorPage(data: AuthorPageData): string {
       transition: border-color 0.2s, transform 0.15s;
     }
     .capture-card:hover {
-      border-color: #22c55e60;
+      border-color: var(--brand);
       transform: translateY(-2px);
       text-decoration: none;
     }
@@ -253,10 +253,10 @@ function renderNotFoundPage(): string {
     .not-found h1 { font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 8px; }
     .not-found p { font-size: 14px; color: #737373; margin-bottom: 24px; }
     .back-link {
-      display: inline-block; padding: 10px 24px; background: #22c55e;
-      color: #000; border-radius: 10px; font-weight: 600; font-size: 14px; text-decoration: none;
+      display: inline-block; padding: 10px 24px; background: var(--brand);
+      color: var(--on-brand); border-radius: 10px; font-weight: 600; font-size: 14px; text-decoration: none;
     }
-    .back-link:hover { background: #16a34a; text-decoration: none; }
+    .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
 </head>
 <body>
@@ -287,10 +287,10 @@ function renderSuspendedPage(): string {
     .suspended h1 { font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 8px; }
     .suspended p { font-size: 14px; color: #737373; margin-bottom: 24px; }
     .back-link {
-      display: inline-block; padding: 10px 24px; background: #22c55e;
-      color: #000; border-radius: 10px; font-weight: 600; font-size: 14px; text-decoration: none;
+      display: inline-block; padding: 10px 24px; background: var(--brand);
+      color: var(--on-brand); border-radius: 10px; font-weight: 600; font-size: 14px; text-decoration: none;
     }
-    .back-link:hover { background: #16a34a; text-decoration: none; }
+    .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
 </head>
 <body>
@@ -321,10 +321,10 @@ function renderErrorPage(): string {
     .error-page h1 { font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 8px; }
     .error-page p { font-size: 14px; color: #737373; margin-bottom: 24px; }
     .back-link {
-      display: inline-block; padding: 10px 24px; background: #22c55e;
-      color: #000; border-radius: 10px; font-weight: 600; font-size: 14px; text-decoration: none;
+      display: inline-block; padding: 10px 24px; background: var(--brand);
+      color: var(--on-brand); border-radius: 10px; font-weight: 600; font-size: 14px; text-decoration: none;
     }
-    .back-link:hover { background: #16a34a; text-decoration: none; }
+    .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
 </head>
 <body>

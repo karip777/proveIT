@@ -53,7 +53,7 @@ export async function sendSuspensionEmail(
 <body style="margin:0;padding:0;background:#f4f4f4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <div style="max-width:560px;margin:40px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
     <div style="background:#1a1a2e;padding:32px;text-align:center;">
-      <h1 style="margin:0;color:#fff;font-size:24px;letter-spacing:1px;">Prove<span style="color:#4ade80;">IT</span></h1>
+      <h1 style="margin:0;color:#fff;font-size:24px;letter-spacing:1px;">Prove<span style="color:#f7ba24;">IT</span></h1>
     </div>
     <div style="padding:32px;">
       <h2 style="margin:0 0 16px;color:#333;">Account Suspended</h2>
@@ -61,7 +61,7 @@ export async function sendSuspensionEmail(
       <p style="color:#555;line-height:1.6;">Your ProveIT account has been suspended due to a violation of our community guidelines.</p>
       ${reasonBlock}
       <p style="color:#555;line-height:1.6;">While suspended, you will not be able to upload new captures or access your account. Your existing verified captures remain on the blockchain.</p>
-      <p style="color:#555;line-height:1.6;">If you believe this was a mistake, please contact us at <a href="mailto:contact@proveit-app.com" style="color:#4ade80;">contact@proveit-app.com</a>.</p>
+      <p style="color:#555;line-height:1.6;">If you believe this was a mistake, please contact us at <a href="mailto:contact@proveit-app.com" style="color:#f7ba24;">contact@proveit-app.com</a>.</p>
     </div>
     <div style="padding:16px 32px;background:#f9f9f9;text-align:center;color:#999;font-size:12px;">
       &copy; ${new Date().getFullYear()} ProveIT. All rights reserved.
@@ -86,13 +86,13 @@ export async function sendUnsuspensionEmail(
 <body style="margin:0;padding:0;background:#f4f4f4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <div style="max-width:560px;margin:40px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
     <div style="background:#1a1a2e;padding:32px;text-align:center;">
-      <h1 style="margin:0;color:#fff;font-size:24px;letter-spacing:1px;">Prove<span style="color:#4ade80;">IT</span></h1>
+      <h1 style="margin:0;color:#fff;font-size:24px;letter-spacing:1px;">Prove<span style="color:#f7ba24;">IT</span></h1>
     </div>
     <div style="padding:32px;">
       <h2 style="margin:0 0 16px;color:#333;">Account Reinstated</h2>
       <p style="color:#555;line-height:1.6;">Hi ${escapeHtml(name)},</p>
       <p style="color:#555;line-height:1.6;">Good news — your ProveIT account has been reinstated. You can now log back in and continue using the app as normal.</p>
-      <p style="color:#555;line-height:1.6;">Please make sure to review our <a href="https://proveit-app.com/legal" style="color:#4ade80;">community guidelines</a> to avoid future issues.</p>
+      <p style="color:#555;line-height:1.6;">Please make sure to review our <a href="https://proveit-app.com/legal" style="color:#f7ba24;">community guidelines</a> to avoid future issues.</p>
       <p style="color:#555;line-height:1.6;">Welcome back!</p>
     </div>
     <div style="padding:16px 32px;background:#f9f9f9;text-align:center;color:#999;font-size:12px;">
