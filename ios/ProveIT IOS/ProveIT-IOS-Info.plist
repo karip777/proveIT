@@ -19,6 +19,9 @@
 	<!-- Location Permission -->
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>ProveIT uses your location to verify where photos were taken, adding an extra layer of authenticity.</string>
+	<!-- Export Compliance -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	
 	<!-- App Transport Security -->
 	<key>NSAppTransportSecurity</key>

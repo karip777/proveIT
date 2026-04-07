@@ -98,9 +98,11 @@ enum AppConfiguration {
     // MARK: - API Configuration
     
     static var baseURL: String {
+        #if DEBUG
         if let override = configuredString(forKey: "API_BASE_URL") {
             return normalizedAPIBaseURL(override)
         }
+        #endif
         return current.baseURL
     }
 

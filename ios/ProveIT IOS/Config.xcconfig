@@ -1,5 +1,6 @@
 // Shared build settings with optional local overrides.
 // Copy Secrets.xcconfig.example to Secrets.xcconfig for machine-specific values.
+// Release/TestFlight/App Store builds use these defaults unless intentionally overridden locally.
 
 PROVEIT_DEVELOPMENT_TEAM = TDSBZM3Z79
 PROVEIT_BUNDLE_IDENTIFIER = ltd.proveitapp.ios

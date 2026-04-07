@@ -18,6 +18,7 @@ Terse repo guidance for coding agents. Use this alongside [README.md](/Users/ben
 Notes:
 - Keep `ios-dev-up.sh` running while testing.
 - The script starts the HTTPS backend, opens the Cloudflare tunnel, and writes `ios/ProveIT IOS/Secrets.xcconfig`.
+- The iOS app only honors the generated `API_BASE_URL` override in Debug builds; Release/App Store builds use the production API.
 - Shared verify links still resolve at `https://proveit-app.com/verify/{id}`.
 
 ### Android
