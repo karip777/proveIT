@@ -44,6 +44,8 @@ const captureMetadataSchema = z.object({
   depth_capability: z.enum(['lidar', 'stereo', 'none']).optional(),
   depth_variance: z.coerce.number().nonnegative().optional(),
   flat_surface_ratio: z.coerce.number().min(0).max(1).optional(),
+  moire_score: z.coerce.number().min(0).max(1).optional(),
+  moire_detected: z.union([z.boolean(), z.literal('true'), z.literal('false')]).optional(),
   screen_detected: z.union([z.boolean(), z.literal('true'), z.literal('false')]).optional(),
 }).strict();
 
@@ -254,6 +256,8 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     let depthCapability: string | null = null;
     let depthVariance: number | null = null;
     let flatSurfaceRatio: number | null = null;
+    let moireScore: number | null = null;
+    let moireDetected: boolean | null = null;
     let screenDetected: boolean | null = null;
     
     if (req.body.metadata) {
@@ -295,6 +299,12 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       depthCapability = metadata.depth_capability ?? null;
       depthVariance = metadata.depth_variance ?? null;
       flatSurfaceRatio = metadata.flat_surface_ratio ?? null;
+      moireScore = metadata.moire_score ?? null;
+      moireDetected = metadata.moire_detected === true || metadata.moire_detected === 'true'
+        ? true
+        : metadata.moire_detected === false || metadata.moire_detected === 'false'
+          ? false
+          : null;
       screenDetected = metadata.screen_detected === true || metadata.screen_detected === 'true'
         ? true
         : metadata.screen_detected === false || metadata.screen_detected === 'false'
@@ -476,6 +486,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       hasValidAttestation: attestAssertionValid,
       screenDetected: screenDetected ?? undefined,
       depthCapability,
+      moireDetected: moireDetected ?? undefined,
     });
     const storedSignature = clientSignature || 'none';
     
@@ -564,6 +575,8 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         depthCapability,
         depthVariance,
         flatSurfaceRatio,
+        moireScore,
+        moireDetected,
         screenDetected,
         wordCode,
         perceptualHash,
@@ -643,6 +656,16 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           : depthCapability === 'none'
             ? 'No depth sensor available'
             : `Scene appears natural (${depthCapability}, variance=${depthVariance?.toFixed(4)})`,
+      });
+    }
+
+    if (moireScore !== null) {
+      checks.push({
+        name: 'moire_analysis',
+        passed: moireDetected !== true,
+        detail: moireDetected
+          ? `Moiré pattern detected (score=${moireScore.toFixed(3)})`
+          : `No moiré pattern (score=${moireScore.toFixed(3)})`,
       });
     }
 

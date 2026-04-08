@@ -54,6 +54,8 @@ final class CaptureSigningService {
             depthCapability: sceneAnalysis?.depthCapability.rawValue,
             depthVariance: sceneAnalysis?.depthVariance,
             flatSurfaceRatio: sceneAnalysis?.flatSurfaceRatio,
+            moireScore: sceneAnalysis?.moireScore,
+            moireDetected: sceneAnalysis?.moireDetected,
             screenDetected: sceneAnalysis?.screenDetected
         )
         
@@ -176,6 +178,8 @@ struct CaptureMetadata: Codable {
     let depthCapability: String?
     let depthVariance: Float?
     let flatSurfaceRatio: Float?
+    let moireScore: Float?
+    let moireDetected: Bool?
     let screenDetected: Bool?
 }
 

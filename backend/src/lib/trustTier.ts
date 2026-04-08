@@ -11,6 +11,7 @@ export interface TrustTier {
   equivalentToNative: boolean;
   screenDetected?: boolean;
   depthVerified?: boolean;
+  moireDetected?: boolean;
 }
 
 const TRUST_TIERS: Record<TrustTierLevel, TrustTier> = {
@@ -46,6 +47,7 @@ export function deriveTrustTierFromSignals(input: {
   hasValidAttestation: boolean;
   screenDetected?: boolean;
   depthCapability?: string | null;
+  moireDetected?: boolean;
 }): TrustTier {
   const status = input.verificationStatus.toUpperCase();
 
@@ -67,6 +69,7 @@ export function deriveTrustTierFromSignals(input: {
 
   tier.screenDetected = input.screenDetected ?? undefined;
   tier.depthVerified = depthVerified;
+  tier.moireDetected = input.moireDetected ?? undefined;
   return tier;
 }
 
@@ -96,12 +99,18 @@ export function deriveTrustTierFromChecks(
     return checkName === 'depth_analysis';
   });
 
+  const moireCheck = checks.find((c) => {
+    const checkName = (c.checkName || c.name || c.check || '').toLowerCase();
+    return checkName === 'moire_analysis';
+  });
+
   return deriveTrustTierFromSignals({
     verificationStatus,
     hasValidSignature: hasSignature,
     hasValidAttestation: hasAttestation,
     screenDetected: depthCheck ? !depthCheck.passed : undefined,
     depthCapability: depthCheck ? 'present' : undefined,
+    moireDetected: moireCheck ? !moireCheck.passed : undefined,
   });
 }
 
@@ -129,5 +138,6 @@ export function toPublicTrustTier(trustTier: TrustTier) {
     equivalent_to_native: trustTier.equivalentToNative,
     ...(trustTier.screenDetected !== undefined && { screen_detected: trustTier.screenDetected }),
     ...(trustTier.depthVerified !== undefined && { depth_verified: trustTier.depthVerified }),
+    ...(trustTier.moireDetected !== undefined && { moire_detected: trustTier.moireDetected }),
   };
 }

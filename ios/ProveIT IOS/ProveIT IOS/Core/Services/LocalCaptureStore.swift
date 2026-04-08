@@ -99,11 +99,14 @@ final class LocalCaptureStore: ObservableObject {
         qos: .userInitiated
     )
     
-    /// Save a new photo capture locally — returns immediately, file I/O runs in background
+    /// Save a new photo capture locally — returns immediately, file I/O runs in background.
+    /// Encodes as HEIF when available, falling back to JPEG.
     @discardableResult
     func saveCapture(image: UIImage, metadata: CaptureMetadataInfo? = nil) -> LocalCapture {
         let id = UUID().uuidString
-        let fileName = "\(id).jpg"
+        let useHEIF = LocalCaptureStore.canEncodeHEIF
+        let ext = useHEIF ? "heic" : "jpg"
+        let fileName = "\(id).\(ext)"
         let imagePath = capturesDirectory.appendingPathComponent(fileName)
         let capturedAt = metadata?.timestamp ?? Date()
         
@@ -122,7 +125,12 @@ final class LocalCaptureStore: ObservableObject {
         captures.insert(capture, at: 0)
         
         LocalCaptureStore.ioQueue.async { [weak self] in
-            let imageData = image.jpegData(compressionQuality: 0.95) ?? Data()
+            let imageData: Data
+            if useHEIF, let heifData = LocalCaptureStore.heifData(from: image) {
+                imageData = heifData
+            } else {
+                imageData = image.jpegData(compressionQuality: 0.95) ?? Data()
+            }
             try? imageData.write(to: imagePath, options: .atomic)
             
             Task { @MainActor [weak self] in
@@ -136,11 +144,13 @@ final class LocalCaptureStore: ObservableObject {
         return capture
     }
     
-    /// Save pre-compressed photo data directly (skips UIImage→JPEG re-encoding)
+    /// Save pre-compressed photo data directly (skips UIImage re-encoding).
+    /// Detects format from the data (HEIF or JPEG) and uses the correct extension.
     @discardableResult
     func saveCaptureData(_ fileData: Data, thumbnail: UIImage, metadata: CaptureMetadataInfo? = nil) -> LocalCapture {
         let id = UUID().uuidString
-        let fileName = "\(id).jpg"
+        let ext = LocalCaptureStore.detectPhotoExtension(from: fileData)
+        let fileName = "\(id).\(ext)"
         let imagePath = capturesDirectory.appendingPathComponent(fileName)
         let capturedAt = metadata?.timestamp ?? Date()
         
@@ -157,6 +167,8 @@ final class LocalCaptureStore: ObservableObject {
             depthCapability: metadata?.sceneAnalysis?.depthCapability.rawValue,
             depthVariance: metadata?.sceneAnalysis?.depthVariance,
             flatSurfaceRatio: metadata?.sceneAnalysis?.flatSurfaceRatio,
+            moireScore: metadata?.sceneAnalysis?.moireScore,
+            moireDetected: metadata?.sceneAnalysis?.moireDetected,
             screenDetected: metadata?.sceneAnalysis?.screenDetected
         )
         
@@ -196,7 +208,6 @@ final class LocalCaptureStore: ObservableObject {
             let attributes = try fileManager.attributesOfItem(atPath: videoPath.path)
             let fileSize = attributes[.size] as? Int ?? 0
             
-            // Create capture record
             let capture = LocalCapture(
                 id: id,
                 fileName: fileName,
@@ -207,7 +218,13 @@ final class LocalCaptureStore: ObservableObject {
                 status: .local,
                 createdAt: Date(),
                 mediaType: .video,
-                duration: duration
+                duration: duration,
+                depthCapability: metadata?.sceneAnalysis?.depthCapability.rawValue,
+                depthVariance: metadata?.sceneAnalysis?.depthVariance,
+                flatSurfaceRatio: metadata?.sceneAnalysis?.flatSurfaceRatio,
+                moireScore: metadata?.sceneAnalysis?.moireScore,
+                moireDetected: metadata?.sceneAnalysis?.moireDetected,
+                screenDetected: metadata?.sceneAnalysis?.screenDetected
             )
             
             // Add to array (newest first)
@@ -489,6 +506,43 @@ final class LocalCaptureStore: ObservableObject {
         print("📂 Migrated \(legacyCaptures.count) captures to user-scoped directory")
         #endif
     }
+    
+    // MARK: - Format Helpers
+    
+    /// Check if the device supports HEIF encoding.
+    static let canEncodeHEIF: Bool = {
+        let types = CGImageDestinationCopyTypeIdentifiers() as? [String] ?? []
+        return types.contains("public.heic")
+    }()
+    
+    /// Encode a UIImage as HEIF data at high quality.
+    static func heifData(from image: UIImage, quality: CGFloat = 0.95) -> Data? {
+        guard let cgImage = image.cgImage else { return nil }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+            data, "public.heic" as CFString, 1, nil
+        ) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: quality
+        ]
+        CGImageDestinationAddImage(dest, cgImage, options as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return data as Data
+    }
+    
+    /// Detect whether photo data is HEIF or JPEG from magic bytes and return the appropriate extension.
+    static func detectPhotoExtension(from data: Data) -> String {
+        guard data.count >= 12 else { return "jpg" }
+        // HEIF/HEIC: ftyp box at offset 4
+        if data.count >= 12,
+           String(data: data[4..<8], encoding: .ascii) == "ftyp" {
+            let brand = String(data: data[8..<12], encoding: .ascii) ?? ""
+            if ["heic", "heix", "mif1", "hevc", "hevx"].contains(brand) {
+                return "heic"
+            }
+        }
+        return "jpg"
+    }
 }
 
 // MARK: - Models
@@ -499,15 +553,28 @@ enum MediaType: String, Codable {
     
     var fileExtension: String {
         switch self {
-        case .photo: return "jpg"
+        case .photo: return "heic"
         case .video: return "mov"
         }
     }
     
     var mimeType: String {
         switch self {
-        case .photo: return "image/jpeg"
+        case .photo: return "image/heic"
         case .video: return "video/quicktime"
+        }
+    }
+    
+    /// Determine the correct MIME type from an actual file name extension.
+    /// Handles both legacy JPEG captures and new HEIF captures.
+    static func mimeType(forFileName name: String) -> String {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "heic", "heif": return "image/heic"
+        case "jpg", "jpeg":  return "image/jpeg"
+        case "png":          return "image/png"
+        case "mov":          return "video/quicktime"
+        case "mp4":          return "video/mp4"
+        default:             return "application/octet-stream"
         }
     }
 }
@@ -532,6 +599,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     var depthCapability: String? = nil
     var depthVariance: Float? = nil
     var flatSurfaceRatio: Float? = nil
+    var moireScore: Float? = nil
+    var moireDetected: Bool? = nil
     var screenDetected: Bool? = nil
     
     // Populated after verification
@@ -556,7 +625,7 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case id, fileName, fileSize, capturedAt, latitude, longitude, status
         case createdAt, mediaType, duration
-        case depthCapability, depthVariance, flatSurfaceRatio, screenDetected
+        case depthCapability, depthVariance, flatSurfaceRatio, moireScore, moireDetected, screenDetected
         case verifiedAt, verificationId, fileHash, remoteUrl
         // Legacy key for backwards compatibility with existing metadata.json
         case localPath
@@ -576,6 +645,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         depthCapability: String? = nil,
         depthVariance: Float? = nil,
         flatSurfaceRatio: Float? = nil,
+        moireScore: Float? = nil,
+        moireDetected: Bool? = nil,
         screenDetected: Bool? = nil
     ) {
         self.id = id
@@ -591,6 +662,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         self.depthCapability = depthCapability
         self.depthVariance = depthVariance
         self.flatSurfaceRatio = flatSurfaceRatio
+        self.moireScore = moireScore
+        self.moireDetected = moireDetected
         self.screenDetected = screenDetected
     }
     
@@ -608,6 +681,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         depthCapability = try container.decodeIfPresent(String.self, forKey: .depthCapability)
         depthVariance = try container.decodeIfPresent(Float.self, forKey: .depthVariance)
         flatSurfaceRatio = try container.decodeIfPresent(Float.self, forKey: .flatSurfaceRatio)
+        moireScore = try container.decodeIfPresent(Float.self, forKey: .moireScore)
+        moireDetected = try container.decodeIfPresent(Bool.self, forKey: .moireDetected)
         screenDetected = try container.decodeIfPresent(Bool.self, forKey: .screenDetected)
         verifiedAt = try container.decodeIfPresent(Date.self, forKey: .verifiedAt)
         verificationId = try container.decodeIfPresent(String.self, forKey: .verificationId)
@@ -643,6 +718,12 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     }
     
     var isVideo: Bool { mediaType == .video }
+    
+    /// MIME type derived from the actual file extension, handling both legacy (.jpg) and new (.heic) captures.
+    var effectiveMimeType: String { MediaType.mimeType(forFileName: fileName) }
+    
+    /// File extension derived from the actual file name.
+    var effectiveFileExtension: String { (fileName as NSString).pathExtension.lowercased() }
     
     var fileSizeFormatted: String {
         let kb = fileSize / 1024

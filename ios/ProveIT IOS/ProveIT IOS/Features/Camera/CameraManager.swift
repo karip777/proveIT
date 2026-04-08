@@ -49,7 +49,15 @@ final class CameraManager: NSObject, ObservableObject {
     
     @Published private(set) var depthCapability: DepthCapability = .none
     @Published private(set) var lastSceneAnalysis: SceneAnalysis?
+
+    func clearSceneAnalysis() {
+        lastSceneAnalysis = nil
+    }
     
+    func setSceneAnalysis(_ analysis: SceneAnalysis?) {
+        lastSceneAnalysis = analysis
+    }
+
     /// The device zoom factor that corresponds to the wide-angle lens ("1x" in user terms).
     /// On multi-lens phones this is the first switch-over factor; on single-lens it's 1.0.
     private(set) var wideAngleZoomFactor: CGFloat = 1.0
@@ -140,6 +148,15 @@ final class CameraManager: NSObject, ObservableObject {
                         photoOutput.maxPhotoDimensions = maxDim
                     }
                 }
+                
+                if #available(iOS 17.0, *) {
+                    if photoOutput.isResponsiveCaptureSupported {
+                        photoOutput.isResponsiveCaptureEnabled = true
+                    }
+                    if photoOutput.isFastCapturePrioritizationSupported {
+                        photoOutput.isFastCapturePrioritizationEnabled = true
+                    }
+                }
             }
         }
         
@@ -176,9 +193,16 @@ final class CameraManager: NSObject, ObservableObject {
         if !captureSession.outputs.contains(movieOutput) {
             if captureSession.canAddOutput(movieOutput) {
                 captureSession.addOutput(movieOutput)
-                if let connection = movieOutput.connection(with: .video),
-                   connection.isVideoStabilizationSupported {
-                    connection.preferredVideoStabilizationMode = .cinematicExtended
+                if let connection = movieOutput.connection(with: .video) {
+                    if connection.isVideoStabilizationSupported {
+                        connection.preferredVideoStabilizationMode = .cinematicExtended
+                    }
+                    if movieOutput.availableVideoCodecTypes.contains(.hevc) {
+                        movieOutput.setOutputSettings(
+                            [AVVideoCodecKey: AVVideoCodecType.hevc],
+                            for: connection
+                        )
+                    }
                 }
             }
         }
@@ -590,12 +614,17 @@ final class CameraManager: NSObject, ObservableObject {
                     return
                 }
                 
+                let codec: AVVideoCodecType = self.photoOutput.availablePhotoCodecTypes.contains(.hevc)
+                    ? .hevc : .jpeg
                 let settings = AVCapturePhotoSettings(format: [
-                    AVVideoCodecKey: AVVideoCodecType.jpeg
+                    AVVideoCodecKey: codec
                 ])
                 
                 if self.videoDeviceInput?.device.hasFlash == true {
                     settings.flashMode = self.flashMode
+                    if self.flashMode != .off {
+                        settings.isAutoRedEyeReductionEnabled = true
+                    }
                 }
                 
                 settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
@@ -733,26 +762,23 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         return UIImage(cgImage: cgThumb)
     }
     
-    /// Mirror JPEG data horizontally for front camera captures so the saved photo
-    /// matches what the user saw in the preview. Uses CGImage orientation to avoid
-    /// decoding and re-encoding the full JPEG (prevents double-compression artifacts).
+    /// Mirror photo data horizontally for front camera captures so the saved photo
+    /// matches what the user saw in the preview. Preserves the original format
+    /// (HEIF or JPEG) and metadata via CGImageDestination.
     private static func mirrorImageHorizontally(_ data: Data) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
 
-        // Copy EXIF/metadata from the original
         let sourceProperties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let uti = CGImageSourceGetType(source) ?? (UTType.jpeg.identifier as CFString)
 
         let mirrored = UIImage(cgImage: cgImage, scale: 1.0, orientation: .upMirrored)
 
-        // Re-encode once via CGImageDestination to preserve metadata
         let output = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(output, uti, 1, nil),
               let finalCG = mirrored.cgImage else { return nil }
 
         var properties: [CFString: Any] = sourceProperties ?? [:]
-        // Preserve JPEG quality — 0.95 matches the camera's output quality
         properties[kCGImageDestinationLossyCompressionQuality] = 0.95
 
         CGImageDestinationAddImage(dest, finalCG, properties as CFDictionary)
@@ -806,16 +832,28 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 let thumbnail = CameraManager.createThumbnail(from: fileData)
                     ?? UIImage(systemName: "photo")!
                 
+                // Run moiré analysis on every capture (works on all devices)
+                let moireResult = MoireAnalyzer.shared.analyze(imageData: fileData)
+                
                 var sceneAnalysis: SceneAnalysis?
                 if let depthData = depthData {
-                    sceneAnalysis = DepthAnalyzer.shared.analyze(
+                    let depthAnalysis = DepthAnalyzer.shared.analyze(
                         depthData: depthData,
                         capability: capability
                     )
-                    #if DEBUG
-                    print("📐 Scene analysis: var=\(sceneAnalysis!.depthVariance), entropy=\(sceneAnalysis!.depthEntropy), flat=\(sceneAnalysis!.flatSurfaceRatio), screen=\(sceneAnalysis!.screenDetected)")
-                    #endif
+                    sceneAnalysis = depthAnalysis.withMoire(moireResult)
+                } else if moireResult.moireDetected {
+                    sceneAnalysis = SceneAnalysis.moireOnly(moireResult)
+                } else {
+                    sceneAnalysis = SceneAnalysis.moireOnly(moireResult)
                 }
+                
+                #if DEBUG
+                print("📐 Moiré: score=\(moireResult.moireScore), detected=\(moireResult.moireDetected), patches=\(moireResult.patchesAnalyzed)")
+                if let sa = sceneAnalysis {
+                    print("📐 Scene: depth_var=\(sa.depthVariance), flat=\(sa.flatSurfaceRatio), moire=\(sa.moireScore), moireFlag=\(sa.moireDetected), screen=\(sa.screenDetected)")
+                }
+                #endif
                 
                 let result = CaptureResult(
                     fileData: fileData,

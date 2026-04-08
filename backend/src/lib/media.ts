@@ -13,6 +13,7 @@ export const ALLOWED_CAPTURE_MIME_TYPES = new Set(Object.keys(MIME_TYPE_TO_EXTEN
 
 const IOS_NATIVE_CAPTURE_MIME_TYPES = new Set([
   'image/jpeg',
+  'image/heic',
   'video/quicktime',
   'video/mov',
 ]);

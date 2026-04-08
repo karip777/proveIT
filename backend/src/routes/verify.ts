@@ -104,6 +104,8 @@ verifyPageRouter.get('/:id', async (req, res) => {
         longitude: true,
         depthCapability: true,
         screenDetected: true,
+        moireScore: true,
+        moireDetected: true,
         c2paEnabled: true,
         c2paManifestHash: true,
         c2paClaimGenerator: true,
@@ -177,6 +179,8 @@ verifyPageRouter.get('/:id', async (req, res) => {
       authorUsername,
       depthCapability: capture.depthCapability || undefined,
       screenDetected: capture.screenDetected ?? undefined,
+      moireScore: capture.moireScore ?? undefined,
+      moireDetected: capture.moireDetected ?? undefined,
       checks: capture.verificationLog,
       c2pa: capture.c2paEnabled ? {
         enabled: true,
@@ -232,6 +236,8 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         longitude: true,
         depthCapability: true,
         screenDetected: true,
+        moireScore: true,
+        moireDetected: true,
         c2paEnabled: true,
         c2paManifestHash: true,
         c2paClaimGenerator: true,
@@ -366,6 +372,8 @@ interface VerificationPageData {
   authorUsername?: string;
   depthCapability?: string;
   screenDetected?: boolean;
+  moireScore?: number;
+  moireDetected?: boolean;
   checks: { checkName: string; passed: boolean; checkedAt: Date }[];
   c2pa?: {
     enabled: boolean;
@@ -717,8 +725,23 @@ function renderVerificationPage(data: VerificationPageData): string {
         <div class="screen-warning">
           <span class="screen-warning-icon">&#x26A0;</span>
           <div>
-            <div class="screen-warning-text">Screen detected &mdash; this may be a photo of a display</div>
-            <div class="screen-warning-note">Depth analysis indicates a flat surface at uniform distance, consistent with a screen or monitor.</div>
+            <div class="screen-warning-text">Screen detected &mdash; this may be a ${data.isVideo ? 'recording' : 'photo'} of a display</div>
+            <div class="screen-warning-note">${
+              data.depthCapability && data.depthCapability !== 'none'
+                ? 'Depth analysis indicates a flat surface at uniform distance, consistent with a screen or monitor.'
+                : data.moireDetected
+                  ? 'Frequency analysis found repeating interference patterns consistent with capturing a display.'
+                  : 'Analysis indicates this may have been captured from a screen or monitor.'
+            }</div>
+          </div>
+        </div>` : ''}
+
+        ${data.moireDetected && !data.screenDetected ? `
+        <div class="screen-warning">
+          <span class="screen-warning-icon">&#x26A0;</span>
+          <div>
+            <div class="screen-warning-text">Moir&eacute; pattern detected &mdash; this may be a ${data.isVideo ? 'recording' : 'photo'} of a screen</div>
+            <div class="screen-warning-note">Frequency analysis found repeating interference patterns consistent with capturing a display.</div>
           </div>
         </div>` : ''}
 

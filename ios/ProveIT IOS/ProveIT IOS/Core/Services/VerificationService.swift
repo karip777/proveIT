@@ -71,6 +71,17 @@ final class VerificationService: ObservableObject {
                     depthVariance: capture.depthVariance ?? 0,
                     depthEntropy: 0,
                     flatSurfaceRatio: capture.flatSurfaceRatio ?? 0,
+                    moireScore: capture.moireScore ?? 0,
+                    moireDetected: capture.moireDetected ?? false,
+                    screenDetected: capture.screenDetected ?? false,
+                    confidence: 0
+                )
+            } else if capture.moireScore != nil {
+                sceneAnalysis = SceneAnalysis(
+                    depthCapability: .none,
+                    depthVariance: 0, depthEntropy: 0, flatSurfaceRatio: 0,
+                    moireScore: capture.moireScore ?? 0,
+                    moireDetected: capture.moireDetected ?? false,
                     screenDetected: capture.screenDetected ?? false,
                     confidence: 0
                 )
@@ -108,6 +119,8 @@ final class VerificationService: ObservableObject {
             if let dc = capture.depthCapability { metadata["depth_capability"] = dc }
             if let dv = capture.depthVariance { metadata["depth_variance"] = dv }
             if let fsr = capture.flatSurfaceRatio { metadata["flat_surface_ratio"] = fsr }
+            if let ms = capture.moireScore { metadata["moire_score"] = ms }
+            if let md = capture.moireDetected { metadata["moire_detected"] = md }
             if let sd = capture.screenDetected { metadata["screen_detected"] = sd }
             
             // 5b. Generate App Attest assertion (proves request is from genuine app on real device)
@@ -127,11 +140,14 @@ final class VerificationService: ObservableObject {
             if let metadataJSON = try? JSONSerialization.data(withJSONObject: metadata),
                let metadataString = String(data: metadataJSON, encoding: .utf8) {
                 fields["metadata"] = metadataString
+                #if DEBUG
+                print("📤 Upload metadata: depth=\(capture.depthCapability ?? "nil"), screen=\(String(describing: capture.screenDetected)), moire=\(String(describing: capture.moireScore))")
+                #endif
             }
             
-            // 4. Upload to server (use correct filename and MIME type)
-            let fileName = "\(capture.id).\(capture.mediaType.fileExtension)"
-            let mimeType = capture.mediaType.mimeType
+            // 4. Upload to server (use correct filename and MIME type from actual file)
+            let fileName = capture.fileName
+            let mimeType = capture.effectiveMimeType
             
             #if DEBUG
             print("📤 Uploading \(capture.mediaType.rawValue) for verification (\(fileData.count / 1024 / 1024)MB)...")

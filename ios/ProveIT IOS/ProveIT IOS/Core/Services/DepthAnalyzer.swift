@@ -12,8 +12,51 @@ struct SceneAnalysis: Codable {
     let depthVariance: Float
     let depthEntropy: Float
     let flatSurfaceRatio: Float
+    let moireScore: Float
+    let moireDetected: Bool
     let screenDetected: Bool
     let confidence: Float
+    
+    /// Merge depth-only analysis with a moiré result.
+    /// When depth shows a real 3D scene (high variance), moiré alone can't override.
+    /// Both signals must agree, or depth must independently detect a screen.
+    func withMoire(_ moire: MoireResult) -> SceneAnalysis {
+        let depthSaysScreen = screenDetected
+        let depthSaysReal = depthVariance > 0.10
+        
+        // If depth confirms a real 3D scene, moiré alone is a false positive
+        let combinedScreen: Bool
+        if depthSaysScreen {
+            combinedScreen = true
+        } else if depthSaysReal {
+            combinedScreen = false
+        } else {
+            combinedScreen = moire.moireDetected
+        }
+        
+        return SceneAnalysis(
+            depthCapability: depthCapability,
+            depthVariance: depthVariance,
+            depthEntropy: depthEntropy,
+            flatSurfaceRatio: flatSurfaceRatio,
+            moireScore: moire.moireScore,
+            moireDetected: moire.moireDetected,
+            screenDetected: combinedScreen,
+            confidence: confidence
+        )
+    }
+    
+    /// Create from moiré-only analysis (no depth data available)
+    static func moireOnly(_ moire: MoireResult) -> SceneAnalysis {
+        SceneAnalysis(
+            depthCapability: .none,
+            depthVariance: 0, depthEntropy: 0, flatSurfaceRatio: 0,
+            moireScore: moire.moireScore,
+            moireDetected: moire.moireDetected,
+            screenDetected: moire.moireDetected,
+            confidence: moire.moireDetected ? 0.5 : 0
+        )
+    }
 }
 
 final class DepthAnalyzer {
@@ -58,6 +101,7 @@ final class DepthAnalyzer {
             return SceneAnalysis(
                 depthCapability: capability,
                 depthVariance: 0, depthEntropy: 0, flatSurfaceRatio: 0,
+                moireScore: 0, moireDetected: false,
                 screenDetected: false, confidence: 0
             )
         }
@@ -81,6 +125,7 @@ final class DepthAnalyzer {
             return SceneAnalysis(
                 depthCapability: capability,
                 depthVariance: 0, depthEntropy: 0, flatSurfaceRatio: 0,
+                moireScore: 0, moireDetected: false,
                 screenDetected: false, confidence: 0
             )
         }
@@ -107,6 +152,8 @@ final class DepthAnalyzer {
             depthVariance: variance,
             depthEntropy: entropy,
             flatSurfaceRatio: flatRatio,
+            moireScore: 0,
+            moireDetected: false,
             screenDetected: screenDetected,
             confidence: confidence
         )
