@@ -18,6 +18,7 @@ Terse repo guidance for coding agents. Use this alongside [README.md](/Users/ben
 Notes:
 - Keep `ios-dev-up.sh` running while testing.
 - The script starts the HTTPS backend, opens the Cloudflare tunnel, and writes `ios/ProveIT IOS/Secrets.xcconfig`.
+- The script uses backend port `3000` and prints the Cloudflare public/API URLs in a boxed highlight for easier scanning.
 - The iOS app only honors the generated `API_BASE_URL` override in Debug builds; Release/App Store builds use the production API.
 - Shared verify links still resolve at `https://proveit-app.com/verify/{id}`.
 
@@ -32,6 +33,7 @@ Preferred parity loop:
 Notes:
 - Keep `android-dev-up.sh` running while testing.
 - The script bootstraps `JAVA_HOME`/Android tooling, writes `android/local.properties`, and refreshes the debug install when a device/emulator is already connected.
+- The script uses backend port `3001` so it can run concurrently with the iOS loop, and it prints the Cloudflare public/API URLs in a boxed highlight.
 - If no device is connected yet, the script builds the debug app so Android Studio can install it once you click Run.
 - Do not default to manual `export JAVA_HOME=...` or direct `./gradlew uninstallDebug installDebug` calls unless you are debugging the script itself.
 - Android debug share links should default to `https://proveit-app.com`, matching iOS, even when API traffic uses a local/tunneled backend.

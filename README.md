@@ -101,7 +101,7 @@ What the wrapper does:
 
 1. Ensures local HTTPS certs exist using `mkcert`
 2. Starts the backend with `npm run dev:https`
-3. Opens a Cloudflare quick tunnel to `https://localhost:3000`
+3. Opens a Cloudflare quick tunnel to `https://localhost:3000` and prints the public/API URLs in a highlighted terminal box
 4. Writes `ios/ProveIT IOS/Secrets.xcconfig` with the active `API_BASE_URL`
 5. Keeps the backend and tunnel running until you press `Ctrl-C`
 
@@ -163,7 +163,7 @@ What the wrapper does:
 
 1. Ensures the Android toolchain is configured via `./scripts/android-dev-setup.sh`
 2. Starts the backend with `npm run dev:https`
-3. Opens a Cloudflare quick tunnel to `https://localhost:3000`
+3. Opens a Cloudflare quick tunnel to `https://localhost:3001` and prints the public/API URLs in a highlighted terminal box
 4. Writes `android/local.properties` with:
    - `proveit.apiBaseUrl` pointing at the Cloudflare tunnel `/api/v1/`
    - `proveit.appBaseUrl` pointing at `https://proveit-app.com` by default for parity with iOS
@@ -171,6 +171,7 @@ What the wrapper does:
 6. Keeps the backend and tunnel running until you press `Ctrl-C`
 
 This is the preferred Android testing flow because it now mirrors the iOS setup: one script to prepare backend/config/build state, then one click in the IDE to run the app.
+The Android wrapper intentionally uses port `3001` so it can run alongside `./scripts/ios-dev-up.sh`, which stays on port `3000`.
 
 ### 6. Run Android tests
 
