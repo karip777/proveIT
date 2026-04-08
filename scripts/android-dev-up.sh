@@ -8,8 +8,12 @@ LOCAL_PROPERTIES="$ANDROID_DIR/local.properties"
 DEFAULT_APP_BASE_URL="https://proveit-app.com"
 CERT_FILE="$BACKEND_DIR/certs/local-https/dev-cert.pem"
 KEY_FILE="$BACKEND_DIR/certs/local-https/dev-key.pem"
-HEALTH_URL="https://localhost:3000/health"
+BACKEND_PORT=3001
+HEALTH_URL="https://localhost:${BACKEND_PORT}/health"
 CLOUDFLARE_URL_REGEX='https://[A-Za-z0-9.-]+\.trycloudflare\.com'
+ANSI_RESET=$'\033[0m'
+ANSI_BOLD=$'\033[1m'
+ANSI_CYAN=$'\033[36m'
 
 SDK_DIR_OVERRIDE=""
 APP_BASE_URL_OVERRIDE=""
@@ -223,6 +227,43 @@ tail_with_prefix() {
   tail -n +1 -F "$file_path" | sed -u "s/^/${prefix} /"
 }
 
+print_cloudflare_box() {
+  local public_url="$1"
+  local api_url="$2"
+  local title="Cloudflare Tunnel"
+  local public_label="Public URL: "
+  local api_label="API URL:    "
+  local max_content_width=${#title}
+  local public_width=$(( ${#public_label} + ${#public_url} ))
+  local api_width=$(( ${#api_label} + ${#api_url} ))
+  local inner_width
+  local border
+  local public_padding=""
+  local api_padding=""
+
+  if (( public_width > max_content_width )); then
+    max_content_width=$public_width
+  fi
+  if (( api_width > max_content_width )); then
+    max_content_width=$api_width
+  fi
+
+  inner_width=$(( max_content_width + 2 ))
+  printf -v border '%*s' "$inner_width" ''
+  border="${border// /─}"
+  printf -v public_padding '%*s' $(( max_content_width - public_width )) ''
+  printf -v api_padding '%*s' $(( max_content_width - api_width )) ''
+
+  echo
+  printf '┌%s┐\n' "$border"
+  printf '│ %s%*s │\n' "${ANSI_BOLD}${title}${ANSI_RESET}" $(( max_content_width - ${#title} )) ''
+  printf '├%s┤\n' "$border"
+  printf '│ %s%b%s%b%s │\n' "$public_label" "$ANSI_CYAN" "$public_url" "$ANSI_RESET" "$public_padding"
+  printf '│ %s%b%s%b%s │\n' "$api_label" "$ANSI_CYAN" "$api_url" "$ANSI_RESET" "$api_padding"
+  printf '└%s┘\n' "$border"
+  echo
+}
+
 cleanup() {
   local exit_code=$?
   trap - EXIT INT TERM
@@ -279,7 +320,7 @@ done
 require_command npm "Install Node.js 20+ from https://nodejs.org/."
 require_command node "Install Node.js 20+ from https://nodejs.org/."
 require_command curl "curl is required to perform readiness checks."
-require_command lsof "lsof is required to detect conflicting listeners on port 3000."
+require_command lsof "lsof is required to detect conflicting listeners on port $BACKEND_PORT."
 require_command mkcert "Install with: brew install mkcert nss"
 require_command cloudflared "Install with: brew install cloudflared"
 
@@ -287,8 +328,8 @@ if [[ ! -d "$BACKEND_DIR" ]]; then
   die "Backend directory not found at $BACKEND_DIR"
 fi
 
-if lsof -iTCP:3000 -sTCP:LISTEN -n -P >/dev/null 2>&1; then
-  die "Port 3000 is already in use. Stop the existing listener before running ./scripts/android-dev-up.sh."
+if lsof -iTCP:"$BACKEND_PORT" -sTCP:LISTEN -n -P >/dev/null 2>&1; then
+  die "Port $BACKEND_PORT is already in use. Stop the existing listener before running ./scripts/android-dev-up.sh."
 fi
 
 if [[ ! -f "$CERT_FILE" || ! -f "$KEY_FILE" ]]; then
@@ -301,7 +342,7 @@ BACKEND_LOG="$TMP_DIR/backend.log"
 TUNNEL_LOG="$TMP_DIR/tunnel.log"
 
 echo "Starting backend HTTPS dev server..."
-(cd "$BACKEND_DIR" && npm run dev:https) >"$BACKEND_LOG" 2>&1 &
+(cd "$BACKEND_DIR" && PORT="$BACKEND_PORT" npm run dev:https) >"$BACKEND_LOG" 2>&1 &
 BACKEND_PID="$!"
 
 wait_for_backend
@@ -310,13 +351,14 @@ echo "Backend ready at $HEALTH_URL"
 echo "Starting Cloudflare quick tunnel..."
 (
   cd "$ROOT_DIR" &&
-  cloudflared tunnel --url https://localhost:3000 --no-tls-verify --no-autoupdate
+  cloudflared tunnel --url "https://localhost:${BACKEND_PORT}" --no-tls-verify --no-autoupdate
 ) >"$TUNNEL_LOG" 2>&1 &
 TUNNEL_PID="$!"
 
 PUBLIC_URL="$(wait_for_tunnel_url)"
 API_BASE_URL="$(normalize_api_url "$PUBLIC_URL")"
 APP_BASE_URL="${APP_BASE_URL_OVERRIDE:-$DEFAULT_APP_BASE_URL}"
+print_cloudflare_box "$PUBLIC_URL" "$API_BASE_URL"
 
 echo "Configuring Android local properties..."
 SETUP_ARGS=(--api-base-url "$API_BASE_URL" --app-base-url "$APP_BASE_URL")
