@@ -18,6 +18,7 @@ import com.proveit.app.core.network.SyncProfileResponse
 import com.proveit.app.core.network.SyncedProfile
 import com.proveit.app.core.network.UpdateProfileRequest
 import com.proveit.app.core.network.UsernameAvailabilityResponse
+import com.proveit.app.core.security.DeviceAttestationService
 import com.proveit.app.core.security.SigningKeyProvider
 import com.proveit.app.core.storage.TokenStore
 import com.proveit.app.features.camera.data.DraftCaptureManager
@@ -47,6 +48,7 @@ class AuthRepositoryTest {
                     userId = "user-1",
                 )
             ),
+            deviceAttestationService = FakeDeviceAttestationService(),
             signingKeyProvider = FakeSigningKeyProvider("public-key-1"),
             draftCaptureStore = FakeDraftCaptureManager(),
         )
@@ -75,6 +77,7 @@ class AuthRepositoryTest {
             supabaseAuthClient = FakeSupabaseAuthClient(
                 SupabaseSessionData("access-1", "refresh-1", "user-1")
             ),
+            deviceAttestationService = FakeDeviceAttestationService(),
             signingKeyProvider = FakeSigningKeyProvider(null),
             draftCaptureStore = FakeDraftCaptureManager(),
         )
@@ -100,6 +103,7 @@ class AuthRepositoryTest {
                     userId = "anon-user-1",
                 )
             ),
+            deviceAttestationService = FakeDeviceAttestationService(),
             signingKeyProvider = FakeSigningKeyProvider("public-key-1"),
             draftCaptureStore = FakeDraftCaptureManager(),
         )
@@ -130,6 +134,7 @@ class AuthRepositoryTest {
             supabaseAuthClient = FakeSupabaseAuthClient(
                 SupabaseSessionData("access-1", "refresh-1", "user-1")
             ),
+            deviceAttestationService = FakeDeviceAttestationService(),
             signingKeyProvider = signingKeyProvider,
             draftCaptureStore = draftCaptureManager,
         )
@@ -162,6 +167,16 @@ private class FakeSigningKeyProvider(
     override fun getPublicKey(): String? = publicKey
     override fun resetSigningKey() {
         didReset = true
+    }
+}
+
+private class FakeDeviceAttestationService : DeviceAttestationService {
+    override suspend fun getRegistrationIntegrityToken(deviceId: String, publicKey: String): String {
+        return "registration-token"
+    }
+
+    override suspend fun getUploadIntegrityToken(metadataJson: String): String {
+        return "upload-token"
     }
 }
 
@@ -268,6 +283,7 @@ private class FakeApiService : ApiService {
     override suspend fun uploadCapture(
         file: MultipartBody.Part,
         metadata: RequestBody,
+        attestationPayload: RequestBody?,
     ): Response<CaptureUploadResponse> {
         throw NotImplementedError()
     }

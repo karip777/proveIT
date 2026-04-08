@@ -77,7 +77,9 @@ class CaptureReviewViewModel @Inject constructor(
                             _state.update {
                                 it.copy(
                                     isVerifying = false,
-                                    error = "Verification did not complete successfully."
+                                    error = buildVerificationFailureMessage(
+                                        response.failureReason ?: response.verificationResult.failureReason
+                                    )
                                 )
                             }
                             return@fold
@@ -219,6 +221,17 @@ class CaptureReviewViewModel @Inject constructor(
         const val MINIMUM_HINT_DISPLAY_MS = 1_600L
         const val MAXIMUM_HINT_DISPLAY_MS = 4_500L
     }
+}
+
+private fun buildVerificationFailureMessage(failureReason: String?): String {
+    val detail = when (failureReason) {
+        "capture_integrity_failed" -> "Capture integrity check failed."
+        "device_registration_failed" -> "Device registration failed."
+        "device_signature_failed" -> "Device signature failed."
+        "device_attestation_failed" -> "Device attestation failed."
+        else -> "Verification failed."
+    }
+    return "Verification unsuccessful. $detail"
 }
 
 data class CaptureReviewState(

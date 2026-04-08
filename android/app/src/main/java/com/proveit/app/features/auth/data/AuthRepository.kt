@@ -7,6 +7,7 @@ import com.proveit.app.core.models.DeviceInfo
 import com.proveit.app.core.models.User
 import com.proveit.app.core.network.ApiService
 import com.proveit.app.core.network.SyncProfileRequest
+import com.proveit.app.core.security.DeviceAttestationService
 import com.proveit.app.core.security.SigningKeyProvider
 import com.proveit.app.core.storage.TokenStore
 import com.proveit.app.features.camera.data.DraftCaptureManager
@@ -21,6 +22,7 @@ class AuthRepository @Inject constructor(
     private val apiService: ApiService,
     private val tokenStorage: TokenStore,
     private val supabaseAuthClient: SupabaseAuthClient,
+    private val deviceAttestationService: DeviceAttestationService,
     private val signingKeyProvider: SigningKeyProvider,
     private val draftCaptureStore: DraftCaptureManager,
 ) {
@@ -58,7 +60,7 @@ class AuthRepository @Inject constructor(
             val session = supabaseAuthClient.signUp(email, password, displayName)
             saveTokens(session.accessToken, session.refreshToken, session.userId)
             syncProfile(displayName = displayName, isAnonymous = false)
-            registerDevice()
+            registerDevice(strict = false)
             fetchProfileResult()
         } catch (e: Exception) {
             Result.failure(e)
@@ -73,7 +75,7 @@ class AuthRepository @Inject constructor(
             val session = supabaseAuthClient.signIn(email, password)
             saveTokens(session.accessToken, session.refreshToken, session.userId)
             syncProfile(displayName = null, isAnonymous = false)
-            registerDevice()
+            registerDevice(strict = false)
             fetchProfileResult()
         } catch (e: Exception) {
             Result.failure(e)
@@ -88,7 +90,7 @@ class AuthRepository @Inject constructor(
             val session = supabaseAuthClient.signInAnonymously()
             saveTokens(session.accessToken, session.refreshToken, session.userId)
             syncProfile(displayName = null, isAnonymous = true)
-            registerDevice()
+            registerDevice(strict = false)
             fetchProfileResult()
         } catch (e: Exception) {
             Result.failure(e)
@@ -162,21 +164,38 @@ class AuthRepository @Inject constructor(
         }
     }
     
-    private suspend fun registerDevice() {
+    suspend fun ensureDeviceEnrollment() {
+        registerDevice(strict = true)
+    }
+
+    private suspend fun registerDevice(strict: Boolean) {
         try {
+            val deviceId = tokenStorage.getOrCreateDeviceId()
+            val publicKey = signingKeyProvider.getPublicKey()
+                ?: throw IllegalStateException("Device registration failed.")
+            val playIntegrityToken = deviceAttestationService.getRegistrationIntegrityToken(
+                deviceId = deviceId,
+                publicKey = publicKey,
+            )
             val deviceInfo = DeviceInfo(
-                deviceId = tokenStorage.getOrCreateDeviceId(),
+                deviceId = deviceId,
                 platform = "android",
                 deviceName = Build.MODEL,
                 deviceModel = Build.DEVICE,
                 osVersion = Build.VERSION.RELEASE,
                 appVersion = BuildConfig.VERSION_NAME,
                 buildNumber = BuildConfig.VERSION_CODE.toString(),
-                publicKey = signingKeyProvider.getPublicKey(),
+                publicKey = publicKey,
+                playIntegrityToken = playIntegrityToken,
             )
-            apiService.registerDevice(deviceInfo)
-        } catch (_: Exception) {
-            // Device registration failure is not critical
+            val response = apiService.registerDevice(deviceInfo)
+            if (strict && !response.isSuccessful) {
+                throw IllegalStateException("Device registration failed.")
+            }
+        } catch (error: Exception) {
+            if (strict) {
+                throw error
+            }
         }
     }
 }

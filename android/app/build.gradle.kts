@@ -48,8 +48,16 @@ fun resolveAndroidAppBaseUrl(apiBaseUrl: String, defaultValue: String? = null): 
     return rawValue.trimEnd('/')
 }
 
+fun resolvePlayIntegrityCloudProjectNumber(): String {
+    return providers.gradleProperty("proveit.playIntegrityCloudProjectNumber").orNull
+        ?: System.getenv("PROVEIT_ANDROID_PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER")
+        ?: localProperties.getProperty("proveit.playIntegrityCloudProjectNumber")
+        ?: ""
+}
+
 val debugApiBaseUrl = resolveAndroidApiBaseUrl("http://10.0.2.2:3000/api/v1/")
 val debugAppBaseUrl = resolveAndroidAppBaseUrl(debugApiBaseUrl, defaultAndroidAppBaseUrl)
+val playIntegrityCloudProjectNumber = resolvePlayIntegrityCloudProjectNumber()
 
 android {
     namespace = "com.proveit.app"
@@ -71,6 +79,7 @@ android {
         // Build config fields
         buildConfigField("String", "API_BASE_URL", "\"${escapeBuildConfigString(debugApiBaseUrl)}\"")
         buildConfigField("String", "APP_BASE_URL", "\"${escapeBuildConfigString(debugAppBaseUrl)}\"")
+        buildConfigField("String", "PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER", "\"${escapeBuildConfigString(playIntegrityCloudProjectNumber)}\"")
         buildConfigField("String", "SUPABASE_URL", "\"https://twwloqyceqhzwnqbauhz.supabase.co\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU\"")
     }
@@ -80,6 +89,7 @@ android {
             isMinifyEnabled = false
             buildConfigField("String", "API_BASE_URL", "\"${escapeBuildConfigString(debugApiBaseUrl)}\"")
             buildConfigField("String", "APP_BASE_URL", "\"${escapeBuildConfigString(debugAppBaseUrl)}\"")
+            buildConfigField("String", "PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER", "\"${escapeBuildConfigString(playIntegrityCloudProjectNumber)}\"")
             buildConfigField("String", "SUPABASE_URL", "\"https://twwloqyceqhzwnqbauhz.supabase.co\"")
             buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU\"")
         }
@@ -92,6 +102,7 @@ android {
             )
             buildConfigField("String", "API_BASE_URL", "\"https://proveit-app.com/api/v1/\"")
             buildConfigField("String", "APP_BASE_URL", "\"https://proveit-app.com\"")
+            buildConfigField("String", "PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER", "\"${escapeBuildConfigString(playIntegrityCloudProjectNumber)}\"")
             buildConfigField("String", "SUPABASE_URL", "\"https://twwloqyceqhzwnqbauhz.supabase.co\"")
             buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR3d2xvcXljZXFoenducWJhdWh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwNjc1NTQsImV4cCI6MjA4NDY0MzU1NH0.cfJ6fenfWCpHDBf4cOBEWwRoGTSFdWKMKehcga91gnU\"")
         }

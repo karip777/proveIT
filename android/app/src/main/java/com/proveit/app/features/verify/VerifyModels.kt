@@ -58,7 +58,7 @@ data class PublicVerification(
     val trust: TrustInfo? = null
 ) {
     val displayVerified: Boolean
-        get() = verified || verificationStatus == VerificationStatus.PENDING
+        get() = verified
 
     val mediaTypeLabel: String
         get() = if (isVideo) "Video" else "Photo"

@@ -96,5 +96,7 @@ data class DeviceInfo(
     @SerializedName("build_number")
     val buildNumber: String,
     @SerializedName("public_key")
-    val publicKey: String? = null
+    val publicKey: String? = null,
+    @SerializedName("play_integrity_token")
+    val playIntegrityToken: String? = null
 )

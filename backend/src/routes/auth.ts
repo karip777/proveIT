@@ -278,6 +278,31 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
           attestPublicKey: attestChallenge,
         },
       });
+      console.log('[auth/device] Issued App Attest challenge', {
+        platform,
+        deviceId,
+        attestKeyId: incomingAttestKeyId,
+      });
+    }
+
+    if (platform === 'android' && playIntegrityToken && publicKey) {
+      const requestHash = buildAndroidRegistrationRequestHash(deviceId, publicKey);
+      const result = await verifyPlayIntegrityToken({
+        integrityToken: playIntegrityToken,
+        expectedRequestHash: requestHash,
+      });
+
+      if (!result.valid) {
+        throw new ApiError(400, `Play Integrity verification failed: ${result.detail}`);
+      }
+
+      await prisma.device.update({
+        where: { id: device.id },
+        data: {
+          attested: true,
+          attestCounter: 0,
+        },
+      });
     }
 
     if (platform === 'android' && playIntegrityToken && publicKey) {
@@ -308,6 +333,7 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
         device_name: device.deviceName,
         registered_at: device.registeredAt.toISOString(),
       },
+      device_attested: !needsFreshAppAttestEnrollment && device.attested,
       attest_challenge: attestChallenge,
     });
   } catch (error) {

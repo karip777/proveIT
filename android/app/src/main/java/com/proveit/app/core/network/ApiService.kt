@@ -52,7 +52,8 @@ interface ApiService {
     @POST("captures")
     suspend fun uploadCapture(
         @Part file: MultipartBody.Part,
-        @Part("metadata") metadata: RequestBody
+        @Part("metadata") metadata: RequestBody,
+        @Part("attestation_payload") attestationPayload: RequestBody?
     ): Response<CaptureUploadResponse>
     
     @GET("captures")
