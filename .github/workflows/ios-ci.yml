@@ -1,0 +1,29 @@
+name: iOS CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'scripts/ios-*.sh'
+      - '.github/workflows/ios-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'scripts/ios-*.sh'
+      - '.github/workflows/ios-ci.yml'
+
+jobs:
+  ios:
+    name: iOS Test and Build
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Run iOS tests and simulator build
+        run: ./scripts/ios-test.sh
