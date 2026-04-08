@@ -118,7 +118,17 @@ open "ProveIT IOS/ProveIT IOS.xcodeproj"
 
 Build and run on your iPhone while `./scripts/ios-dev-up.sh` stays running in another terminal.
 
-### 4. One-time Android setup
+### 4. Run iOS tests
+
+```bash
+./scripts/ios-test.sh
+```
+
+Use this wrapper instead of ad hoc `xcodebuild` commands. It discovers an available iOS simulator, runs the `ProveIT IOSTests` XCTest suite, and then performs a Debug simulator build for the `ProveIT IOS` scheme.
+
+If you need a specific simulator destination, override it with `PROVEIT_IOS_TEST_DESTINATION`.
+
+### 5. One-time Android setup
 
 Run the Android setup wrapper from the repo root:
 
@@ -151,7 +161,7 @@ The debug Android app reads its local API base URL from `android/local.propertie
 
 The debug Android app also reads a separate website/share base URL from `proveit.appBaseUrl` or `PROVEIT_ANDROID_APP_BASE_URL`. The default is `https://proveit-app.com` so Android debug shares match iOS. If you explicitly want share links to follow a local or tunnel-backed website instead, pass `--app-base-url`.
 
-### 5. Start the Android developer workflow
+### 6. Start the Android developer workflow
 
 Run the Android daily wrapper from the repo root:
 
@@ -172,7 +182,7 @@ What the wrapper does:
 
 This is the preferred Android testing flow because it now mirrors the iOS setup: one script to prepare backend/config/build state, then one click in the IDE to run the app.
 
-### 6. Run Android tests
+### 7. Run Android tests
 
 ```bash
 ./scripts/android-test.sh
@@ -187,7 +197,7 @@ Optional flags:
 ./scripts/android-test.sh --assemble
 ```
 
-### 7. Run the Android app
+### 8. Run the Android app
 
 ```bash
 open -a "Android Studio" android

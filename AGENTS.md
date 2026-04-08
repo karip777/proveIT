@@ -38,9 +38,10 @@ Notes:
 
 ## Tests
 
+- iOS tests + simulator build: `./scripts/ios-test.sh`
 - Android unit tests: `./scripts/android-test.sh`
 - Android unit tests + debug assemble: `./scripts/android-test.sh --assemble`
-- Prefer the wrapper over raw Gradle so JDK/bootstrap assumptions stay consistent.
+- Prefer the repo wrappers over raw `xcodebuild` or Gradle so local and CI assumptions stay consistent.
 - For broader setup and prerequisites, refer to [README.md](/Users/bencohen/Desktop/prove-it/README.md).
 
 ## PR Publishing Gate
@@ -58,7 +59,8 @@ Treat this as a hard gate, not a best effort:
   - `cd backend && npm test -- --forceExit`
   - `cd backend && npx tsc --noEmit`
   - `cd backend && npm run lint`
-- If iOS files are touched, run the relevant Xcode test command for the impacted scheme and require success before publishing.
+- If iOS files, iOS scripts, or the iOS CI workflow are touched, run:
+  - `./scripts/ios-test.sh`
 
 ## Scope Matching
 
@@ -66,6 +68,8 @@ Map changed paths to the checks that would run in CI for those paths. If a chang
 
 - `android/**`, `scripts/android-*.sh`, `.github/workflows/android-ci.yml`:
   run Android test, build, and lint locally.
+- `ios/**`, `scripts/ios-*.sh`, `.github/workflows/ios-ci.yml`:
+  run iOS tests and simulator build locally.
 - `backend/**`, `.github/workflows/ci.yml`:
   run backend test, typecheck, and lint locally.
 - Workflow edits:
