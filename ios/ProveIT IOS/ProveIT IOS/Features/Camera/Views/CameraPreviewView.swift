@@ -3,7 +3,6 @@ import AVFoundation
 
 struct CameraPreviewView: UIViewRepresentable {
     let session: AVCaptureSession
-    /// Returns (devicePoint, normalizedViewPoint)
     var onTapFocus: ((CGPoint, CGPoint) -> Void)?
     
     func makeUIView(context: Context) -> CameraPreviewUIView {
@@ -74,17 +73,18 @@ class CameraPreviewUIView: UIView {
         guard let connection = previewLayer.connection,
               connection.isVideoOrientationSupported else { return }
         
-        switch UIDevice.current.orientation {
-        case .portrait:
-            connection.videoOrientation = .portrait
-        case .landscapeRight:
-            connection.videoOrientation = .landscapeLeft
-        case .landscapeLeft:
-            connection.videoOrientation = .landscapeRight
-        case .portraitUpsideDown:
-            connection.videoOrientation = .portraitUpsideDown
-        default:
-            connection.videoOrientation = .portrait
+        let orientation: AVCaptureVideoOrientation
+        if let scene = window?.windowScene {
+            switch scene.interfaceOrientation {
+            case .portrait: orientation = .portrait
+            case .landscapeLeft: orientation = .landscapeLeft
+            case .landscapeRight: orientation = .landscapeRight
+            case .portraitUpsideDown: orientation = .portraitUpsideDown
+            @unknown default: orientation = .portrait
+            }
+        } else {
+            orientation = .portrait
         }
+        connection.videoOrientation = orientation
     }
 }

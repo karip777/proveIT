@@ -36,7 +36,9 @@ final class CameraManager: NSObject, ObservableObject {
     @Published private(set) var error: CameraError?
     @Published var flashMode: AVCaptureDevice.FlashMode = .off
     @Published var cameraPosition: AVCaptureDevice.Position = .back
-    @Published var captureMode: CaptureMode = .photo
+    @Published var captureMode: CaptureMode = .photo {
+        didSet { updateAudioMixing() }
+    }
     
     @Published private(set) var isRecording = false
     @Published private(set) var recordingDuration: TimeInterval = 0
@@ -50,6 +52,21 @@ final class CameraManager: NSObject, ObservableObject {
     @Published private(set) var depthCapability: DepthCapability = .none
     @Published private(set) var lastSceneAnalysis: SceneAnalysis?
 
+    private func updateAudioMixing() {
+        let mix = captureMode == .photo
+        sessionQueue.async {
+            do {
+                var opts: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetooth]
+                if mix { opts.insert(.mixWithOthers) }
+                try AVAudioSession.sharedInstance().setCategory(.playAndRecord, options: opts)
+            } catch {
+                #if DEBUG
+                print("Audio mixing toggle error: \(error)")
+                #endif
+            }
+        }
+    }
+    
     func clearSceneAnalysis() {
         lastSceneAnalysis = nil
     }
@@ -96,11 +113,12 @@ final class CameraManager: NSObject, ObservableObject {
     private func configureSession() {
         Task { @MainActor in self.error = nil }
         
-        // Configure audio session for recording with speaker output (ignores silent switch)
+        captureSession.automaticallyConfiguresApplicationAudioSession = false
+        
         do {
             let audioSession = AVAudioSession.sharedInstance()
-            try audioSession.setCategory(.playAndRecord, options: [.defaultToSpeaker, .allowBluetooth])
-            try audioSession.setActive(true)
+            try audioSession.setCategory(.playAndRecord, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetooth])
+            try audioSession.setActive(true, options: [])
         } catch {
             #if DEBUG
             print("Audio session configuration error: \(error)")
