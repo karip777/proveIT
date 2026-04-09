@@ -23,7 +23,7 @@ describe('trustTier', () => {
     expect(trust.equivalentToNative).toBe(false);
   });
 
-  it('classifies failed captures as UNVERIFIED', () => {
+  it('classifies failed captures without signature proof as UNVERIFIED', () => {
     const trust = deriveTrustTierFromSignals({
       verificationStatus: 'FAILED',
       hasValidSignature: false,
@@ -32,6 +32,17 @@ describe('trustTier', () => {
 
     expect(trust.level).toBe('UNVERIFIED');
     expect(trust.label).toContain('Failed');
+  });
+
+  it('preserves device-signed trust when attestation fails after a valid signature', () => {
+    const trust = deriveTrustTierFromSignals({
+      verificationStatus: 'FAILED',
+      hasValidSignature: true,
+      hasValidAttestation: false,
+    });
+
+    expect(trust.level).toBe('DEVICE_SIGNED');
+    expect(trust.equivalentToNative).toBe(false);
   });
 
   it('derives trust from verification checks', () => {

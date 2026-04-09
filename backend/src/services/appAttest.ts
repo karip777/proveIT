@@ -9,22 +9,22 @@ Fw00NTAzMTUwMDAwMDBaMFIxJjAkBgNVBAMMHUFwcGxlIEFwcCBBdHRlc3RhdGlv
 biBSb290IENBMRMwEQYDVQQKDApBcHBsZSBJbmMuMRMwEQYDVQQIDApDYWxpZm9y
 bmlhMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAERTHhmLW07ATaFQIEVwTtT4dyctdh
 NbJhFs/Ii2FdCgAHGbpphY3+d8qjuDngIN3WVhQUBHAoMeQ/cLiP1sOUtgjqK9au
-Yw9TRCHg/2yQQFo+l5RP4YAnNBaxSro0KDdLo0IwQDAPBgNVHRMBAf8EBTADAQH/
+Yen1mMEvRq9Sk3Jm5X8U62H+xTD3FE9TgS41o0IwQDAPBgNVHRMBAf8EBTADAQH/
 MB0GA1UdDgQWBBSskRBTM72+aEH/pwyp5frq5eWKoTAOBgNVHQ8BAf8EBAMCAQYw
 CgYIKoZIzj0EAwMDaAAwZQIwQgFGnByvsiVbpTKwSga0kP0e8EeDS4+sQmTvb7vn
-53O5+FRXgeLhd6bX5M68AhEAi/V0uLftNPGYLvPDqSJoA1UbKwDvGLReagi/7aEZ
-QPB1De/mYyvkUmUlz9Dd3w==
+53O5+FRXgeLhpJ06ysC5PrOyAjEAp5U4xDgEgllF7En3VcE3iexZZtKeYnpqtijV
+oyFraWVIyd/dganmrduC1bmTBGwD
 -----END CERTIFICATE-----`;
 
 interface AttestationResult {
   publicKey: string;
-  receipt: string;
   counter: number;
 }
 
 interface AssertionResult {
   valid: boolean;
   newCounter: number;
+  detail: string;
 }
 
 /**
@@ -45,16 +45,16 @@ export function verifyAttestation(
   const attestationBuffer = Buffer.from(attestationBase64, 'base64');
   const decoded = decode(attestationBuffer) as {
     fmt: string;
-    attStmt: { x5c: Buffer[]; receipt: Buffer };
-    authData: Buffer;
+    attStmt: { x5c: unknown[] };
+    authData: unknown;
   };
 
   if (decoded.fmt !== 'apple-appattest') {
     throw new Error('Invalid attestation format');
   }
 
-  const { x5c, receipt } = decoded.attStmt;
-  const { authData } = decoded;
+  const x5c = (decoded.attStmt?.x5c ?? []).map(toBuffer);
+  const authData = toBuffer(decoded.authData);
 
   if (!x5c || x5c.length < 2) {
     throw new Error('Missing certificate chain');
@@ -63,7 +63,7 @@ export function verifyAttestation(
   // 1. Build and verify certificate chain
   const leafCert = new crypto.X509Certificate(derToPem(x5c[0], 'CERTIFICATE'));
   const intermediateCert = new crypto.X509Certificate(derToPem(x5c[1], 'CERTIFICATE'));
-  const rootCert = new crypto.X509Certificate(APPLE_APP_ATTEST_ROOT_CA);
+  const rootCert = getAppleAppAttestRootCertificate();
 
   if (!leafCert.checkIssued(intermediateCert)) {
     throw new Error('Leaf cert not issued by intermediate');
@@ -89,12 +89,13 @@ export function verifyAttestation(
     throw new Error('App ID mismatch');
   }
 
-  // 4. Extract credential public key from authData (CBOR-encoded COSE key)
-  const credentialPublicKey = extractPublicKeyFromAuthData(authData);
+  // 4. Persist the attested certificate public key for later assertion verification.
+  // This mirrors the reference server implementations more closely than rebuilding
+  // an SPKI from the COSE key bytes in authData.
+  const credentialPublicKey = exportPublicKeyForStorage(leafCert);
 
   return {
     publicKey: credentialPublicKey,
-    receipt: receipt.toString('base64'),
     counter: extractCounterFromAuthData(authData),
   };
 }
@@ -115,46 +116,57 @@ export function verifyAssertion(
   expectedAppId: string,
   storedCounter: number,
 ): AssertionResult {
-  const assertionBuffer = Buffer.from(assertionBase64, 'base64');
-  const decoded = decode(assertionBuffer) as {
-    signature: Buffer;
-    authenticatorData: Buffer;
-  };
-
-  const { signature, authenticatorData } = decoded;
-  if (!signature || !authenticatorData) {
-    return { valid: false, newCounter: storedCounter };
-  }
-
-  // Verify App ID hash
-  const rpIdHash = authenticatorData.subarray(0, 32);
-  const expectedHash = crypto.createHash('sha256').update(expectedAppId).digest();
-  if (!rpIdHash.equals(expectedHash)) {
-    return { valid: false, newCounter: storedCounter };
-  }
-
-  // Counter must be strictly increasing
-  const counter = authenticatorData.readUInt32BE(33);
-  if (counter <= storedCounter) {
-    return { valid: false, newCounter: storedCounter };
-  }
-
-  // Verify signature: sign(authenticatorData || SHA256(clientData))
-  const clientDataHash = crypto.createHash('sha256').update(clientData).digest();
-  const signedData = Buffer.concat([authenticatorData, clientDataHash]);
-
-  const publicKeyPem = `-----BEGIN PUBLIC KEY-----\n${publicKeyBase64}\n-----END PUBLIC KEY-----`;
-
   try {
-    const isValid = crypto.createVerify('SHA256')
-      .update(signedData)
-      .verify(
-        { key: publicKeyPem, dsaEncoding: 'ieee-p1363' },
-        signature,
-      );
-    return { valid: isValid, newCounter: counter };
-  } catch {
-    return { valid: false, newCounter: storedCounter };
+    const assertionBuffer = Buffer.from(assertionBase64, 'base64');
+    const decoded = decode(assertionBuffer) as {
+      signature: unknown;
+      authenticatorData: unknown;
+    };
+
+    const signature = toBuffer(decoded.signature);
+    const authenticatorData = toBuffer(decoded.authenticatorData);
+
+    // Verify App ID hash
+    const rpIdHash = authenticatorData.subarray(0, 32);
+    const expectedHash = crypto.createHash('sha256').update(expectedAppId).digest();
+    if (!rpIdHash.equals(expectedHash)) {
+      return { valid: false, newCounter: storedCounter, detail: 'App ID mismatch in assertion authenticatorData' };
+    }
+
+    // Counter must be strictly increasing
+    const counter = authenticatorData.readUInt32BE(33);
+    if (counter <= storedCounter) {
+      return {
+        valid: false,
+        newCounter: storedCounter,
+        detail: `Assertion counter did not increase (stored=${storedCounter}, received=${counter})`,
+      };
+    }
+
+    // Verify signature over the App Attest nonce:
+    //   nonce = SHA256(authenticatorData || SHA256(clientData))
+    const clientDataHash = crypto.createHash('sha256').update(clientData).digest();
+    const nonce = crypto.createHash('sha256')
+      .update(Buffer.concat([authenticatorData, clientDataHash]))
+      .digest();
+    const publicKeyPem = `-----BEGIN PUBLIC KEY-----\n${publicKeyBase64}\n-----END PUBLIC KEY-----`;
+
+    const isValid = verifyAssertionSignature({
+      publicKeyPem,
+      nonce,
+      signature,
+    });
+
+    return {
+      valid: isValid,
+      newCounter: isValid ? counter : storedCounter,
+      detail: isValid
+        ? `Assertion verified (counter=${counter})`
+        : `Assertion signature verification failed (counter=${counter}, signatureBytes=${signature.length})`,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown assertion verification error';
+    return { valid: false, newCounter: storedCounter, detail: message };
   }
 }
 
@@ -164,6 +176,34 @@ function derToPem(der: Buffer, label: string): string {
   const b64 = der.toString('base64');
   const lines = b64.match(/.{1,64}/g) || [];
   return `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----`;
+}
+
+function exportPublicKeyForStorage(cert: crypto.X509Certificate): string {
+  const pem = cert.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  return pem
+    .replace('-----BEGIN PUBLIC KEY-----', '')
+    .replace('-----END PUBLIC KEY-----', '')
+    .replace(/\s+/g, '');
+}
+
+export function getAppleAppAttestRootCertificate(): crypto.X509Certificate {
+  return new crypto.X509Certificate(APPLE_APP_ATTEST_ROOT_CA);
+}
+
+function toBuffer(value: unknown): Buffer {
+  if (Buffer.isBuffer(value)) {
+    return value;
+  }
+
+  if (value instanceof Uint8Array) {
+    return Buffer.from(value);
+  }
+
+  if (value instanceof ArrayBuffer) {
+    return Buffer.from(value);
+  }
+
+  throw new Error(`Expected binary CBOR value, received ${typeof value}`);
 }
 
 /**
@@ -219,73 +259,22 @@ function extractCounterFromAuthData(authData: Buffer): number {
   return authData.readUInt32BE(33);
 }
 
-/**
- * Extract the credential public key from FIDO2 authData.
- *
- * authData layout:
- *   [0..31]   rpIdHash (32 bytes)
- *   [32]      flags
- *   [33..36]  counter (4 bytes)
- *   [37..52]  AAGUID (16 bytes)
- *   [53..54]  credentialIdLength (2 bytes)
- *   [55..55+L] credentialId
- *   [55+L..]  COSE public key (CBOR-encoded)
- *
- * We extract the COSE key, convert it to a DER-encoded SubjectPublicKeyInfo, and return as base64.
- */
-function extractPublicKeyFromAuthData(authData: Buffer): string {
-  const flags = authData[32];
-  // Bit 6 (AT) must be set — attested credential data included
-  if (!(flags & 0x40)) {
-    throw new Error('Attested credential data flag not set');
+
+function verifyAssertionSignature({
+  publicKeyPem,
+  nonce,
+  signature,
+}: {
+  publicKeyPem: string;
+  nonce: Buffer;
+  signature: Buffer;
+}): boolean {
+  try {
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(nonce);
+    verifier.end();
+    return verifier.verify(publicKeyPem, signature);
+  } catch {
+    return false;
   }
-
-  const credIdLen = authData.readUInt16BE(53);
-  const coseKeyOffset = 55 + credIdLen;
-  const coseKeyBuffer = authData.subarray(coseKeyOffset);
-
-  const coseKey = decode(coseKeyBuffer) as Map<number, unknown>;
-  // COSE key type 2 = EC2
-  const kty = coseKey.get(1);
-  if (kty !== 2) throw new Error(`Unexpected COSE key type: ${kty}`);
-  // Algorithm -7 = ES256
-  const alg = coseKey.get(3);
-  if (alg !== -7) throw new Error(`Unexpected COSE algorithm: ${alg}`);
-  // Curve 1 = P-256
-  const crv = coseKey.get(-1);
-  if (crv !== 1) throw new Error(`Unexpected COSE curve: ${crv}`);
-
-  const x = coseKey.get(-2) as Buffer;
-  const y = coseKey.get(-3) as Buffer;
-
-  if (!x || !y || x.length !== 32 || y.length !== 32) {
-    throw new Error('Invalid EC2 coordinates');
-  }
-
-  // Build uncompressed EC point: 0x04 || x || y
-  const uncompressed = Buffer.concat([Buffer.from([0x04]), x, y]);
-
-  // Wrap in SubjectPublicKeyInfo (DER) for P-256
-  // SEQUENCE { SEQUENCE { OID ecPublicKey, OID prime256v1 }, BIT STRING { uncompressed } }
-  const ecOid = Buffer.from([0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01]);
-  const curveOid = Buffer.from([0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07]);
-  const algorithmSeq = wrapSequence(Buffer.concat([ecOid, curveOid]));
-  const bitString = Buffer.concat([
-    Buffer.from([0x03, uncompressed.length + 1, 0x00]),
-    uncompressed,
-  ]);
-  const spki = wrapSequence(Buffer.concat([algorithmSeq, bitString]));
-
-  return spki.toString('base64');
-}
-
-function wrapSequence(data: Buffer): Buffer {
-  const lenBytes = encodeDerLength(data.length);
-  return Buffer.concat([Buffer.from([0x30]), lenBytes, data]);
-}
-
-function encodeDerLength(len: number): Buffer {
-  if (len < 0x80) return Buffer.from([len]);
-  if (len < 0x100) return Buffer.from([0x81, len]);
-  return Buffer.from([0x82, (len >> 8) & 0xff, len & 0xff]);
 }

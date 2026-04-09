@@ -94,13 +94,6 @@ final class DeviceService {
         return try await AppAttestService.shared.generateAssertion(for: metadata)
     }
     
-    /// Whether App Attest is supported and the device is attested.
-    var isDeviceAttested: Bool {
-        if #available(iOS 14.0, *) {
-            return AppAttestService.shared.isAttested
-        }
-        return false
-    }
 }
 
 // MARK: - Device Info Model

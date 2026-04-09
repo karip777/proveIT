@@ -16,6 +16,10 @@ import { authenticate } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
 import { upsertUserProfile } from '../lib/supabase';
 import { verifyAttestation } from '../services/appAttest';
+import {
+  buildAndroidRegistrationRequestHash,
+  verifyPlayIntegrityToken,
+} from '../services/playIntegrity';
 import { config } from '../config';
 import { ApiError } from '../lib/errors';
 
@@ -34,6 +38,7 @@ const registerDeviceSchema = z.object({
     build_number: z.string().max(32).optional(),
     public_key: z.string().max(4096).optional(),
     attest_key_id: z.string().max(256).optional(),
+    play_integrity_token: z.string().max(16384).optional(),
   }),
 });
 
@@ -192,7 +197,7 @@ authRouter.post('/sync-profile', authenticate, validateRequest(syncProfileSchema
  */
 authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), async (req, res, next) => {
   try {
-    const { 
+    const {
       device_id: deviceId, 
       platform, 
       device_name: deviceName, 
@@ -200,7 +205,8 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
       os_version: osVersion, 
       app_version: appVersion, 
       build_number: buildNumber, 
-      public_key: publicKey 
+      public_key: publicKey,
+      play_integrity_token: playIntegrityToken,
     } = req.body;
     const userId = req.user!.id;
 
@@ -246,16 +252,50 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
       },
     });
 
-    // If App Attest is enabled and device is not yet attested, issue a challenge nonce
+    const incomingAttestKeyId = req.body.attest_key_id;
+    const needsFreshAppAttestEnrollment = (
+      config.appAttest.enabled
+      && platform === 'ios'
+      && Boolean(incomingAttestKeyId)
+      && (
+        !device.attested
+        || device.attestKeyId !== incomingAttestKeyId
+      )
+    );
+
+    // If App Attest is enabled and the device needs enrollment (or re-enrollment),
+    // issue a fresh challenge and bind the device row to the current App Attest key.
     let attestChallenge: string | null = null;
-    if (config.appAttest.enabled && !device.attested && req.body.attest_key_id) {
+    if (needsFreshAppAttestEnrollment) {
       attestChallenge = crypto.randomBytes(32).toString('base64');
       await prisma.device.update({
         where: { id: device.id },
         data: {
-          attestKeyId: req.body.attest_key_id,
+          attested: false,
+          attestCounter: 0,
+          attestKeyId: incomingAttestKeyId,
           // Temporarily store challenge in attestPublicKey field (overwritten on attestation success)
           attestPublicKey: attestChallenge,
+        },
+      });
+    }
+
+    if (platform === 'android' && playIntegrityToken && publicKey) {
+      const requestHash = buildAndroidRegistrationRequestHash(deviceId, publicKey);
+      const result = await verifyPlayIntegrityToken({
+        integrityToken: playIntegrityToken,
+        expectedRequestHash: requestHash,
+      });
+
+      if (!result.valid) {
+        throw new ApiError(400, `Play Integrity verification failed: ${result.detail}`);
+      }
+
+      await prisma.device.update({
+        where: { id: device.id },
+        data: {
+          attested: true,
+          attestCounter: 0,
         },
       });
     }

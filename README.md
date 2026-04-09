@@ -97,6 +97,13 @@ Optional signing overrides:
 
 By default the iOS app target uses the shared bundle identifier `ltd.proveitapp.ios`, defined in `ios/ProveIT IOS/Config.xcconfig`, for both Debug and Release. If your local signing setup needs a personal development bundle ID, create `ios/ProveIT IOS/Secrets.xcconfig` from `Secrets.xcconfig.example` and set `PROVEIT_BUNDLE_IDENTIFIER` and, if needed, `PROVEIT_DEVELOPMENT_TEAM` there. `Secrets.xcconfig` is git-ignored; leave it unset for archives you intend to distribute with the shared App Store bundle ID.
 
+The repo also owns the App Attest entitlement defaults so local device testing does not require extra Xcode capability churn:
+
+1. Debug/device builds use the App Attest `development` environment
+2. Release/App Store builds use the App Attest `production` environment
+
+Team ID and bundle ID overrides continue to work through `Secrets.xcconfig`.
+
 What the wrapper does:
 
 1. Ensures local HTTPS certs exist using `mkcert`
@@ -161,6 +168,8 @@ The debug Android app reads its local API base URL from `android/local.propertie
 
 The debug Android app also reads a separate website/share base URL from `proveit.appBaseUrl` or `PROVEIT_ANDROID_APP_BASE_URL`. The default is `https://proveit-app.com` so Android debug shares match iOS. If you explicitly want share links to follow a local or tunnel-backed website instead, pass `--app-base-url`.
 
+Strict Android verification also requires a Play Integrity cloud project number at build time. Provide it via `android/local.properties` as `proveit.playIntegrityCloudProjectNumber=...` or via `PROVEIT_ANDROID_PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER`.
+
 ### 6. Start the Android developer workflow
 
 Run the Android daily wrapper from the repo root:
@@ -219,6 +228,12 @@ See `backend/.env.example` for all available configuration. Key variables:
 | `SUPABASE_URL` | Your Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key (server-side only) |
 | `DATABASE_URL` | Pooled Prisma connection string |
+| `APP_ATTEST_ENABLED` | Require App Attest for strict iOS verification |
+| `PLAY_INTEGRITY_ENABLED` | Require Play Integrity for strict Android verification |
+| `ANDROID_APP_PACKAGE_NAME` | Android package name used for Play Integrity decoding |
+| `PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` | Google Cloud project number for Play Integrity |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL` | Service account email used to decode Play Integrity tokens |
+| `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account private key for Play Integrity decoding |
 | `C2PA_ENABLED` | Enable C2PA content credential signing |
 | `BLOCKCHAIN_ENABLED` | Enable Base L2 hash registration |
 

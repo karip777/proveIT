@@ -8,6 +8,7 @@ import { isValidUuid } from '../lib/errors';
 import { blockchainService } from '../services/blockchain';
 import { deriveTrustTierFromChecks, toPublicTrustTier } from '../lib/trustTier';
 import { getFileExtensionForMimeType } from '../lib/media';
+import { deriveFailureReasonFromChecks } from '../lib/verificationFailure';
 
 // ==================== HTML Verification Page ====================
 // Mounted at /verify/:id (app-level, serves HTML)
@@ -149,7 +150,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
     const wordCode = threeWordCode(capture.fileHash);
     const fileUrl = await getDisplayUrl(capture.filePath);
     const isVideo = capture.mimeType.startsWith('video/');
-    const isVerified = capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING';
+    const isVerified = capture.verificationStatus === 'VERIFIED';
     const capturedBy = capture.showAttribution && capture.profile
       ? (capture.profile.username || capture.profile.displayName || undefined)
       : undefined;
@@ -281,6 +282,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
     const wordCode = threeWordCode(capture.fileHash);
     const fileUrl = await getDisplayUrl(capture.filePath);
     const trustTier = deriveTrustTierFromChecks(capture.verificationStatus, capture.verificationLog);
+    const failureReason = deriveFailureReasonFromChecks(capture.verificationLog);
     const capturedBy = capture.showAttribution && capture.profile
       ? (capture.profile.username || capture.profile.displayName || null)
       : null;
@@ -316,8 +318,9 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       file_size: capture.fileSize,
       mime_type: capture.mimeType,
       is_video: capture.mimeType.startsWith('video/'),
-      verified: capture.verificationStatus === 'VERIFIED' || capture.verificationStatus === 'PENDING',
+      verified: capture.verificationStatus === 'VERIFIED',
       verification_status: capture.verificationStatus.toLowerCase(),
+      failure_reason: failureReason,
       captured_at: capture.capturedAt.toISOString(),
       uploaded_at: capture.uploadedAt.toISOString(),
       captured_by: capturedBy,
