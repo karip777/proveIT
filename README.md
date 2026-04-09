@@ -104,6 +104,18 @@ The repo also owns the App Attest entitlement defaults so local device testing d
 
 Team ID and bundle ID overrides continue to work through `Secrets.xcconfig`.
 
+Real-phone App Attest notes:
+
+- App Attest validation requires a physical iPhone.
+- If you switch bundle IDs/App IDs, keep `PROVEIT_DEVELOPMENT_TEAM` / `PROVEIT_BUNDLE_IDENTIFIER` aligned with backend `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID`.
+- After any App ID change, delete the app from the phone and reinstall.
+- If one specific Apple App ID starts failing in the DeviceCheck/App Attest step with stale/corrupted App UUID behavior, reset that App ID in Apple Developer:
+  1. Uncheck `App Attest` and `App Attest Opt-In`
+  2. Wait 5 minutes
+  3. Re-enable both
+  4. Wait another 5 minutes
+  5. Reinstall and test again
+
 What the wrapper does:
 
 1. Ensures local HTTPS certs exist using `mkcert`
