@@ -272,6 +272,7 @@ struct LocalCaptureDetailView: View {
                         }
                         
                         metadataRow(for: capture)
+                        depthInfoRow(for: capture)
                         actionButtons(for: capture)
                     }
                     .padding(.horizontal, 16)
@@ -537,6 +538,42 @@ extension LocalCaptureDetailView {
         case .local: return .gray
         case .verifying: return .orange
         case .verified: return .green
+        }
+    }
+    
+    // MARK: - Depth Info
+    
+    @ViewBuilder
+    func depthInfoRow(for capture: LocalCapture) -> some View {
+        if let dc = capture.depthCapability {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "cube.transparent")
+                        .font(.caption)
+                    Text("Depth: \(dc)")
+                        .font(.caption.weight(.medium))
+                    
+                    if capture.screenDetected == true {
+                        Label("Screen detected", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption2.weight(.bold))
+                            .foregroundColor(.yellow)
+                    }
+                    
+                    Spacer()
+                }
+                
+                HStack(spacing: 12) {
+                    if let v = capture.depthVariance {
+                        Text("var: \(v, specifier: "%.4f")")
+                    }
+                    if let f = capture.flatSurfaceRatio {
+                        Text("flat: \(f, specifier: "%.2f")")
+                    }
+                }
+                .font(.system(size: 10, design: .monospaced))
+            }
+            .foregroundColor(.secondary)
+            .padding(.vertical, 4)
         }
     }
     

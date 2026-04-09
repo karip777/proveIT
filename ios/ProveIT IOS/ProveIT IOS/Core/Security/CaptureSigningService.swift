@@ -33,7 +33,8 @@ final class CaptureSigningService {
         imageData: Data,
         captureId: String,
         timestamp: Date,
-        location: CaptureLocation?
+        location: CaptureLocation?,
+        sceneAnalysis: SceneAnalysis? = nil
     ) throws -> SignedCapture {
         guard hasKey else {
             throw SigningError.keyNotAvailable
@@ -49,7 +50,13 @@ final class CaptureSigningService {
             appVersion: AppConfiguration.appVersion,
             imageHash: imageHashString,
             latitude: location?.latitude,
-            longitude: location?.longitude
+            longitude: location?.longitude,
+            depthCapability: sceneAnalysis?.depthCapability.rawValue,
+            depthVariance: sceneAnalysis?.depthVariance,
+            flatSurfaceRatio: sceneAnalysis?.flatSurfaceRatio,
+            moireScore: sceneAnalysis?.moireScore,
+            moireDetected: sceneAnalysis?.moireDetected,
+            screenDetected: sceneAnalysis?.screenDetected
         )
         
         let encoder = JSONEncoder()
@@ -168,6 +175,12 @@ struct CaptureMetadata: Codable {
     let imageHash: String
     let latitude: Double?
     let longitude: Double?
+    let depthCapability: String?
+    let depthVariance: Float?
+    let flatSurfaceRatio: Float?
+    let moireScore: Float?
+    let moireDetected: Bool?
+    let screenDetected: Bool?
 }
 
 struct CaptureLocation: Codable {

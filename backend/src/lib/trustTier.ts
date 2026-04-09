@@ -9,6 +9,9 @@ export interface TrustTier {
   label: string;
   description: string;
   equivalentToNative: boolean;
+  screenDetected?: boolean;
+  depthVerified?: boolean;
+  moireDetected?: boolean;
 }
 
 const TRUST_TIERS: Record<TrustTierLevel, TrustTier> = {
@@ -42,6 +45,9 @@ export function deriveTrustTierFromSignals(input: {
   verificationStatus: string;
   hasValidSignature: boolean;
   hasValidAttestation: boolean;
+  screenDetected?: boolean;
+  depthCapability?: string | null;
+  moireDetected?: boolean;
 }): TrustTier {
   const status = input.verificationStatus.toUpperCase();
 
@@ -49,15 +55,22 @@ export function deriveTrustTierFromSignals(input: {
     return TRUST_TIERS.UNVERIFIED;
   }
 
+  const hasDepthSensor = !!input.depthCapability && input.depthCapability !== 'none';
+  const depthVerified = hasDepthSensor && input.screenDetected !== true;
+
+  let tier: TrustTier;
   if (input.hasValidAttestation) {
-    return TRUST_TIERS.DEVICE_ATTESTED;
+    tier = { ...TRUST_TIERS.DEVICE_ATTESTED };
+  } else if (input.hasValidSignature) {
+    tier = { ...TRUST_TIERS.DEVICE_SIGNED };
+  } else {
+    tier = { ...TRUST_TIERS.BROWSER_HASH_ONLY };
   }
 
-  if (input.hasValidSignature) {
-    return TRUST_TIERS.DEVICE_SIGNED;
-  }
-
-  return TRUST_TIERS.BROWSER_HASH_ONLY;
+  tier.screenDetected = input.screenDetected ?? undefined;
+  tier.depthVerified = depthVerified;
+  tier.moireDetected = input.moireDetected ?? undefined;
+  return tier;
 }
 
 export interface TrustCheck {
@@ -81,10 +94,23 @@ export function deriveTrustTierFromChecks(
     return (checkName === 'ecdsa_signature' || checkName === 'hmac_signature') && c.passed;
   });
 
+  const depthCheck = checks.find((c) => {
+    const checkName = (c.checkName || c.name || c.check || '').toLowerCase();
+    return checkName === 'depth_analysis';
+  });
+
+  const moireCheck = checks.find((c) => {
+    const checkName = (c.checkName || c.name || c.check || '').toLowerCase();
+    return checkName === 'moire_analysis';
+  });
+
   return deriveTrustTierFromSignals({
     verificationStatus,
     hasValidSignature: hasSignature,
     hasValidAttestation: hasAttestation,
+    screenDetected: depthCheck ? !depthCheck.passed : undefined,
+    depthCapability: depthCheck ? 'present' : undefined,
+    moireDetected: moireCheck ? !moireCheck.passed : undefined,
   });
 }
 
@@ -110,5 +136,8 @@ export function toPublicTrustTier(trustTier: TrustTier) {
     label: trustTier.label,
     description: trustTier.description,
     equivalent_to_native: trustTier.equivalentToNative,
+    ...(trustTier.screenDetected !== undefined && { screen_detected: trustTier.screenDetected }),
+    ...(trustTier.depthVerified !== undefined && { depth_verified: trustTier.depthVerified }),
+    ...(trustTier.moireDetected !== undefined && { moire_detected: trustTier.moireDetected }),
   };
 }

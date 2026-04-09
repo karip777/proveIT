@@ -25,6 +25,7 @@ describe('native capture mime policies', () => {
   it('returns the expected allowed mime types for ios and android', () => {
     expect(Array.from(getAllowedNativeCaptureMimeTypes('ios') ?? [])).toEqual([
       'image/jpeg',
+      'image/heic',
       'video/quicktime',
       'video/mov',
     ]);
@@ -36,6 +37,7 @@ describe('native capture mime policies', () => {
 
   it('enforces native mime types by platform', () => {
     expect(isAllowedNativeCaptureMimeType('ios', 'image/jpeg')).toBe(true);
+    expect(isAllowedNativeCaptureMimeType('ios', 'image/heic')).toBe(true);
     expect(isAllowedNativeCaptureMimeType('ios', 'video/quicktime')).toBe(true);
     expect(isAllowedNativeCaptureMimeType('ios', 'video/mp4')).toBe(false);
     expect(isAllowedNativeCaptureMimeType('android', 'video/mp4')).toBe(true);

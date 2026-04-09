@@ -36,7 +36,7 @@ final class AppState: ObservableObject {
             switch self {
             case .camera: return "camera.fill"
             case .gallery: return "photo.on.rectangle"
-            case .verify: return "checkmark.shield.fill"
+            case .verify: return "checkmark.rectangle.fill"
             case .profile: return "person.fill"
             }
         }

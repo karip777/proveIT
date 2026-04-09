@@ -102,6 +102,10 @@ verifyPageRouter.get('/:id', async (req, res) => {
         hiddenAt: true,
         latitude: true,
         longitude: true,
+        depthCapability: true,
+        screenDetected: true,
+        moireScore: true,
+        moireDetected: true,
         c2paEnabled: true,
         c2paManifestHash: true,
         c2paClaimGenerator: true,
@@ -173,6 +177,10 @@ verifyPageRouter.get('/:id', async (req, res) => {
       longitude: capture.longitude,
       capturedBy,
       authorUsername,
+      depthCapability: capture.depthCapability || undefined,
+      screenDetected: capture.screenDetected ?? undefined,
+      moireScore: capture.moireScore ?? undefined,
+      moireDetected: capture.moireDetected ?? undefined,
       checks: capture.verificationLog,
       c2pa: capture.c2paEnabled ? {
         enabled: true,
@@ -226,6 +234,10 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         hiddenAt: true,
         latitude: true,
         longitude: true,
+        depthCapability: true,
+        screenDetected: true,
+        moireScore: true,
+        moireDetected: true,
         c2paEnabled: true,
         c2paManifestHash: true,
         c2paClaimGenerator: true,
@@ -358,6 +370,10 @@ interface VerificationPageData {
   longitude: number | null;
   capturedBy?: string;
   authorUsername?: string;
+  depthCapability?: string;
+  screenDetected?: boolean;
+  moireScore?: number;
+  moireDetected?: boolean;
   checks: { checkName: string; passed: boolean; checkedAt: Date }[];
   c2pa?: {
     enabled: boolean;
@@ -625,6 +641,31 @@ function renderVerificationPage(data: VerificationPageData): string {
       text-align: center;
       line-height: 1.4;
     }
+    .screen-warning {
+      margin-top: 16px;
+      padding: 14px;
+      background: #1a1708;
+      border: 1px solid #eab30850;
+      border-radius: 10px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .screen-warning-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
+    .screen-warning-text { font-size: 13px; color: #eab308; line-height: 1.5; }
+    .screen-warning-note { font-size: 11px; color: #a3a3a3; margin-top: 4px; }
+    .depth-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      background: #262626;
+      color: #a3a3a3;
+      margin-left: 8px;
+    }
     ${reportStyles()}
   </style>
 </head>
@@ -681,6 +722,36 @@ function renderVerificationPage(data: VerificationPageData): string {
             <span class="detail-value">${data.latitude.toFixed(2)}, ${data.longitude.toFixed(2)}</span>
           </div>` : ''}
         </div>
+
+        ${data.screenDetected ? `
+        <div class="screen-warning">
+          <span class="screen-warning-icon">&#x26A0;</span>
+          <div>
+            <div class="screen-warning-text">Screen detected &mdash; this may be a ${data.isVideo ? 'recording' : 'photo'} of a display</div>
+            <div class="screen-warning-note">${
+              data.depthCapability && data.depthCapability !== 'none'
+                ? 'Depth analysis indicates a flat surface at uniform distance, consistent with a screen or monitor.'
+                : data.moireDetected
+                  ? 'Frequency analysis found repeating interference patterns consistent with capturing a display.'
+                  : 'Analysis indicates this may have been captured from a screen or monitor.'
+            }</div>
+          </div>
+        </div>` : ''}
+
+        ${data.moireDetected && !data.screenDetected ? `
+        <div class="screen-warning">
+          <span class="screen-warning-icon">&#x26A0;</span>
+          <div>
+            <div class="screen-warning-text">Moir&eacute; pattern detected &mdash; this may be a ${data.isVideo ? 'recording' : 'photo'} of a screen</div>
+            <div class="screen-warning-note">Frequency analysis found repeating interference patterns consistent with capturing a display.</div>
+          </div>
+        </div>` : ''}
+
+        ${data.depthCapability && !data.screenDetected ? `
+        <div class="detail-row" style="margin-top:8px;">
+          <span class="detail-label">Scene depth</span>
+          <span class="detail-value"><span class="depth-badge">&#x2705; Natural scene (${escapeHtml(data.depthCapability)})</span></span>
+        </div>` : ''}
 
         <div class="hash-value">
           SHA-256: ${escapeHtml(data.fileHash)}

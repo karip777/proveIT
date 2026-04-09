@@ -136,6 +136,14 @@ model Capture {
   latitude  Float?
   longitude Float?
 
+  // Depth / anti-recapture signals (populated by iOS LiDAR/stereo cameras)
+  depthCapability  String? @map("depth_capability")  // "lidar" | "stereo" | "none"
+  depthVariance    Float?  @map("depth_variance")
+  flatSurfaceRatio Float?  @map("flat_surface_ratio")
+  moireScore       Float?  @map("moire_score")       // FFT-based moiré pattern strength [0,1]
+  moireDetected    Boolean? @map("moire_detected")
+  screenDetected   Boolean? @map("screen_detected")
+
   // Relations
   profile         Profile?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   device          Device?           @relation(fields: [deviceId], references: [id], onDelete: SetNull)

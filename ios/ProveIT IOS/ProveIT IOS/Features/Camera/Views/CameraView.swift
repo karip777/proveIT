@@ -20,18 +20,17 @@ struct CameraView: View {
     @State private var galleryThumbnail: UIImage?
     
     var body: some View {
-        GeometryReader { geometry in
+        ZStack {
+            Color.black.ignoresSafeArea()
+            
             VStack(spacing: 0) {
-                // Top control bar
+                // Compact top bar
                 topControlBar
-                    .frame(height: 100)
-                    .background(Color.black)
+                    .frame(height: 50)
                 
-                // Camera preview with zoom + tap-to-focus
+                // Camera preview — fills all remaining space
                 GeometryReader { previewGeo in
                     ZStack {
-                        Color.black
-                        
                         CameraPreviewView(
                             session: cameraManager.captureSession,
                             onTapFocus: { devicePoint, viewPoint in
@@ -41,7 +40,6 @@ struct CameraView: View {
                                 exposureDragOffset = 0
                             }
                         )
-                        .aspectRatio(3/4, contentMode: .fit)
                         .clipped()
                         .gesture(pinchToZoomGesture)
                         
@@ -59,7 +57,6 @@ struct CameraView: View {
                             .transition(.opacity)
                             .animation(.easeOut(duration: 0.15), value: cameraManager.focusViewPoint != nil)
                             
-                            // Invisible large drag area centered on focus point for exposure
                             Color.clear
                                 .contentShape(Rectangle())
                                 .frame(width: 160, height: previewGeo.size.height * 0.6)
@@ -77,12 +74,34 @@ struct CameraView: View {
                                 )
                         }
                         
+                        // Recording indicator at top of preview
                         if cameraManager.isRecording {
                             VStack {
                                 recordingIndicator
                                     .padding(.top, 16)
                                 Spacer()
                             }
+                        }
+                        
+                        // Screen detection warning at bottom of preview
+                        if let analysis = cameraManager.lastSceneAnalysis, analysis.screenDetected {
+                            VStack {
+                                Spacer()
+                                HStack(spacing: 8) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundColor(.black)
+                                    Text("Screen detected — capture may be flagged")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundColor(.black)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .background(Color.yellow.opacity(0.95))
+                                .cornerRadius(10)
+                                .padding(.bottom, 8)
+                            }
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .animation(.easeInOut, value: cameraManager.lastSceneAnalysis?.screenDetected)
                         }
                         
                         if isPinching {
@@ -101,24 +120,22 @@ struct CameraView: View {
                     }
                 }
                 
-                // Zoom selector (like iPhone camera) — hidden for front camera
-                if !cameraManager.availableZoomFactors.isEmpty {
-                    zoomSelector
-                        .padding(.vertical, 8)
-                        .background(Color.black)
+                // Bottom controls — sized by their content, no fixed reservation
+                VStack(spacing: 0) {
+                    if !cameraManager.availableZoomFactors.isEmpty {
+                        zoomSelector
+                            .padding(.top, 8)
+                            .padding(.bottom, 4)
+                    }
+                    
+                    modeSelector
+                        .padding(.bottom, 8)
+                    
+                    bottomControlBar
+                        .frame(height: 80)
                 }
-                
-                // Mode selector (Photo/Video)
-                modeSelector
-                    .padding(.bottom, 8)
-                    .background(Color.black)
-                
-                // Bottom control bar
-                bottomControlBar
-                    .frame(height: 110)
-                    .background(Color.black)
+                .background(Color.black)
             }
-            .background(Color.black)
         }
         .onAppear {
             checkPermissionsAndSetup()
@@ -295,58 +312,67 @@ struct CameraView: View {
     // MARK: - Top Control Bar
     
     private var topControlBar: some View {
-        VStack {
+        HStack(alignment: .center) {
+            // Flash/Torch button
+            Button {
+                toggleFlash()
+            } label: {
+                Image(systemName: flashIcon)
+                    .font(.system(size: 20))
+                    .foregroundColor(flashColor)
+                    .frame(width: 44, height: 44)
+            }
+            .disabled(cameraManager.isRecording)
+            
             Spacer()
             
-            HStack(alignment: .center) {
-                // Flash/Torch button
-                Button {
-                    toggleFlash()
-                } label: {
-                    Image(systemName: flashIcon)
-                        .font(.system(size: 22))
-                        .foregroundColor(flashColor)
-                        .frame(width: 44, height: 44)
+            // ProveIT badge / Recording badge
+            if cameraManager.isRecording {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.red)
+                        .frame(width: 8, height: 8)
+                    Text("REC")
+                        .font(.system(size: 12, weight: .bold))
                 }
-                .disabled(cameraManager.isRecording)
-                
-                Spacer()
-                
-                // ProveIT badge / Recording badge
-                if cameraManager.isRecording {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Color.red)
-                            .frame(width: 8, height: 8)
-                        Text("REC")
-                            .font(.system(size: 13, weight: .bold))
-                    }
-                    .foregroundColor(.red)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.red.opacity(0.2), in: Capsule())
-                } else {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .foregroundColor(.green)
-                        Text("Verified Capture")
-                            .font(.system(size: 13, weight: .medium))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.2), in: Capsule())
+                .foregroundColor(.red)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.red.opacity(0.2), in: Capsule())
+            } else {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(.green)
+                    Text("Verified Capture")
+                        .font(.system(size: 12, weight: .medium))
                 }
-                
-                Spacer()
-                
-                // Placeholder for symmetry
+                .foregroundColor(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.white.opacity(0.15), in: Capsule())
+            }
+            
+            Spacer()
+            
+            if cameraManager.depthCapability != .none {
+                HStack(spacing: 4) {
+                    Image(systemName: "cube.transparent")
+                        .font(.system(size: 10))
+                    Text(cameraManager.depthCapability == .lidar ? "LiDAR" : "Depth")
+                        .font(.system(size: 10, weight: .medium))
+                        .fixedSize()
+                }
+                .foregroundColor(.white.opacity(0.6))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color.white.opacity(0.1), in: Capsule())
+            } else {
                 Color.clear
                     .frame(width: 44, height: 44)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
         }
+        .padding(.horizontal, 16)
     }
     
     // MARK: - Bottom Control Bar
@@ -361,54 +387,48 @@ struct CameraView: View {
     }
     
     private var bottomControlBar: some View {
-        VStack {
-            Spacer()
-            
-            HStack(alignment: .center) {
-                // Gallery thumbnail (left) - shows most recent capture
-                Button {
-                    appState.navigateToGallery()
-                } label: {
-                    thumbnailView
-                }
-                .frame(width: 70)
-                .disabled(cameraManager.isRecording)
-                
-                Spacer()
-                
-                // Capture/Record button (center)
-                if cameraManager.captureMode == .photo {
-                    CaptureButton(isCapturing: isCapturing) {
-                        capturePhoto()
-                    }
-                    .scaleEffect(captureScale)
-                } else {
-                    RecordButton(isRecording: cameraManager.isRecording) {
-                        toggleRecording()
-                    }
-                }
-                
-                Spacer()
-                
-                // Camera flip button (right) - only when not recording
-                Button {
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        cameraManager.switchCamera()
-                    }
-                } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 24))
-                        .foregroundColor(.white)
-                        .frame(width: 50, height: 50)
-                }
-                .frame(width: 70)
-                .opacity(cameraManager.isRecording ? 0.3 : 1)
-                .disabled(cameraManager.isRecording)
+        HStack(alignment: .center) {
+            // Gallery thumbnail (left) - shows most recent capture
+            Button {
+                appState.navigateToGallery()
+            } label: {
+                thumbnailView
             }
-            .padding(.horizontal, 30)
+            .frame(width: 70)
+            .disabled(cameraManager.isRecording)
             
             Spacer()
+            
+            // Capture/Record button (center)
+            if cameraManager.captureMode == .photo {
+                CaptureButton(isCapturing: isCapturing) {
+                    capturePhoto()
+                }
+                .scaleEffect(captureScale)
+            } else {
+                RecordButton(isRecording: cameraManager.isRecording) {
+                    toggleRecording()
+                }
+            }
+            
+            Spacer()
+            
+            // Camera flip button (right) - only when not recording
+            Button {
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    cameraManager.switchCamera()
+                }
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 24))
+                    .foregroundColor(.white)
+                    .frame(width: 44, height: 44)
+            }
+            .frame(width: 70)
+            .opacity(cameraManager.isRecording ? 0.3 : 1)
+            .disabled(cameraManager.isRecording)
         }
+        .padding(.horizontal, 24)
     }
     
     @ViewBuilder
@@ -587,13 +607,20 @@ struct CameraView: View {
                 let metadata = CaptureMetadataInfo(
                     timestamp: Date(),
                     latitude: location?.latitude,
-                    longitude: location?.longitude
+                    longitude: location?.longitude,
+                    sceneAnalysis: result.sceneAnalysis
                 )
                 captureStore.saveCaptureData(
                     result.fileData,
                     thumbnail: result.thumbnail,
                     metadata: metadata
                 )
+                
+                // Clear the screen-detection banner after 3 seconds so it
+                // doesn't persist into the next capture's live preview.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak cameraManager] in
+                    withAnimation { cameraManager?.clearSceneAnalysis() }
+                }
                 
             } catch {
                 #if DEBUG
@@ -620,13 +647,30 @@ struct CameraView: View {
                             videoLocation = await locationService.getCurrentLocation()
                         }
                     }
+                    // Run moiré analysis on a frame from the video
+                    let moireResult = MoireAnalyzer.shared.analyzeVideo(at: videoURL)
+                    let videoSceneAnalysis = SceneAnalysis.moireOnly(moireResult)
+                    
+                    #if DEBUG
+                    print("📐 Video moiré: score=\(moireResult.moireScore), detected=\(moireResult.moireDetected)")
+                    #endif
+                    
                     let metadata = CaptureMetadataInfo(
                         timestamp: Date(),
                         latitude: videoLocation?.latitude,
-                        longitude: videoLocation?.longitude
+                        longitude: videoLocation?.longitude,
+                        sceneAnalysis: videoSceneAnalysis
                     )
                     
                     _ = captureStore.saveVideoCapture(from: videoURL, duration: duration, metadata: metadata)
+                    
+                    // Show screen detection banner briefly for videos too
+                    if videoSceneAnalysis.screenDetected {
+                        cameraManager.setSceneAnalysis(videoSceneAnalysis)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak cameraManager] in
+                            withAnimation { cameraManager?.clearSceneAnalysis() }
+                        }
+                    }
                     
                     // Success haptic
                     let successFeedback = UINotificationFeedbackGenerator()

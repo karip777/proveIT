@@ -92,13 +92,15 @@ struct CaptureReviewView: View {
             metadata = CaptureMetadataInfo(
                 timestamp: Date(),
                 latitude: loc.latitude,
-                longitude: loc.longitude
+                longitude: loc.longitude,
+                sceneAnalysis: nil
             )
         } else {
             metadata = CaptureMetadataInfo(
                 timestamp: Date(),
                 latitude: nil,
-                longitude: nil
+                longitude: nil,
+                sceneAnalysis: nil
             )
         }
         
