@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Combine
+import OSLog
 
 /// Service that handles the "Verify & Share" flow
 /// Only called when user explicitly chooses to verify a capture (photo or video)
@@ -24,6 +25,10 @@ final class VerificationService: ObservableObject {
     private let deviceService = DeviceService.shared
     private var didRetryFreshAppAttestEnrollment = false
     private var didRetryFreshUploadAssertion = false
+    private let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "ltd.proveitapp.ios",
+        category: "verification"
+    )
     
     // MARK: - Initialization
     
@@ -60,7 +65,13 @@ final class VerificationService: ObservableObject {
         captureStore.updateCaptureStatus(id: capture.id, status: .verifying)
         
         do {
+            logger.info(
+                "verify_start captureId=\(capture.id, privacy: .public) mediaType=\(capture.mediaType.rawValue, privacy: .public) fileSize=\(capture.fileSize, privacy: .public) bundleId=\(AppConfiguration.bundleIdentifier, privacy: .public) appVersion=\(AppConfiguration.appVersion, privacy: .public) build=\(AppConfiguration.buildNumber, privacy: .public)"
+            )
             let deviceInfo = try await ensureDeviceEnrollment()
+            logger.info(
+                "verify_device_ready captureId=\(capture.id, privacy: .public) deviceId=\(deviceInfo.deviceId, privacy: .public) attestKeyPresent=\(AppAttestService.shared.keyId != nil, privacy: .public) localIsAttested=\(AppAttestService.shared.isAttested, privacy: .public)"
+            )
 
             // 2. Calculate hash locally
             let localHash = captureStore.calculateHash(for: capture)
@@ -135,6 +146,9 @@ final class VerificationService: ObservableObject {
             let attestationPayload = String(data: metadataForAssertion, encoding: .utf8) ?? ""
             let assertionData = try await generateRequiredUploadAssertion(metadata: metadataForAssertion)
             metadata["app_attest_assertion"] = assertionData.base64EncodedString()
+            logger.info(
+                "verify_assertion_ready captureId=\(capture.id, privacy: .public) payloadBytes=\(metadataForAssertion.count, privacy: .public) assertionBytes=\(assertionData.count, privacy: .public)"
+            )
             
             var fields: [String: String] = [:]
             if let metadataJSON = try? JSONSerialization.data(withJSONObject: metadata),
@@ -149,6 +163,10 @@ final class VerificationService: ObservableObject {
             // 4. Upload to server (use correct filename and MIME type from actual file)
             let fileName = capture.fileName
             let mimeType = capture.effectiveMimeType
+            let additionalFieldKeys = fields.keys.sorted().joined(separator: ",")
+            logger.info(
+                "verify_upload_start captureId=\(capture.id, privacy: .public) fileName=\(fileName, privacy: .public) mimeType=\(mimeType, privacy: .public) additionalFields=\(additionalFieldKeys, privacy: .public)"
+            )
             
             #if DEBUG
             print("📤 Uploading \(capture.mediaType.rawValue) for verification (\(fileData.count / 1024 / 1024)MB)...")
@@ -161,6 +179,10 @@ final class VerificationService: ObservableObject {
                 additionalFields: fields,
                 responseType: VerificationResponse.self,
                 onProgress: nil
+            )
+            let failureReason = response.failureReason ?? "none"
+            logger.info(
+                "verify_upload_response captureId=\(capture.id, privacy: .public) verificationId=\(response.capture.id, privacy: .public) status=\(response.capture.verificationStatus.rawValue, privacy: .public) failureReason=\(failureReason, privacy: .public)"
             )
             
             #if DEBUG
@@ -194,6 +216,9 @@ final class VerificationService: ObservableObject {
             )
             
         } catch {
+            logger.error(
+                "verify_failed captureId=\(capture.id, privacy: .public) error=\(String(describing: error), privacy: .public)"
+            )
             // Revert status on failure
             captureStore.updateCaptureStatus(id: capture.id, status: .local)
             throw error
@@ -201,14 +226,19 @@ final class VerificationService: ObservableObject {
     }
 
     private func ensureDeviceEnrollment() async throws -> DeviceInfo {
+        logger.info(
+            "device_enrollment_start supported=\(AppAttestService.shared.isSupported, privacy: .public) keyPresent=\(AppAttestService.shared.keyId != nil, privacy: .public) localIsAttested=\(AppAttestService.shared.isAttested, privacy: .public)"
+        )
         do {
             return try await performDeviceEnrollment()
         } catch VerificationError.deviceAttestationFailed {
             guard !didRetryFreshAppAttestEnrollment else {
+                logger.error("device_enrollment_retry_exhausted")
                 throw VerificationError.deviceAttestationFailed
             }
 
             didRetryFreshAppAttestEnrollment = true
+            logger.error("device_enrollment_retry_resetting_local_state")
             AppAttestService.shared.reset()
 
             return try await performDeviceEnrollment()
@@ -217,15 +247,20 @@ final class VerificationService: ObservableObject {
 
     private func performDeviceEnrollment() async throws -> DeviceInfo {
         guard #available(iOS 14.0, *) else {
+            logger.error("device_enrollment_unavailable_ios_version")
             throw VerificationError.deviceAttestationFailed
         }
 
         guard AppAttestService.shared.isSupported else {
+            logger.error("device_enrollment_not_supported")
             throw VerificationError.deviceAttestationFailed
         }
 
         _ = try await deviceService.setupAppAttest()
         let deviceInfo = deviceService.getDeviceInfo()
+        logger.info(
+            "device_registration_start deviceId=\(deviceInfo.deviceId, privacy: .public) bundleId=\(AppConfiguration.bundleIdentifier, privacy: .public) appVersion=\(deviceInfo.appVersion, privacy: .public) build=\(deviceInfo.buildNumber, privacy: .public) keyIdPresent=\(deviceInfo.attestKeyId != nil, privacy: .public)"
+        )
 
         let response: DeviceRegistrationResponse
         do {
@@ -233,12 +268,21 @@ final class VerificationService: ObservableObject {
                 .registerDevice(deviceInfo: deviceInfo),
                 responseType: DeviceRegistrationResponse.self
             )
+            logger.info(
+                "device_registration_response deviceId=\(deviceInfo.deviceId, privacy: .public) challengePresent=\(response.attestChallenge != nil, privacy: .public)"
+            )
         } catch {
+            logger.error(
+                "device_registration_failed deviceId=\(deviceInfo.deviceId, privacy: .public) error=\(String(describing: error), privacy: .public)"
+            )
             throw VerificationError.deviceRegistrationFailed
         }
 
         if let challenge = response.attestChallenge {
             do {
+                logger.info(
+                    "device_attestation_start deviceId=\(deviceInfo.deviceId, privacy: .public) challengeLength=\(challenge.count, privacy: .public)"
+                )
                 let attestation = try await deviceService.performAttestation(challenge: challenge)
                 _ = try await apiClient.request(
                     .submitAttestation(
@@ -248,37 +292,62 @@ final class VerificationService: ObservableObject {
                     ),
                     responseType: AttestationResponse.self
                 )
+                logger.info(
+                    "device_attestation_success deviceId=\(deviceInfo.deviceId, privacy: .public) attestationBytes=\(attestation.count, privacy: .public)"
+                )
             } catch {
+                logger.error(
+                    "device_attestation_failed deviceId=\(deviceInfo.deviceId, privacy: .public) error=\(String(describing: error), privacy: .public)"
+                )
                 throw VerificationError.deviceAttestationFailed
             }
         }
 
         guard AppAttestService.shared.isAttested else {
+            logger.error("device_enrollment_missing_local_attested_marker deviceId=\(deviceInfo.deviceId, privacy: .public)")
             throw VerificationError.deviceAttestationFailed
         }
 
+        logger.info(
+            "device_enrollment_complete deviceId=\(deviceInfo.deviceId, privacy: .public) keyIdPresent=\(AppAttestService.shared.keyId != nil, privacy: .public) localIsAttested=\(AppAttestService.shared.isAttested, privacy: .public)"
+        )
         return deviceInfo
     }
 
     private func generateRequiredUploadAssertion(metadata: Data) async throws -> Data {
         guard #available(iOS 14.0, *) else {
+            logger.error("upload_assertion_unavailable_ios_version")
             throw VerificationError.deviceAttestationFailed
         }
 
         do {
+            logger.info(
+                "upload_assertion_start keyPresent=\(AppAttestService.shared.keyId != nil, privacy: .public) localIsAttested=\(AppAttestService.shared.isAttested, privacy: .public) metadataBytes=\(metadata.count, privacy: .public)"
+            )
             return try await deviceService.generateUploadAssertion(metadata: metadata)
         } catch {
             guard !didRetryFreshUploadAssertion else {
+                logger.error(
+                    "upload_assertion_retry_exhausted error=\(String(describing: error), privacy: .public)"
+                )
                 throw VerificationError.deviceAttestationFailed
             }
 
             didRetryFreshUploadAssertion = true
+            logger.error(
+                "upload_assertion_failed_resetting_local_state error=\(String(describing: error), privacy: .public)"
+            )
             AppAttestService.shared.reset()
             _ = try await ensureDeviceEnrollment()
 
             do {
-                return try await deviceService.generateUploadAssertion(metadata: metadata)
+                let assertion = try await deviceService.generateUploadAssertion(metadata: metadata)
+                logger.info("upload_assertion_retry_success assertionBytes=\(assertion.count, privacy: .public)")
+                return assertion
             } catch {
+                logger.error(
+                    "upload_assertion_retry_failed error=\(String(describing: error), privacy: .public)"
+                )
                 throw VerificationError.deviceAttestationFailed
             }
         }
