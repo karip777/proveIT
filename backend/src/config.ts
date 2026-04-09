@@ -62,6 +62,15 @@ export const config = {
     },
   },
 
+  // Play Integrity (Android device/app attestation)
+  playIntegrity: {
+    enabled: process.env.PLAY_INTEGRITY_ENABLED === 'true',
+    packageName: process.env.ANDROID_APP_PACKAGE_NAME || 'com.proveit.app',
+    cloudProjectNumber: process.env.PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER || '',
+    serviceAccountEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '',
+    privateKey: process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.replace(/\\n/g, '\n') || '',
+  },
+
   // Email (SMTP)
   smtp: {
     host: process.env.SMTP_HOST || '',
@@ -126,6 +135,19 @@ if (config.nodeEnv === 'production') {
       throw new Error(
         'BLOCKCHAIN_ENABLED=true but BLOCKCHAIN_PRIVATE_KEY or BLOCKCHAIN_CONTRACT_ADDRESS is missing. ' +
         'Provide both values or set BLOCKCHAIN_ENABLED=false.'
+      );
+    }
+  }
+
+  if (config.playIntegrity.enabled) {
+    if (
+      !config.playIntegrity.cloudProjectNumber
+      || !config.playIntegrity.serviceAccountEmail
+      || !config.playIntegrity.privateKey
+    ) {
+      throw new Error(
+        'PLAY_INTEGRITY_ENABLED=true but Play Integrity credentials are incomplete. ' +
+        'Set PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER, GOOGLE_SERVICE_ACCOUNT_EMAIL, and GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY.'
       );
     }
   }

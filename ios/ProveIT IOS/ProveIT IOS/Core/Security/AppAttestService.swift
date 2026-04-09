@@ -38,10 +38,14 @@ final class AppAttestService {
     /// Call this once during initial device setup.
     func generateKey() async throws -> String {
         guard isSupported else { throw AttestError.notSupported }
-        
-        let newKeyId = try await attestService.generateKey()
-        try keychain.save(newKeyId, forKey: Self.keyIdKey)
-        return newKeyId
+
+        do {
+            let newKeyId = try await attestService.generateKey()
+            try keychain.save(newKeyId, forKey: Self.keyIdKey)
+            return newKeyId
+        } catch {
+            throw AttestError.attestationFailed(Self.describe(error))
+        }
     }
     
     // MARK: - Attestation (one-time, during device registration)
@@ -60,12 +64,16 @@ final class AppAttestService {
         let challengeData = Data(challenge.utf8)
         let clientDataHash = Data(SHA256.hash(data: challengeData))
         
-        let attestation = try await attestService.attestKey(storedKeyId, clientDataHash: clientDataHash)
-        
-        // Mark attestation as complete locally
-        try keychain.save("true", forKey: Self.attestedKey)
-        
-        return attestation
+        do {
+            let attestation = try await attestService.attestKey(storedKeyId, clientDataHash: clientDataHash)
+
+            // Mark attestation as complete locally
+            try keychain.save("true", forKey: Self.attestedKey)
+
+            return attestation
+        } catch {
+            throw AttestError.attestationFailed(Self.describe(error))
+        }
     }
     
     // MARK: - Assertion (per-request, during capture uploads)
@@ -85,15 +93,24 @@ final class AppAttestService {
         }
         
         let clientDataHash = Data(SHA256.hash(data: payload))
-        return try await attestService.generateAssertion(storedKeyId, clientDataHash: clientDataHash)
+        do {
+            return try await attestService.generateAssertion(storedKeyId, clientDataHash: clientDataHash)
+        } catch {
+            throw AttestError.assertionFailed(Self.describe(error))
+        }
     }
-    
+
     // MARK: - Reset
     
     /// Clear stored attestation state (e.g., when logging out or switching accounts).
     func reset() {
         try? keychain.delete(forKey: Self.keyIdKey)
         try? keychain.delete(forKey: Self.attestedKey)
+    }
+
+    private static func describe(_ error: Error) -> String {
+        let nsError = error as NSError
+        return "\(nsError.domain) (\(nsError.code)): \(nsError.localizedDescription)"
     }
 }
 

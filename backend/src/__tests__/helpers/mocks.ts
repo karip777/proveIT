@@ -149,6 +149,16 @@ jest.mock('../../services/appAttest', () => ({
   verifyAssertion: jest.fn(),
 }));
 
+// ── Play Integrity mock ─────────────────────────────────────────
+jest.mock('../../services/playIntegrity', () => ({
+  buildAndroidRegistrationRequestHash: jest.fn().mockReturnValue('android-register-hash'),
+  buildAndroidUploadRequestHash: jest.fn().mockReturnValue('android-upload-hash'),
+  verifyPlayIntegrityToken: jest.fn().mockResolvedValue({
+    valid: true,
+    detail: 'Play Integrity verdict verified',
+  }),
+}));
+
 // ── Blockchain mock ─────────────────────────────────────────────
 export const blockchainServiceMock = {
   registerCapture: jest.fn().mockResolvedValue({ success: false, error: 'disabled' }),

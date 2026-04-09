@@ -1,0 +1,8 @@
+{
+  "appId": "TDSBZM3Z79.ltd.proveitapp.ios.devtest",
+  "assertion": "omlzaWduYXR1cmVYRzBFAiAzp/EkGmnPlJlrcsIQGdEHvOziQetcvGAbQsnW5us+qgIhAOUz8OTRMS86cM8hqKx0FptBkQuTZJP6Q/xFCBpsCwKbcWF1dGhlbnRpY2F0b3JEYXRhWCVwmbFWKSjAaIiDLCMOyVGJvrfZrdh2ir8aAuswM6Gf4EAAAAAB",
+  "attestationPayload": "{\"captured_at\":\"2026-04-08T20:32:45Z\",\"client_hash\":\"a7ce4297fd21a65d92b3194896d4c0e96f73a788d748b0c52526df9b11ca4d4d\",\"device_id\":\"1E0F4031-2C62-44E4-AD9D-6139A9BDAC31\",\"latitude\":51.53165994286077,\"longitude\":-0.10537126638544428,\"media_type\":\"photo\",\"show_attribution\":true,\"signature\":\"MEUCIBl6jcfNcYhoJ+ajRprGPvpyvZZRqPZGplbt8UOTwOV4AiEAl\\/oWAchMj+9umjpMhHKWNjd5TsT1kvMH\\/a9qgfDexps=\",\"signature_algorithm\":\"ECDSA-P256\",\"signed_metadata\":\"{\\\"appVersion\\\":\\\"1.0\\\",\\\"captureId\\\":\\\"36544D9E-2AFB-40A1-92AA-449FDDB64F9B\\\",\\\"deviceId\\\":\\\"1E0F4031-2C62-44E4-AD9D-6139A9BDAC31\\\",\\\"imageHash\\\":\\\"a7ce4297fd21a65d92b3194896d4c0e96f73a788d748b0c52526df9b11ca4d4d\\\",\\\"latitude\\\":51.53165994286077,\\\"longitude\\\":-0.10537126638544428,\\\"timestamp\\\":\\\"2026-04-08T20:32:45Z\\\"}\"}",
+  "storedPublicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEuYYw/7XfMZ9+GWREPT854ZeUxTRV2hyWrWgdVDnLfnDZscseo62JHBxpcDTRWf+LlAYcYV4G50OLNVWWAMCfIw==",
+  "storedCounter": 0,
+  "expectedCounter": 1
+}

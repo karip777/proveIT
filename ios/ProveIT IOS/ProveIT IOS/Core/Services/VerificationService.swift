@@ -21,6 +21,9 @@ final class VerificationService: ObservableObject {
     private let apiClient = APIClient.shared
     private let captureStore = LocalCaptureStore.shared
     private let signingService = CaptureSigningService.shared
+    private let deviceService = DeviceService.shared
+    private var didRetryFreshAppAttestEnrollment = false
+    private var didRetryFreshUploadAssertion = false
     
     // MARK: - Initialization
     
@@ -49,12 +52,16 @@ final class VerificationService: ObservableObject {
         defer {
             isVerifying = false
             currentVerificationId = nil
+            didRetryFreshAppAttestEnrollment = false
+            didRetryFreshUploadAssertion = false
         }
         
         // 1. Update local status to verifying
         captureStore.updateCaptureStatus(id: capture.id, status: .verifying)
         
         do {
+            let deviceInfo = try await ensureDeviceEnrollment()
+
             // 2. Calculate hash locally
             let localHash = captureStore.calculateHash(for: capture)
             
@@ -107,7 +114,7 @@ final class VerificationService: ObservableObject {
                 "captured_at": ISO8601DateFormatter().string(from: capture.capturedAt),
                 "client_hash": localHash ?? "",
                 "media_type": capture.mediaType.rawValue,
-                "device_id": DeviceService.shared.deviceId,
+                "device_id": deviceInfo.deviceId,
                 "signature": signedCapture.signature,
                 "signature_algorithm": signedCapture.signatureAlgorithm,
                 "signed_metadata": signedMetadataString
@@ -123,18 +130,11 @@ final class VerificationService: ObservableObject {
             if let md = capture.moireDetected { metadata["moire_detected"] = md }
             if let sd = capture.screenDetected { metadata["screen_detected"] = sd }
             
-            // 5b. Generate App Attest assertion (proves request is from genuine app on real device)
-            if #available(iOS 14.0, *), DeviceService.shared.isDeviceAttested {
-                do {
-                    let metadataForAssertion = try JSONSerialization.data(withJSONObject: metadata, options: .sortedKeys)
-                    let assertionData = try await DeviceService.shared.generateUploadAssertion(metadata: metadataForAssertion)
-                    metadata["app_attest_assertion"] = assertionData.base64EncodedString()
-                } catch {
-                    #if DEBUG
-                    print("App Attest assertion skipped: \(error.localizedDescription)")
-                    #endif
-                }
-            }
+            // 5b. Generate required App Attest assertion for this upload
+            let metadataForAssertion = try JSONSerialization.data(withJSONObject: metadata, options: .sortedKeys)
+            let attestationPayload = String(data: metadataForAssertion, encoding: .utf8) ?? ""
+            let assertionData = try await generateRequiredUploadAssertion(metadata: metadataForAssertion)
+            metadata["app_attest_assertion"] = assertionData.base64EncodedString()
             
             var fields: [String: String] = [:]
             if let metadataJSON = try? JSONSerialization.data(withJSONObject: metadata),
@@ -144,6 +144,7 @@ final class VerificationService: ObservableObject {
                 print("📤 Upload metadata: depth=\(capture.depthCapability ?? "nil"), screen=\(String(describing: capture.screenDetected)), moire=\(String(describing: capture.moireScore))")
                 #endif
             }
+            fields["attestation_payload"] = attestationPayload
             
             // 4. Upload to server (use correct filename and MIME type from actual file)
             let fileName = capture.fileName
@@ -168,6 +169,10 @@ final class VerificationService: ObservableObject {
                 print("⚠️ C2PA: \(warning)")
             }
             #endif
+
+            guard response.capture.verificationStatus == .verified else {
+                throw VerificationError.fromServer(reason: response.failureReason)
+            }
             
             // 5. Update local capture with verification info
             captureStore.updateCaptureStatus(
@@ -192,6 +197,90 @@ final class VerificationService: ObservableObject {
             // Revert status on failure
             captureStore.updateCaptureStatus(id: capture.id, status: .local)
             throw error
+        }
+    }
+
+    private func ensureDeviceEnrollment() async throws -> DeviceInfo {
+        do {
+            return try await performDeviceEnrollment()
+        } catch VerificationError.deviceAttestationFailed {
+            guard !didRetryFreshAppAttestEnrollment else {
+                throw VerificationError.deviceAttestationFailed
+            }
+
+            didRetryFreshAppAttestEnrollment = true
+            AppAttestService.shared.reset()
+
+            return try await performDeviceEnrollment()
+        }
+    }
+
+    private func performDeviceEnrollment() async throws -> DeviceInfo {
+        guard #available(iOS 14.0, *) else {
+            throw VerificationError.deviceAttestationFailed
+        }
+
+        guard AppAttestService.shared.isSupported else {
+            throw VerificationError.deviceAttestationFailed
+        }
+
+        _ = try await deviceService.setupAppAttest()
+        let deviceInfo = deviceService.getDeviceInfo()
+
+        let response: DeviceRegistrationResponse
+        do {
+            response = try await apiClient.request(
+                .registerDevice(deviceInfo: deviceInfo),
+                responseType: DeviceRegistrationResponse.self
+            )
+        } catch {
+            throw VerificationError.deviceRegistrationFailed
+        }
+
+        if let challenge = response.attestChallenge {
+            do {
+                let attestation = try await deviceService.performAttestation(challenge: challenge)
+                _ = try await apiClient.request(
+                    .submitAttestation(
+                        deviceId: deviceInfo.deviceId,
+                        attestation: attestation.base64EncodedString(),
+                        keyId: AppAttestService.shared.keyId ?? ""
+                    ),
+                    responseType: AttestationResponse.self
+                )
+            } catch {
+                throw VerificationError.deviceAttestationFailed
+            }
+        }
+
+        guard AppAttestService.shared.isAttested else {
+            throw VerificationError.deviceAttestationFailed
+        }
+
+        return deviceInfo
+    }
+
+    private func generateRequiredUploadAssertion(metadata: Data) async throws -> Data {
+        guard #available(iOS 14.0, *) else {
+            throw VerificationError.deviceAttestationFailed
+        }
+
+        do {
+            return try await deviceService.generateUploadAssertion(metadata: metadata)
+        } catch {
+            guard !didRetryFreshUploadAssertion else {
+                throw VerificationError.deviceAttestationFailed
+            }
+
+            didRetryFreshUploadAssertion = true
+            AppAttestService.shared.reset()
+            _ = try await ensureDeviceEnrollment()
+
+            do {
+                return try await deviceService.generateUploadAssertion(metadata: metadata)
+            } catch {
+                throw VerificationError.deviceAttestationFailed
+            }
         }
     }
     
@@ -245,11 +334,13 @@ final class VerificationService: ObservableObject {
 private struct VerificationResponse: Codable {
     let capture: CaptureInfo
     let c2pa: C2PAInfo?
+    let failureReason: String?
 
     struct CaptureInfo: Codable {
         let id: String
         let fileHash: String
         let fileUrl: String
+        let verificationStatus: VerificationStatus
     }
 
     struct C2PAInfo: Codable {
@@ -291,6 +382,24 @@ enum VerificationError: LocalizedError {
     case fileTooLarge(Int)
     case uploadFailed(String)
     case hashMismatch
+    case deviceRegistrationFailed
+    case deviceSignatureFailed
+    case deviceAttestationFailed
+
+    static func fromServer(reason: String?) -> VerificationError {
+        switch reason {
+        case "capture_integrity_failed":
+            return .hashMismatch
+        case "device_registration_failed":
+            return .deviceRegistrationFailed
+        case "device_signature_failed":
+            return .deviceSignatureFailed
+        case "device_attestation_failed":
+            return .deviceAttestationFailed
+        default:
+            return .uploadFailed("Verification unsuccessful.")
+        }
+    }
     
     var errorDescription: String? {
         switch self {
@@ -301,9 +410,15 @@ enum VerificationError: LocalizedError {
         case .fileTooLarge(let sizeMB):
             return "File is too large (\(sizeMB)MB). Maximum upload size is 50MB."
         case .uploadFailed(let message):
-            return "Upload failed: \(message)"
+            return message
         case .hashMismatch:
-            return "Verification failed: hash mismatch"
+            return "Capture integrity check failed."
+        case .deviceRegistrationFailed:
+            return "Device registration failed."
+        case .deviceSignatureFailed:
+            return "Device signature failed."
+        case .deviceAttestationFailed:
+            return "Device attestation failed."
         }
     }
 }

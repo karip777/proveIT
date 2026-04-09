@@ -5,19 +5,26 @@ import { createTestApp } from '../helpers/app';
 import { isC2PAEnabled, signAsset } from '../../services/c2pa';
 import { uploadFile, getCaptureFilePath } from '../../lib/storage';
 import { config } from '../../config';
+import { verifyAssertion } from '../../services/appAttest';
+import { buildAndroidUploadRequestHash } from '../../services/playIntegrity';
 
 const app = createTestApp();
 const originalVideoUploadEnabled = config.videoUploadEnabled;
+const originalAppAttestEnabled = config.appAttest.enabled;
+const originalPlayIntegrityEnabled = config.playIntegrity.enabled;
 
 beforeEach(() => {
   jest.clearAllMocks();
   config.videoUploadEnabled = originalVideoUploadEnabled;
+  config.appAttest.enabled = originalAppAttestEnabled;
+  config.playIntegrity.enabled = originalPlayIntegrityEnabled;
   prismaMock.capture.findFirst.mockReset();
   prismaMock.capture.findMany.mockReset();
   prismaMock.capture.count.mockReset();
   prismaMock.capture.create.mockReset();
   prismaMock.capture.delete.mockReset();
   prismaMock.device.findFirst.mockReset();
+  prismaMock.device.update.mockReset();
   prismaMock.verificationLog.createMany.mockReset();
   mockVerifyToken.mockReset();
   mockGetUserProfile.mockReset();
@@ -25,6 +32,9 @@ beforeEach(() => {
   isC2PAEnabledMock.mockReturnValue(false);
   signAssetMock.mockReset();
   uploadFileMock.mockReset();
+  verifyAssertionMock.mockReset();
+  buildAndroidUploadRequestHashMock.mockReset();
+  buildAndroidUploadRequestHashMock.mockReturnValue('android-upload-hash');
   uploadFileMock.mockResolvedValue('captures/test-upload.dat');
   jest.mocked(getCaptureFilePath).mockReset();
   jest.mocked(getCaptureFilePath).mockImplementation((userId: string, captureId: string, extension = 'jpg') => (
@@ -34,6 +44,8 @@ beforeEach(() => {
 
 afterAll(() => {
   config.videoUploadEnabled = originalVideoUploadEnabled;
+  config.appAttest.enabled = originalAppAttestEnabled;
+  config.playIntegrity.enabled = originalPlayIntegrityEnabled;
 });
 
 function makeJpegBuffer(): Buffer {
@@ -63,6 +75,8 @@ function hashBuffer(buf: Buffer): string {
 const isC2PAEnabledMock = jest.mocked(isC2PAEnabled);
 const signAssetMock = jest.mocked(signAsset);
 const uploadFileMock = jest.mocked(uploadFile);
+const verifyAssertionMock = jest.mocked(verifyAssertion);
+const buildAndroidUploadRequestHashMock = jest.mocked(buildAndroidUploadRequestHash);
 
 // ── POST /api/v1/captures ───────────────────────────────────────
 
@@ -245,6 +259,88 @@ describe('POST /api/v1/captures', () => {
     expect(getCaptureFilePath).toHaveBeenCalledWith(userId, expect.any(String), 'mov');
   });
 
+  it('verifies ios app attest against attestation_payload when provided', async () => {
+    const { userId } = mockAuthenticatedUser();
+    const jpegBuf = makeJpegBuffer();
+    const hash = hashBuffer(jpegBuf);
+    const now = new Date();
+    config.appAttest.enabled = true;
+    const attestationPayload = JSON.stringify({
+      captured_at: now.toISOString(),
+      client_hash: hash,
+      device_id: 'ios-device-1',
+    });
+
+    prismaMock.device.findFirst.mockResolvedValue({
+      id: 'device-ios',
+      platform: 'ios',
+      publicKey: null,
+      attested: true,
+      attestPublicKey: 'attested-public-key',
+      attestCounter: 3,
+    });
+    verifyAssertionMock.mockReturnValue({ valid: true, newCounter: 4, detail: 'Assertion verified (counter=4)' });
+    prismaMock.device.update.mockResolvedValue({
+      id: 'device-ios',
+      userId,
+      deviceId: 'ios-device-1',
+      platform: 'ios',
+      deviceName: 'iPhone',
+      deviceModel: 'iPhone17,2',
+      osVersion: '18.0',
+      appVersion: '1.0',
+      buildNumber: '1',
+      publicKey: null,
+      attestKeyId: 'key-id',
+      attestPublicKey: 'attested-public-key',
+      attestCounter: 4,
+      attested: true,
+      registeredAt: now,
+      lastActiveAt: now,
+    });
+    prismaMock.capture.create.mockResolvedValue({
+      id: 'cap-ios-attest',
+      userId,
+      filePath: 'captures/user-1/cap-ios-attest.jpg',
+      fileHash: hash,
+      fileSize: jpegBuf.length,
+      mimeType: 'image/jpeg',
+      capturedAt: now,
+      uploadedAt: now,
+      verified: false,
+      verificationStatus: 'FAILED',
+      latitude: null,
+      longitude: null,
+      deviceId: 'device-ios',
+      device: null,
+    });
+    prismaMock.verificationLog.createMany.mockResolvedValue({ count: 1 });
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', jpegBuf, {
+        filename: 'test.jpg',
+        contentType: 'image/jpeg',
+      })
+      .field('metadata', JSON.stringify({
+        captured_at: now.toISOString(),
+        client_hash: hash,
+        device_id: 'ios-device-1',
+        app_attest_assertion: 'assertion',
+      }))
+      .field('attestation_payload', attestationPayload);
+
+    expect(res.status).toBe(201);
+    expect(verifyAssertionMock).toHaveBeenCalledWith(
+      'assertion',
+      Buffer.from(attestationPayload, 'utf8'),
+      'attested-public-key',
+      expect.any(String),
+      3,
+    );
+  });
+
   it('rejects mp4 uploads from ios devices', async () => {
     mockAuthenticatedUser();
     const mp4Buf = makeMp4Buffer();
@@ -323,6 +419,63 @@ describe('POST /api/v1/captures', () => {
 
     expect(res.status).toBe(201);
     expect(getCaptureFilePath).toHaveBeenCalledWith(userId, expect.any(String), 'mp4');
+  });
+
+  it('verifies android request integrity against attestation_payload when provided', async () => {
+    mockAuthenticatedUser();
+    const jpegBuf = makeJpegBuffer();
+    const hash = hashBuffer(jpegBuf);
+    const now = new Date();
+    config.playIntegrity.enabled = true;
+    const attestationPayload = JSON.stringify({
+      captured_at: now.toISOString(),
+      client_hash: hash,
+      device_id: 'android-device-1',
+    });
+
+    prismaMock.device.findFirst.mockResolvedValue({
+      id: 'device-android',
+      platform: 'android',
+      publicKey: null,
+      attested: true,
+      attestPublicKey: null,
+      attestCounter: 0,
+    });
+    prismaMock.capture.create.mockResolvedValue({
+      id: 'cap-android-attest',
+      userId: 'user-1',
+      filePath: 'captures/user-1/cap-android-attest.jpg',
+      fileHash: hash,
+      fileSize: jpegBuf.length,
+      mimeType: 'image/jpeg',
+      capturedAt: now,
+      uploadedAt: now,
+      verified: false,
+      verificationStatus: 'FAILED',
+      latitude: null,
+      longitude: null,
+      deviceId: 'device-android',
+      device: null,
+    });
+    prismaMock.verificationLog.createMany.mockResolvedValue({ count: 1 });
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', jpegBuf, {
+        filename: 'test.jpg',
+        contentType: 'image/jpeg',
+      })
+      .field('metadata', JSON.stringify({
+        captured_at: now.toISOString(),
+        client_hash: hash,
+        device_id: 'android-device-1',
+        play_integrity_token: 'token',
+      }))
+      .field('attestation_payload', attestationPayload);
+
+    expect(res.status).toBe(201);
+    expect(buildAndroidUploadRequestHashMock).toHaveBeenCalledWith(attestationPayload);
   });
 
   it('signs verified video uploads with C2PA and preserves the original file for hash-matching downloads', async () => {

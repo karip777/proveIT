@@ -192,7 +192,7 @@ describe('GET /api/v1/verify/:id', () => {
     expect(res.body.trust.equivalent_to_native).toBe(false);
   });
 
-  it('treats pending captures as verified in the public verification experience', async () => {
+  it('treats pending captures as not yet verified in the public verification experience', async () => {
     prismaMock.capture.findUnique.mockResolvedValue(
       mockCapture({
         verified: true,
@@ -203,7 +203,7 @@ describe('GET /api/v1/verify/:id', () => {
     const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
 
     expect(res.status).toBe(200);
-    expect(res.body.verified).toBe(true);
+    expect(res.body.verified).toBe(false);
     expect(res.body.verification_status).toBe('pending');
   });
 });

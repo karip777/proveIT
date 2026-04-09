@@ -296,7 +296,7 @@ struct LocalCaptureDetailView: View {
             } message: {
                 Text("This \(currentCapture?.isVideo == true ? "video" : "photo") will be permanently deleted from your device.")
             }
-            .alert("Verification Failed", isPresented: $showingError) {
+            .alert("Verification unsuccessful", isPresented: $showingError) {
                 Button("OK") {}
             } message: {
                 Text(verificationError ?? "Unknown error")

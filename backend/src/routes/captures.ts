@@ -15,7 +15,12 @@ import { verifyAssertion } from '../services/appAttest';
 import { uniqueThreeWordCode } from '../lib/hashWordMapper';
 import { blockchainService } from '../services/blockchain';
 import { computePerceptualHash } from '../services/imageFingerprint';
+import {
+  buildAndroidUploadRequestHash,
+  verifyPlayIntegrityToken,
+} from '../services/playIntegrity';
 import { deriveTrustTierFromEvidence, deriveTrustTierFromSignals, toPublicTrustTier, TrustCheck } from '../lib/trustTier';
+import { deriveFailureReasonFromChecks } from '../lib/verificationFailure';
 import {
   ALLOWED_CAPTURE_MIME_TYPES,
   getAllowedNativeCaptureMimeTypes,
@@ -39,6 +44,7 @@ const captureMetadataSchema = z.object({
   signed_metadata: z.string().max(8192).optional(),
   show_attribution: z.union([z.boolean(), z.literal('true'), z.literal('false')]).optional(),
   app_attest_assertion: z.string().max(16384).optional(),
+  play_integrity_token: z.string().max(16384).optional(),
   media_type: z.string().max(32).optional(),
   duration: z.coerce.number().nonnegative().optional(),
   depth_capability: z.enum(['lidar', 'stereo', 'none']).optional(),
@@ -132,6 +138,7 @@ function validateMagicBytes(buffer: Buffer, claimedMime: string): boolean {
   return false;
 }
 
+
 // Multer config for file uploads (photos and videos)
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -176,6 +183,7 @@ interface CaptureRecord {
 
 async function formatCapture(capture: CaptureRecord, displayUrl?: string) {
   const verified = capture.verificationStatus === 'VERIFIED';
+  const failureReason = deriveFailureReasonFromChecks(capture.verificationLog ?? []);
   const trustTier = deriveTrustTierFromEvidence({
     verificationStatus: capture.verificationStatus,
     signatureAlgorithm: capture.signatureAlgorithm,
@@ -193,6 +201,7 @@ async function formatCapture(capture: CaptureRecord, displayUrl?: string) {
     uploaded_at: capture.uploadedAt.toISOString(),
     verified,
     verification_status: capture.verificationStatus.toLowerCase(),
+    failure_reason: failureReason,
     latitude: capture.latitude,
     longitude: capture.longitude,
     device_id: capture.deviceId,
@@ -259,6 +268,11 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     let moireScore: number | null = null;
     let moireDetected: boolean | null = null;
     let screenDetected: boolean | null = null;
+    let playIntegrityToken: string | null = null;
+    const metadataRawString = typeof req.body.metadata === 'string' ? req.body.metadata : '';
+    const attestationPayloadString = typeof req.body.attestation_payload === 'string'
+      ? req.body.attestation_payload
+      : metadataRawString;
     
     if (req.body.metadata) {
       let rawMetadata: unknown;
@@ -310,6 +324,22 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         : metadata.screen_detected === false || metadata.screen_detected === 'false'
           ? false
           : null;
+      playIntegrityToken = metadata.play_integrity_token ?? null;
+      depthCapability = metadata.depth_capability ?? null;
+      depthVariance = metadata.depth_variance ?? null;
+      flatSurfaceRatio = metadata.flat_surface_ratio ?? null;
+      moireScore = metadata.moire_score ?? null;
+      moireDetected = metadata.moire_detected === true || metadata.moire_detected === 'true'
+        ? true
+        : metadata.moire_detected === false || metadata.moire_detected === 'false'
+          ? false
+          : null;
+      screenDetected = metadata.screen_detected === true || metadata.screen_detected === 'true'
+        ? true
+        : metadata.screen_detected === false || metadata.screen_detected === 'false'
+          ? false
+          : null;
+      playIntegrityToken = metadata.play_integrity_token ?? null;
     }
     
     // Calculate SHA-256 hash of the file
@@ -343,7 +373,15 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       throw new ApiError(422, 'Hash mismatch: file integrity check failed');
     }
 
-    // Look up device once for both signature verification and App Attest
+    const nativeVerificationAttempted = !!(
+      clientDeviceId
+      || clientSignature
+      || signedMetadataRaw
+      || appAttestAssertion
+      || playIntegrityToken
+    );
+
+    // Look up device once for both signature verification and request-bound attestation
     const deviceRecord = (clientDeviceId)
       ? await prisma.device.findFirst({
           where: { userId, deviceId: clientDeviceId },
@@ -358,6 +396,17 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         })
       : null;
     const devicePlatform = deviceRecord?.platform?.toLowerCase() ?? null;
+    const deviceRegistrationValid = !nativeVerificationAttempted || !!deviceRecord;
+
+    if (nativeVerificationAttempted) {
+      checks.push({
+        name: 'device_registration',
+        passed: deviceRegistrationValid,
+        detail: deviceRegistrationValid
+          ? 'Registered device found for this user'
+          : 'Device is not registered to this user',
+      });
+    }
 
     if (devicePlatform && !isAllowedNativeCaptureMimeType(devicePlatform, normalizedMimeType)) {
       const allowedMimeTypes = getAllowedNativeCaptureMimeTypes(devicePlatform);
@@ -432,12 +481,13 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       checks.push({ name: 'device_signature', passed: false, detail: 'No signature provided by client' });
     }
 
-    // Check 3: App Attest assertion (proves request came from genuine app on real device)
+    // Check 3: Platform attestation (required for native mobile verification)
     let attestAssertionValid = false;
-    if (config.appAttest.enabled && appAttestAssertion && clientDeviceId) {
-      if (deviceRecord?.attested && deviceRecord.attestPublicKey) {
+    let attestationFailureDetail = 'App Attest assertion failed or device not attested';
+    if (nativeVerificationAttempted && devicePlatform === 'ios') {
+      if (config.appAttest.enabled && appAttestAssertion && deviceRecord?.attested && deviceRecord.attestPublicKey) {
         try {
-          const clientData = Buffer.from(req.body.metadata || '', 'utf8');
+          const clientData = Buffer.from(attestationPayloadString, 'utf8');
           const result = verifyAssertion(
             appAttestAssertion,
             clientData,
@@ -446,30 +496,56 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
             deviceRecord.attestCounter,
           );
           attestAssertionValid = result.valid;
+          attestationFailureDetail = result.detail;
           if (result.valid) {
             await prisma.device.update({
               where: { id: deviceRecord.id },
               data: { attestCounter: result.newCounter },
             });
           }
-        } catch {
+        } catch (error) {
           attestAssertionValid = false;
+          attestationFailureDetail = error instanceof Error
+            ? error.message
+            : 'Unknown App Attest assertion verification error';
         }
       }
 
       checks.push({
         name: 'app_attest',
         passed: attestAssertionValid,
-        detail: attestAssertionValid
-          ? 'App Attest assertion verified — request from genuine device'
-          : 'App Attest assertion failed or device not attested',
+        detail: attestationFailureDetail,
       });
-    } else if (config.appAttest.enabled) {
+    } else if (nativeVerificationAttempted && devicePlatform === 'android') {
+      const enrollmentValid = !!deviceRecord?.attested;
       checks.push({
-        name: 'app_attest',
-        passed: false,
-        detail: 'No App Attest assertion provided',
+        name: 'play_integrity_enrollment',
+        passed: enrollmentValid,
+        detail: enrollmentValid
+          ? 'Play Integrity enrollment verified for device'
+          : 'Device has not completed Play Integrity enrollment',
       });
+
+      if (config.playIntegrity.enabled && playIntegrityToken && enrollmentValid) {
+        const result = await verifyPlayIntegrityToken({
+          integrityToken: playIntegrityToken,
+          expectedRequestHash: buildAndroidUploadRequestHash(attestationPayloadString),
+        });
+        attestAssertionValid = result.valid;
+        checks.push({
+          name: 'play_integrity',
+          passed: result.valid,
+          detail: result.detail,
+        });
+      } else {
+        checks.push({
+          name: 'play_integrity',
+          passed: false,
+          detail: playIntegrityToken
+            ? 'Play Integrity is not enabled on the server'
+            : 'No Play Integrity token provided',
+        });
+      }
     }
 
     // Determine verification status:
@@ -477,9 +553,18 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     //  FAILED   — hash mismatch or an attempted signature proof was invalid
     //  PENDING  — reserved for truly incomplete processing paths
     const signatureAttempted = !!(clientSignature && clientDeviceId && signedMetadataRaw);
-    const signatureFailed = signatureAttempted && !signatureValid;
-    const verificationStatus = !hashMatch || signatureFailed ? 'FAILED' : 'VERIFIED';
+    const signatureRequiredForNative = nativeVerificationAttempted;
+    const signatureFailed = signatureRequiredForNative
+      ? !signatureAttempted || !signatureValid
+      : signatureAttempted && !signatureValid;
+    const attestationFailed = nativeVerificationAttempted && !attestAssertionValid;
+    const verificationStatus = !hashMatch
+      ? 'FAILED'
+      : (!deviceRegistrationValid || signatureFailed || attestationFailed ? 'FAILED' : 'VERIFIED');
     const verified = verificationStatus === 'VERIFIED';
+    const failureReason = verificationStatus === 'FAILED'
+      ? deriveFailureReasonFromChecks(checks)
+      : null;
     const trustTier = deriveTrustTierFromSignals({
       verificationStatus,
       hasValidSignature: signatureValid,
@@ -695,9 +780,14 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
 
     res.status(201).json({
       capture: await formatCapture(capture as CaptureRecord),
+      verification_status: verificationStatus.toLowerCase(),
+      failure_reason: failureReason,
+      verification_checks: checks.map((c) => ({ name: c.name, passed: c.passed })),
       verification_result: {
         passed: verified,
         checks: checks.map((c) => ({ name: c.name, passed: c.passed })),
+        failure_reason: failureReason,
+        failure_reasons: failureReason ? [failureReason] : [],
       },
       trust: toPublicTrustTier(trustTier),
       c2pa: c2paEnabled ? {

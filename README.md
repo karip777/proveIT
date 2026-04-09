@@ -97,13 +97,34 @@ Optional signing overrides:
 
 By default the iOS app target uses the shared bundle identifier `ltd.proveitapp.ios`, defined in `ios/ProveIT IOS/Config.xcconfig`, for both Debug and Release. If your local signing setup needs a personal development bundle ID, create `ios/ProveIT IOS/Secrets.xcconfig` from `Secrets.xcconfig.example` and set `PROVEIT_BUNDLE_IDENTIFIER` and, if needed, `PROVEIT_DEVELOPMENT_TEAM` there. `Secrets.xcconfig` is git-ignored; leave it unset for archives you intend to distribute with the shared App Store bundle ID.
 
+The repo also owns the App Attest entitlement defaults so local device testing does not require extra Xcode capability churn:
+
+1. Debug/device builds use the App Attest `development` environment
+2. Release/App Store builds use the App Attest `production` environment
+
+Team ID and bundle ID overrides continue to work through `Secrets.xcconfig`.
+
+Real-phone App Attest notes:
+
+- App Attest validation requires a physical iPhone.
+- `./scripts/ios-dev-up.sh` now mirrors the effective iOS team/bundle into backend `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` for the current local session.
+- If you start the backend manually instead of `./scripts/ios-dev-up.sh`, backend App Attest identity can still differ from the signed iOS app identity.
+- After any App ID change, delete the app from the phone and reinstall.
+- If one specific Apple App ID starts failing in the DeviceCheck/App Attest step with stale/corrupted App UUID behavior, reset that App ID in Apple Developer:
+  1. Uncheck `App Attest` and `App Attest Opt-In`
+  2. Wait 5 minutes
+  3. Re-enable both
+  4. Wait another 5 minutes
+  5. Reinstall and test again
+
 What the wrapper does:
 
 1. Ensures local HTTPS certs exist using `mkcert`
 2. Starts the backend with `npm run dev:https`
 3. Opens a Cloudflare quick tunnel to `https://localhost:3000` and prints the public/API URLs in a highlighted terminal box
-4. Writes `ios/ProveIT IOS/Secrets.xcconfig` with the active `API_BASE_URL`
-5. Keeps the backend and tunnel running until you press `Ctrl-C`
+4. Starts the backend with matching local `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` overrides for App Attest
+5. Writes `ios/ProveIT IOS/Secrets.xcconfig` with the active `API_BASE_URL`
+6. Keeps the backend and tunnel running until you press `Ctrl-C`
 
 This flow hard-fails on insecure URLs because physical-device iOS development requires an HTTPS backend path. The script will not write an insecure `API_BASE_URL`.
 The iOS app only honors the generated `API_BASE_URL` override in Debug builds; Release/App Store builds use the production API at [proveit-app.com](https://proveit-app.com).
@@ -160,6 +181,8 @@ What the wrapper does:
 The debug Android app reads its local API base URL from `android/local.properties` first, then from the `PROVEIT_ANDROID_API_BASE_URL` environment variable, and finally falls back to `http://10.0.2.2:3000/api/v1`.
 
 The debug Android app also reads a separate website/share base URL from `proveit.appBaseUrl` or `PROVEIT_ANDROID_APP_BASE_URL`. The default is `https://proveit-app.com` so Android debug shares match iOS. If you explicitly want share links to follow a local or tunnel-backed website instead, pass `--app-base-url`.
+
+Strict Android verification also requires a Play Integrity cloud project number at build time. Provide it via `android/local.properties` as `proveit.playIntegrityCloudProjectNumber=...` or via `PROVEIT_ANDROID_PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER`.
 
 ### 6. Start the Android developer workflow
 
@@ -219,6 +242,12 @@ See `backend/.env.example` for all available configuration. Key variables:
 | `SUPABASE_URL` | Your Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key (server-side only) |
 | `DATABASE_URL` | Pooled Prisma connection string |
+| `APP_ATTEST_ENABLED` | Require App Attest for strict iOS verification |
+| `PLAY_INTEGRITY_ENABLED` | Require Play Integrity for strict Android verification |
+| `ANDROID_APP_PACKAGE_NAME` | Android package name used for Play Integrity decoding |
+| `PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` | Google Cloud project number for Play Integrity |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL` | Service account email used to decode Play Integrity tokens |
+| `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account private key for Play Integrity decoding |
 | `C2PA_ENABLED` | Enable C2PA content credential signing |
 | `BLOCKCHAIN_ENABLED` | Enable Base L2 hash registration |
 

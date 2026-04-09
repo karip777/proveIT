@@ -32,7 +32,7 @@ struct PublicVerification: Codable, Equatable {
     let trust: PublicTrustInfo?
 
     var displayVerified: Bool {
-        verified || verificationStatus == .pending
+        verified
     }
 
     var mediaTypeLabel: String {

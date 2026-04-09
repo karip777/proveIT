@@ -86,7 +86,7 @@ export function deriveTrustTierFromChecks(
 ): TrustTier {
   const hasAttestation = checks.some((c) => {
     const checkName = (c.checkName || c.name || c.check || '').toLowerCase();
-    return checkName === 'app_attest' && c.passed;
+    return ['app_attest', 'play_integrity'].includes(checkName) && c.passed;
   });
 
   const hasSignature = checks.some((c) => {
