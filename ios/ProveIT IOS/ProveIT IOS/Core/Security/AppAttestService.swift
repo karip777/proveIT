@@ -1,6 +1,7 @@
 import Foundation
 import DeviceCheck
 import CryptoKit
+import OSLog
 
 /// Manages Apple App Attest: key generation, attestation, and per-request assertions.
 /// Ensures each API call provably originates from the genuine ProveIT app on a real Apple device.
@@ -11,6 +12,10 @@ final class AppAttestService {
     
     private let keychain = KeychainService.shared
     private let attestService = DCAppAttestService.shared
+    private let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "ltd.proveitapp.ios",
+        category: "appattest"
+    )
     
     private static let keyIdKey = "app_attest_key_id"
     private static let attestedKey = "app_attest_completed"
@@ -40,10 +45,13 @@ final class AppAttestService {
         guard isSupported else { throw AttestError.notSupported }
 
         do {
+            logger.info("generate_key_start")
             let newKeyId = try await attestService.generateKey()
             try keychain.save(newKeyId, forKey: Self.keyIdKey)
+            logger.info("generate_key_success keyIdLength=\(newKeyId.count, privacy: .public)")
             return newKeyId
         } catch {
+            logger.error("generate_key_failed error=\(Self.describe(error), privacy: .public)")
             throw AttestError.attestationFailed(Self.describe(error))
         }
     }
@@ -65,13 +73,18 @@ final class AppAttestService {
         let clientDataHash = Data(SHA256.hash(data: challengeData))
         
         do {
+            logger.info(
+                "attest_key_start keyPresent=\(storedKeyId.isEmpty == false, privacy: .public) challengeLength=\(challenge.count, privacy: .public)"
+            )
             let attestation = try await attestService.attestKey(storedKeyId, clientDataHash: clientDataHash)
 
             // Mark attestation as complete locally
             try keychain.save("true", forKey: Self.attestedKey)
+            logger.info("attest_key_success attestationBytes=\(attestation.count, privacy: .public)")
 
             return attestation
         } catch {
+            logger.error("attest_key_failed error=\(Self.describe(error), privacy: .public)")
             throw AttestError.attestationFailed(Self.describe(error))
         }
     }
@@ -94,8 +107,12 @@ final class AppAttestService {
         
         let clientDataHash = Data(SHA256.hash(data: payload))
         do {
-            return try await attestService.generateAssertion(storedKeyId, clientDataHash: clientDataHash)
+            logger.info("generate_assertion_start payloadBytes=\(payload.count, privacy: .public)")
+            let assertion = try await attestService.generateAssertion(storedKeyId, clientDataHash: clientDataHash)
+            logger.info("generate_assertion_success assertionBytes=\(assertion.count, privacy: .public)")
+            return assertion
         } catch {
+            logger.error("generate_assertion_failed error=\(Self.describe(error), privacy: .public)")
             throw AttestError.assertionFailed(Self.describe(error))
         }
     }
@@ -104,6 +121,7 @@ final class AppAttestService {
     
     /// Clear stored attestation state (e.g., when logging out or switching accounts).
     func reset() {
+        logger.info("reset_local_attest_state")
         try? keychain.delete(forKey: Self.keyIdKey)
         try? keychain.delete(forKey: Self.attestedKey)
     }
