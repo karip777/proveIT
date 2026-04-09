@@ -10,11 +10,13 @@ import { buildAndroidUploadRequestHash } from '../../services/playIntegrity';
 
 const app = createTestApp();
 const originalVideoUploadEnabled = config.videoUploadEnabled;
+const originalAppAttestEnabled = config.appAttest.enabled;
 const originalPlayIntegrityEnabled = config.playIntegrity.enabled;
 
 beforeEach(() => {
   jest.clearAllMocks();
   config.videoUploadEnabled = originalVideoUploadEnabled;
+  config.appAttest.enabled = originalAppAttestEnabled;
   config.playIntegrity.enabled = originalPlayIntegrityEnabled;
   prismaMock.capture.findFirst.mockReset();
   prismaMock.capture.findMany.mockReset();
@@ -42,6 +44,7 @@ beforeEach(() => {
 
 afterAll(() => {
   config.videoUploadEnabled = originalVideoUploadEnabled;
+  config.appAttest.enabled = originalAppAttestEnabled;
   config.playIntegrity.enabled = originalPlayIntegrityEnabled;
 });
 
@@ -261,6 +264,7 @@ describe('POST /api/v1/captures', () => {
     const jpegBuf = makeJpegBuffer();
     const hash = hashBuffer(jpegBuf);
     const now = new Date();
+    config.appAttest.enabled = true;
     const attestationPayload = JSON.stringify({
       captured_at: now.toISOString(),
       client_hash: hash,
