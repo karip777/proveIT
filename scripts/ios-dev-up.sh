@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
 IOS_DIR="$ROOT_DIR/ios/ProveIT IOS"
+CONFIG_XCCONFIG="$IOS_DIR/Config.xcconfig"
 SECRETS_XCCONFIG="$IOS_DIR/Secrets.xcconfig"
 CERT_FILE="$BACKEND_DIR/certs/local-https/dev-cert.pem"
 KEY_FILE="$BACKEND_DIR/certs/local-https/dev-key.pem"
@@ -52,13 +53,29 @@ require_command() {
   fi
 }
 
-read_existing_setting() {
-  local key="$1"
-  if [[ ! -f "$SECRETS_XCCONFIG" ]]; then
+read_xcconfig_setting() {
+  local file_path="$1"
+  local key="$2"
+  if [[ ! -f "$file_path" ]]; then
     return 0
   fi
 
-  sed -n "s/^${key}[[:space:]]*=[[:space:]]*//p" "$SECRETS_XCCONFIG" | tail -n 1
+  sed -n "s/^${key}[[:space:]]*=[[:space:]]*//p" "$file_path" | tail -n 1
+}
+
+read_effective_setting() {
+  local key="$1"
+  local secrets_value=""
+  local config_value=""
+
+  secrets_value="$(read_xcconfig_setting "$SECRETS_XCCONFIG" "$key")"
+  if [[ -n "$secrets_value" ]]; then
+    printf '%s\n' "$secrets_value"
+    return 0
+  fi
+
+  config_value="$(read_xcconfig_setting "$CONFIG_XCCONFIG" "$key")"
+  printf '%s\n' "$config_value"
 }
 
 escape_xcconfig_value() {
@@ -294,11 +311,17 @@ TMP_DIR="$(mktemp -d)"
 BACKEND_LOG="$TMP_DIR/backend.log"
 TUNNEL_LOG="$TMP_DIR/tunnel.log"
 
-TEAM_ID="${TEAM_ID_OVERRIDE:-$(read_existing_setting PROVEIT_DEVELOPMENT_TEAM)}"
-BUNDLE_ID="${BUNDLE_ID_OVERRIDE:-$(read_existing_setting PROVEIT_BUNDLE_IDENTIFIER)}"
+TEAM_ID="${TEAM_ID_OVERRIDE:-$(read_effective_setting PROVEIT_DEVELOPMENT_TEAM)}"
+BUNDLE_ID="${BUNDLE_ID_OVERRIDE:-$(read_effective_setting PROVEIT_BUNDLE_IDENTIFIER)}"
 
 echo "Starting backend HTTPS dev server..."
-(cd "$BACKEND_DIR" && PORT="$BACKEND_PORT" npm run dev:https) >"$BACKEND_LOG" 2>&1 &
+(
+  cd "$BACKEND_DIR" &&
+  PORT="$BACKEND_PORT" \
+  APPLE_TEAM_ID="$TEAM_ID" \
+  APPLE_BUNDLE_ID="$BUNDLE_ID" \
+  npm run dev:https
+) >"$BACKEND_LOG" 2>&1 &
 BACKEND_PID="$!"
 
 wait_for_backend
@@ -321,9 +344,11 @@ echo "Active API URL: $API_BASE_URL"
 echo "Wrote local config: $SECRETS_XCCONFIG"
 if [[ -n "$TEAM_ID" ]]; then
   echo "Development team: $TEAM_ID"
+  echo "Backend App Attest team: $TEAM_ID"
 fi
 if [[ -n "$BUNDLE_ID" ]]; then
   echo "Bundle identifier: $BUNDLE_ID"
+  echo "Backend App Attest bundle: $BUNDLE_ID"
 fi
 echo
 echo "Next steps:"

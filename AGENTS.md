@@ -22,7 +22,9 @@ Notes:
 - The iOS app only honors the generated `API_BASE_URL` override in Debug builds; Release/App Store builds use the production API.
 - Shared verify links still resolve at `https://proveit-app.com/verify/{id}`.
 - Real App Attest validation requires a physical iPhone.
-- If you change the iOS bundle ID/App ID, also update backend `APPLE_TEAM_ID` and `APPLE_BUNDLE_ID`, delete the app from the phone, and reinstall.
+- `ios-dev-up.sh` mirrors the effective iOS team/bundle into backend `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` for the current local session.
+- Manual backend starts can still drift from the signed iOS app identity.
+- If you change the iOS bundle ID/App ID, delete the app from the phone and reinstall.
 - If a specific Apple App ID starts failing at the DeviceCheck/App Attest step with stale/corrupted App UUID behavior, reset that App ID in Apple Developer by unchecking `App Attest` and `App Attest Opt-In`, wait 5 minutes, re-enable both, then wait another 5 minutes before reinstalling and testing.
 
 ### Android

@@ -107,7 +107,8 @@ Team ID and bundle ID overrides continue to work through `Secrets.xcconfig`.
 Real-phone App Attest notes:
 
 - App Attest validation requires a physical iPhone.
-- If you switch bundle IDs/App IDs, keep `PROVEIT_DEVELOPMENT_TEAM` / `PROVEIT_BUNDLE_IDENTIFIER` aligned with backend `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID`.
+- `./scripts/ios-dev-up.sh` now mirrors the effective iOS team/bundle into backend `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` for the current local session.
+- If you start the backend manually instead of `./scripts/ios-dev-up.sh`, backend App Attest identity can still differ from the signed iOS app identity.
 - After any App ID change, delete the app from the phone and reinstall.
 - If one specific Apple App ID starts failing in the DeviceCheck/App Attest step with stale/corrupted App UUID behavior, reset that App ID in Apple Developer:
   1. Uncheck `App Attest` and `App Attest Opt-In`
@@ -121,8 +122,9 @@ What the wrapper does:
 1. Ensures local HTTPS certs exist using `mkcert`
 2. Starts the backend with `npm run dev:https`
 3. Opens a Cloudflare quick tunnel to `https://localhost:3000` and prints the public/API URLs in a highlighted terminal box
-4. Writes `ios/ProveIT IOS/Secrets.xcconfig` with the active `API_BASE_URL`
-5. Keeps the backend and tunnel running until you press `Ctrl-C`
+4. Starts the backend with matching local `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` overrides for App Attest
+5. Writes `ios/ProveIT IOS/Secrets.xcconfig` with the active `API_BASE_URL`
+6. Keeps the backend and tunnel running until you press `Ctrl-C`
 
 This flow hard-fails on insecure URLs because physical-device iOS development requires an HTTPS backend path. The script will not write an insecure `API_BASE_URL`.
 The iOS app only honors the generated `API_BASE_URL` override in Debug builds; Release/App Store builds use the production API at [proveit-app.com](https://proveit-app.com).
