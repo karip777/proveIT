@@ -231,6 +231,7 @@ struct LocalCaptureDetailView: View {
     @State private var showSuccessToast = false
     @State private var c2paWarning: String?
     @State private var showAttribution = false
+    @State private var showCopiedToast = false
     
     init(initialCaptureId: String, captures: [LocalCapture]) {
         self.initialCaptureId = initialCaptureId
@@ -439,9 +440,21 @@ extension LocalCaptureDetailView {
                         .foregroundColor(.white)
                     
                     if let capture = currentCapture, let wordCode = verificationService.getWordCode(for: capture) {
-                        Text(wordCode)
-                            .font(.caption.weight(.bold))
-                            .foregroundColor(.white)
+                        Button {
+                            UIPasteboard.general.string = wordCode
+                            let feedback = UINotificationFeedbackGenerator()
+                            feedback.notificationOccurred(.success)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(wordCode)
+                                    .font(.caption.weight(.bold))
+                                    .foregroundColor(.white)
+                                Image(systemName: "doc.on.doc")
+                                    .font(.system(size: 9))
+                                    .foregroundColor(.white.opacity(0.7))
+                            }
+                        }
+                        .buttonStyle(.plain)
                     } else {
                         Text("Your capture is now verified and ready to share.")
                             .font(.caption)
@@ -478,31 +491,51 @@ extension LocalCaptureDetailView {
     // MARK: - Verified Banner
     
     var verifiedBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "checkmark.seal.fill")
-                .foregroundColor(.white)
-                .font(.title3)
-            
-            VStack(alignment: .leading, spacing: 2) {
-                if let capture = currentCapture, let wordCode = verificationService.getWordCode(for: capture) {
-                    Text(wordCode)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundColor(.white)
-                } else {
-                    Text("Verified")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(.white)
+        let wordCode: String? = {
+            guard let capture = currentCapture else { return nil }
+            return verificationService.getWordCode(for: capture)
+        }()
+        
+        return Button {
+            if let code = wordCode {
+                UIPasteboard.general.string = code
+                showCopiedToast = true
+                let feedback = UINotificationFeedbackGenerator()
+                feedback.notificationOccurred(.success)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    withAnimation { showCopiedToast = false }
                 }
-                Text("Cryptographically verified by ProveIT")
-                    .font(.caption)
-                    .foregroundColor(.white.opacity(0.9))
             }
-            
-            Spacer()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.seal.fill")
+                    .foregroundColor(.white)
+                    .font(.title3)
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(wordCode ?? "Verified")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(.white)
+                        
+                        if wordCode != nil {
+                            Image(systemName: showCopiedToast ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 11))
+                                .foregroundColor(.white.opacity(0.8))
+                        }
+                    }
+                    Text(showCopiedToast ? "Copied to clipboard!" : "Cryptographically verified by ProveIT")
+                        .font(.caption)
+                        .foregroundColor(.white.opacity(0.9))
+                }
+                
+                Spacer()
+            }
+            .padding(12)
+            .background(Color.green)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
         }
-        .padding(12)
-        .background(Color.green)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .buttonStyle(.plain)
     }
     
     // MARK: - Compact Metadata Row

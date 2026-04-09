@@ -19,122 +19,28 @@ struct CameraView: View {
     @State private var exposureDragOffset: CGFloat = 0
     @State private var galleryThumbnail: UIImage?
     
+    @State private var isLandscape = UIDevice.current.orientation.isLandscape
+    
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             
-            VStack(spacing: 0) {
-                // Compact top bar
-                topControlBar
-                    .frame(height: 50)
-                
-                // Camera preview — fills all remaining space
-                GeometryReader { previewGeo in
-                    ZStack {
-                        CameraPreviewView(
-                            session: cameraManager.captureSession,
-                            onTapFocus: { devicePoint, viewPoint in
-                                Self.focusFeedback.impactOccurred()
-                                cameraManager.focus(at: devicePoint, viewPoint: viewPoint)
-                                showExposureSlider = true
-                                exposureDragOffset = 0
-                            }
-                        )
-                        .clipped()
-                        .gesture(pinchToZoomGesture)
-                        
-                        // Focus indicator + exposure drag zone
-                        if let vp = cameraManager.focusViewPoint {
-                            let posX = vp.x * previewGeo.size.width
-                            let posY = vp.y * previewGeo.size.height
-                            
-                            FocusIndicatorView(
-                                exposureOffset: cameraManager.exposureOffset,
-                                showSlider: showExposureSlider
-                            )
-                            .position(x: posX, y: posY)
-                            .allowsHitTesting(false)
-                            .transition(.opacity)
-                            .animation(.easeOut(duration: 0.15), value: cameraManager.focusViewPoint != nil)
-                            
-                            Color.clear
-                                .contentShape(Rectangle())
-                                .frame(width: 160, height: previewGeo.size.height * 0.6)
-                                .position(x: posX, y: posY)
-                                .gesture(
-                                    DragGesture(minimumDistance: 4)
-                                        .onChanged { value in
-                                            showExposureSlider = true
-                                            let delta = Float(-value.translation.height / 150)
-                                            cameraManager.adjustExposure(by: delta)
-                                        }
-                                        .onEnded { _ in
-                                            cameraManager.finishExposureAdjustment()
-                                        }
-                                )
-                        }
-                        
-                        // Recording indicator at top of preview
-                        if cameraManager.isRecording {
-                            VStack {
-                                recordingIndicator
-                                    .padding(.top, 16)
-                                Spacer()
-                            }
-                        }
-                        
-                        // Screen detection warning at bottom of preview
-                        if let analysis = cameraManager.lastSceneAnalysis, analysis.screenDetected {
-                            VStack {
-                                Spacer()
-                                HStack(spacing: 8) {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                        .foregroundColor(.black)
-                                    Text("Screen detected — capture may be flagged")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundColor(.black)
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
-                                .background(Color.yellow.opacity(0.95))
-                                .cornerRadius(10)
-                                .padding(.bottom, 8)
-                            }
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                            .animation(.easeInOut, value: cameraManager.lastSceneAnalysis?.screenDetected)
-                        }
-                        
-                        if isPinching {
-                            zoomIndicatorOverlay
-                        }
-                        
-                        if showFlash {
-                            Color.white
-                                .ignoresSafeArea()
-                                .transition(.opacity)
-                        }
-                        
-                        if let error = cameraManager.error, !cameraManager.isSessionRunning {
-                            cameraErrorView(error)
-                        }
-                    }
+            // Preview is ALWAYS rendered at this fixed position so it
+            // never gets destroyed/recreated during orientation changes.
+            cameraPreviewContent
+            
+            if isLandscape {
+                landscapeOverlay
+            } else {
+                portraitOverlay
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            let orientation = UIDevice.current.orientation
+            if orientation.isLandscape || orientation.isPortrait {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    isLandscape = orientation.isLandscape
                 }
-                
-                // Bottom controls — sized by their content, no fixed reservation
-                VStack(spacing: 0) {
-                    if !cameraManager.availableZoomFactors.isEmpty {
-                        zoomSelector
-                            .padding(.top, 8)
-                            .padding(.bottom, 4)
-                    }
-                    
-                    modeSelector
-                        .padding(.bottom, 8)
-                    
-                    bottomControlBar
-                        .frame(height: 80)
-                }
-                .background(Color.black)
             }
         }
         .onAppear {
@@ -160,6 +66,258 @@ struct CameraView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("ProveIT needs camera access to capture verified photos. Please enable it in Settings.")
+        }
+        .toolbar(isLandscape ? .hidden : .visible, for: .tabBar)
+    }
+    
+    // MARK: - Portrait Controls Overlay
+    
+    private var portraitOverlay: some View {
+        VStack(spacing: 0) {
+            topControlBar
+                .frame(height: 50)
+                .background(Color.black)
+            
+            Spacer()
+            
+            VStack(spacing: 0) {
+                if !cameraManager.availableZoomFactors.isEmpty {
+                    zoomSelector
+                        .padding(.top, 8)
+                        .padding(.bottom, 4)
+                }
+                
+                modeSelector
+                    .padding(.bottom, 8)
+                
+                bottomControlBar
+                    .frame(height: 80)
+            }
+            .background(Color.black)
+        }
+    }
+    
+    // MARK: - Landscape Controls Overlay
+    
+    private var landscapeOverlay: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 16) {
+                Button {
+                    toggleFlash()
+                } label: {
+                    Image(systemName: flashIcon)
+                        .font(.system(size: 20))
+                        .foregroundColor(flashColor)
+                        .frame(width: 44, height: 44)
+                }
+                .disabled(cameraManager.isRecording)
+                
+                if cameraManager.depthCapability != .none {
+                    HStack(spacing: 4) {
+                        Image(systemName: "cube.transparent")
+                            .font(.system(size: 10))
+                        Text(cameraManager.depthCapability == .lidar ? "LiDAR" : "Depth")
+                            .font(.system(size: 10, weight: .medium))
+                            .fixedSize()
+                    }
+                    .foregroundColor(.white.opacity(0.6))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.1), in: Capsule())
+                }
+                
+                Spacer()
+                
+                Button {
+                    appState.navigateToGallery()
+                } label: {
+                    thumbnailView
+                }
+                .disabled(cameraManager.isRecording)
+            }
+            .frame(width: 80)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            .safeAreaPadding(.bottom)
+            .background(Color.black)
+            
+            Spacer()
+            
+            VStack(spacing: 12) {
+                if !cameraManager.isRecording {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 10))
+                            .foregroundColor(.green)
+                        Text("Verified")
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.15), in: Capsule())
+                } else {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 8, height: 8)
+                        Text("REC")
+                            .font(.system(size: 12, weight: .bold))
+                    }
+                    .foregroundColor(.red)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.red.opacity(0.2), in: Capsule())
+                }
+                
+                Spacer()
+                
+                if !cameraManager.availableZoomFactors.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(cameraManager.availableZoomFactors, id: \.self) { factor in
+                            ZoomButton(
+                                factor: factor,
+                                wideAngleBase: cameraManager.wideAngleZoomFactor,
+                                isSelected: isZoomSelected(factor),
+                                action: {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        cameraManager.setZoom(factor)
+                                    }
+                                    let impact = UIImpactFeedbackGenerator(style: .light)
+                                    impact.impactOccurred()
+                                }
+                            )
+                        }
+                    }
+                }
+                
+                landscapeModeSelector
+                
+                Spacer()
+                
+                if cameraManager.captureMode == .photo {
+                    CaptureButton(isCapturing: isCapturing) {
+                        capturePhoto()
+                    }
+                    .scaleEffect(captureScale)
+                } else {
+                    RecordButton(isRecording: cameraManager.isRecording) {
+                        toggleRecording()
+                    }
+                }
+                
+                Spacer()
+                
+                Button {
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        cameraManager.switchCamera()
+                    }
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 22))
+                        .foregroundColor(.white)
+                        .frame(width: 44, height: 44)
+                }
+                .opacity(cameraManager.isRecording ? 0.3 : 1)
+                .disabled(cameraManager.isRecording)
+            }
+            .frame(width: 90)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            .safeAreaPadding(.bottom)
+            .background(Color.black)
+        }
+    }
+    
+    // MARK: - Camera Preview (persistent, never recreated)
+    
+    private var cameraPreviewContent: some View {
+        GeometryReader { previewGeo in
+            ZStack {
+                CameraPreviewView(
+                    session: cameraManager.captureSession,
+                    onTapFocus: { devicePoint, viewPoint in
+                        Self.focusFeedback.impactOccurred()
+                        cameraManager.focus(at: devicePoint, viewPoint: viewPoint)
+                        showExposureSlider = true
+                        exposureDragOffset = 0
+                    }
+                )
+                .clipped()
+                .gesture(pinchToZoomGesture)
+                
+                if let vp = cameraManager.focusViewPoint {
+                    let posX = vp.x * previewGeo.size.width
+                    let posY = vp.y * previewGeo.size.height
+                    
+                    FocusIndicatorView(
+                        exposureOffset: cameraManager.exposureOffset,
+                        showSlider: showExposureSlider
+                    )
+                    .position(x: posX, y: posY)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                    .animation(.easeOut(duration: 0.15), value: cameraManager.focusViewPoint != nil)
+                    
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .frame(width: 160, height: previewGeo.size.height * 0.6)
+                        .position(x: posX, y: posY)
+                        .gesture(
+                            DragGesture(minimumDistance: 4)
+                                .onChanged { value in
+                                    showExposureSlider = true
+                                    let delta = Float(-value.translation.height / 150)
+                                    cameraManager.adjustExposure(by: delta)
+                                }
+                                .onEnded { _ in
+                                    cameraManager.finishExposureAdjustment()
+                                }
+                        )
+                }
+                
+                if cameraManager.isRecording {
+                    VStack {
+                        recordingIndicator
+                            .padding(.top, 16)
+                        Spacer()
+                    }
+                }
+                
+                if let analysis = cameraManager.lastSceneAnalysis, analysis.screenDetected {
+                    VStack {
+                        Spacer()
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.black)
+                            Text("Screen detected — capture may be flagged")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(.black)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.yellow.opacity(0.95))
+                        .cornerRadius(10)
+                        .padding(.bottom, 8)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .animation(.easeInOut, value: cameraManager.lastSceneAnalysis?.screenDetected)
+                }
+                
+                if isPinching {
+                    zoomIndicatorOverlay
+                }
+                
+                if showFlash {
+                    Color.white
+                        .ignoresSafeArea()
+                        .transition(.opacity)
+                }
+                
+                if let error = cameraManager.error, !cameraManager.isSessionRunning {
+                    cameraErrorView(error)
+                }
+            }
         }
     }
     
@@ -219,20 +377,35 @@ struct CameraView: View {
     // MARK: - Mode Selector
     
     private var modeSelector: some View {
-        HStack(spacing: 24) {
-            ForEach(CaptureMode.allCases, id: \.self) { mode in
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        cameraManager.captureMode = mode
-                    }
-                    let impact = UIImpactFeedbackGenerator(style: .light)
-                    impact.impactOccurred()
-                } label: {
-                    Text(mode.displayName)
-                        .font(.system(size: 13, weight: cameraManager.captureMode == mode ? .bold : .medium))
-                        .foregroundColor(cameraManager.captureMode == mode ? .yellow : .white.opacity(0.6))
+        modeSelectorContent(vertical: false)
+    }
+    
+    private var landscapeModeSelector: some View {
+        modeSelectorContent(vertical: true)
+    }
+    
+    private func modeSelectorContent(vertical: Bool) -> some View {
+        let content = ForEach(CaptureMode.allCases, id: \.self) { mode in
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    cameraManager.captureMode = mode
                 }
-                .disabled(cameraManager.isRecording)
+                let impact = UIImpactFeedbackGenerator(style: .light)
+                impact.impactOccurred()
+            } label: {
+                Text(mode.displayName)
+                    .font(.system(size: 13, weight: cameraManager.captureMode == mode ? .bold : .medium))
+                    .foregroundColor(cameraManager.captureMode == mode ? .yellow : .white.opacity(0.6))
+                    .fixedSize()
+            }
+            .disabled(cameraManager.isRecording)
+        }
+        
+        return Group {
+            if vertical {
+                VStack(spacing: 12) { content }
+            } else {
+                HStack(spacing: 24) { content }
             }
         }
     }
