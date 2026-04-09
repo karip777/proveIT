@@ -17,13 +17,16 @@ on:
 jobs:
   ios:
     name: iOS Test and Build
-    runs-on: macos-latest
+    runs-on: macos-26
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Show Xcode version
         run: xcodebuild -version
+
+      - name: List available simulators
+        run: xcrun simctl list runtimes && xcrun simctl list devices available | head -40
 
       - name: Run iOS tests and simulator build
         run: ./scripts/ios-test.sh
