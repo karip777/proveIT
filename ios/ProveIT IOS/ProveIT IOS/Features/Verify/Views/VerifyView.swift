@@ -51,7 +51,7 @@ struct VerifyView: View {
                 Spacer(minLength: 20)
                 heroSubtitle
                 Spacer(minLength: 28)
-                verifyForm(placeholder: "Enter word code, hash, or verification link...")
+                verifyForm()
                 Spacer(minLength: 12)
                 hintText
                 Spacer(minLength: 20)
@@ -105,7 +105,7 @@ struct VerifyView: View {
 
                 Spacer(minLength: 24)
 
-                verifyForm(placeholder: "Try again...")
+                verifyForm()
 
                 Spacer(minLength: 40)
             }
@@ -272,44 +272,35 @@ struct VerifyView: View {
         .lineLimit(1)
     }
 
-    private func verifyForm(placeholder: String) -> some View {
+    private func verifyForm() -> some View {
         HStack(spacing: 0) {
-            ZStack(alignment: .leading) {
-                if viewModel.query.isEmpty {
-                    Text(placeholder)
-                        .font(.system(size: 15))
-                        .foregroundStyle(hintColor)
-                        .padding(.horizontal, 18)
-                }
-
-                HStack(spacing: 0) {
-                    TextField("", text: $viewModel.query)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 15))
-                        .foregroundStyle(.white)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-                        .onSubmit {
-                            Task { await viewModel.submit() }
-                        }
-                    
-                    if viewModel.query.isEmpty, UIPasteboard.general.hasStrings {
-                        Button {
-                            if let text = UIPasteboard.general.string {
-                                viewModel.query = text
-                            }
-                        } label: {
-                            Image(systemName: "doc.on.clipboard")
-                                .font(.system(size: 14))
-                                .foregroundStyle(.white.opacity(0.5))
-                        }
-                        .padding(.trailing, 4)
+            HStack(spacing: 0) {
+                TextField("", text: $viewModel.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit {
+                        Task { await viewModel.submit() }
                     }
+                
+                if viewModel.query.isEmpty, UIPasteboard.general.hasStrings {
+                    Button {
+                        if let text = UIPasteboard.general.string {
+                            viewModel.query = text
+                        }
+                    } label: {
+                        Image(systemName: "doc.on.clipboard")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                    .padding(.trailing, 4)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 15)
             }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 15)
             .frame(maxWidth: .infinity)
             .background(fieldColor)
 
