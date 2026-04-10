@@ -366,6 +366,7 @@ cd backend && npm run build && npm start
 - [API Reference](docs/API.md)
 - [C2PA Integration](docs/C2PA.md)
 - [Blockchain Details](docs/BLOCKCHAIN.md)
+- [iOS Export Compliance](docs/EXPORT_COMPLIANCE.md)
 - [Security Model](docs/SECURITY.md)
 - [Setup Guide](docs/SETUP.md)
 
