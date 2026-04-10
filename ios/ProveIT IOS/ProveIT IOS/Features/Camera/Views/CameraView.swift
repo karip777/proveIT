@@ -612,15 +612,6 @@ struct CameraView: View {
                 .aspectRatio(contentMode: .fill)
                 .frame(width: 50, height: 50)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-        } else if let lastCapture = captureStore.captures.first, lastCapture.isVideo {
-            // Video thumbnail placeholder
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.gray.opacity(0.3))
-                .frame(width: 50, height: 50)
-                .overlay {
-                    Image(systemName: "video.fill")
-                        .foregroundColor(.white)
-                }
         } else {
             RoundedRectangle(cornerRadius: 8)
                 .fill(Color.gray.opacity(0.3))
@@ -694,7 +685,7 @@ struct CameraView: View {
     }
     
     private func loadGalleryThumbnail() {
-        guard let lastCapture = captureStore.captures.first, !lastCapture.isVideo else {
+        guard let lastCapture = captureStore.captures.first else {
             galleryThumbnail = nil
             return
         }
@@ -835,7 +826,23 @@ struct CameraView: View {
                         sceneAnalysis: videoSceneAnalysis
                     )
                     
-                    _ = captureStore.saveVideoCapture(from: videoURL, duration: duration, metadata: metadata)
+                    lastCapturedImage = nil
+                    galleryThumbnail = nil
+
+                    if let capture = captureStore.saveVideoCapture(from: videoURL, duration: duration, metadata: metadata) {
+                        if let cachedThumbnail = captureStore.getThumbnail(for: capture) {
+                            lastCapturedImage = cachedThumbnail
+                            galleryThumbnail = cachedThumbnail
+                        } else {
+                            let captureId = capture.id
+                            Task {
+                                let thumbnail = await captureStore.loadThumbnail(for: capture)
+                                guard captureStore.captures.first?.id == captureId else { return }
+                                lastCapturedImage = thumbnail
+                                galleryThumbnail = thumbnail
+                            }
+                        }
+                    }
                     
                     // Show screen detection banner briefly for videos too
                     if videoSceneAnalysis.screenDetected {
