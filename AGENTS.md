@@ -22,6 +22,7 @@ Notes:
 - The iOS app only honors the generated `API_BASE_URL` override in Debug builds; Release/App Store builds use the production API.
 - Shared verify links still resolve at `https://proveit-app.com/verify/{id}`.
 - Real App Attest validation requires a physical iPhone.
+- Local debug App Attest success does not prove TestFlight success; TestFlight uses the `production` App Attest environment.
 - `ios-dev-up.sh` mirrors the effective iOS team/bundle into backend `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` for the current local session.
 - Manual backend starts can still drift from the signed iOS app identity.
 - If you change the iOS bundle ID/App ID, delete the app from the phone and reinstall.

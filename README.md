@@ -107,6 +107,7 @@ Team ID and bundle ID overrides continue to work through `Secrets.xcconfig`.
 Real-phone App Attest notes:
 
 - App Attest validation requires a physical iPhone.
+- Local debug App Attest success does not prove TestFlight success; TestFlight uses the App Attest `production` environment.
 - `./scripts/ios-dev-up.sh` now mirrors the effective iOS team/bundle into backend `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` for the current local session.
 - If you start the backend manually instead of `./scripts/ios-dev-up.sh`, backend App Attest identity can still differ from the signed iOS app identity.
 - After any App ID change, delete the app from the phone and reinstall.
