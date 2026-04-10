@@ -47,6 +47,9 @@ final class AppState: ObservableObject {
     init() {
         self.isOnboardingComplete = UserDefaults.standard.bool(forKey: "isOnboardingComplete")
         setupAppearance()
+        #if DEBUG
+        applyDebugLaunchArguments()
+        #endif
     }
     
     // MARK: - Methods
@@ -77,4 +80,41 @@ final class AppState: ObservableObject {
     private func setupAppearance() {
         // Configure global appearance if needed
     }
+
+    #if DEBUG
+    private func applyDebugLaunchArguments() {
+        let arguments = ProcessInfo.processInfo.arguments
+
+        if let flagIndex = arguments.firstIndex(of: "-proveitInitialTab"),
+           let rawTab = arguments[safe: flagIndex + 1],
+           let tab = Tab(debugName: rawTab) {
+            selectedTab = tab
+        }
+    }
+    #endif
 }
+
+#if DEBUG
+private extension AppState.Tab {
+    init?(debugName: String) {
+        switch debugName.lowercased() {
+        case "camera":
+            self = .camera
+        case "gallery":
+            self = .gallery
+        case "verify":
+            self = .verify
+        case "profile":
+            self = .profile
+        default:
+            return nil
+        }
+    }
+}
+
+private extension Array {
+    subscript(safe index: Index) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}
+#endif

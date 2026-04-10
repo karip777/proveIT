@@ -3,6 +3,7 @@ import UIKit
 import Combine
 import CryptoKit
 import ImageIO
+import AVFoundation
 
 /// Central service for managing locally-stored captures
 /// Photos are stored on device and only uploaded when user chooses to verify & share.
@@ -196,6 +197,7 @@ final class LocalCaptureStore: ObservableObject {
         let id = UUID().uuidString
         let fileName = "\(id).mov"
         let videoPath = capturesDirectory.appendingPathComponent(fileName)
+        let thumbPath = thumbnailsDirectory.appendingPathComponent("\(id).jpg")
         
         do {
             // Move video file to captures directory
@@ -230,6 +232,21 @@ final class LocalCaptureStore: ObservableObject {
             // Add to array (newest first)
             captures.insert(capture, at: 0)
             saveMetadata()
+
+            LocalCaptureStore.ioQueue.async { [weak self] in
+                guard let thumbnail = Self.generateThumbnail(
+                    from: videoPath,
+                    isVideo: true,
+                    duration: duration,
+                    maxPixels: Self.thumbnailMaxPixels
+                ) else { return }
+
+                Self.writeThumbnailToDisk(at: thumbPath, image: thumbnail)
+
+                Task { @MainActor [weak self] in
+                    self?.thumbnailCache.setObject(thumbnail, forKey: id as NSString)
+                }
+            }
             
             #if DEBUG
             print("🎬 Saved video locally: \(id) (\(fileSize / 1024)KB, \(String(format: "%.1f", duration))s)")
@@ -343,10 +360,15 @@ final class LocalCaptureStore: ObservableObject {
         
         return await withCheckedContinuation { continuation in
             LocalCaptureStore.ioQueue.async { [weak self] in
-                let thumb = Self.generateThumbnail(from: localPath, maxPixels: maxPx)
+                let thumb = Self.generateThumbnail(
+                    from: localPath,
+                    isVideo: capture.isVideo,
+                    duration: capture.duration,
+                    maxPixels: maxPx
+                )
                 if let thumb {
                     let thumbPath = thumbDir.appendingPathComponent("\(captureId).jpg")
-                    try? thumb.jpegData(compressionQuality: 0.7)?.write(to: thumbPath, options: .atomic)
+                    Self.writeThumbnailToDisk(at: thumbPath, image: thumb)
                 }
                 Task { @MainActor [weak self] in
                     if let thumb {
@@ -396,8 +418,24 @@ final class LocalCaptureStore: ObservableObject {
         try? thumb.jpegData(compressionQuality: 0.7)?.write(to: thumbPath, options: .atomic)
     }
     
-    /// Generate a thumbnail from a file URL using ImageIO (memory-efficient, no full decode)
-    private static func generateThumbnail(from url: URL, maxPixels: Int) -> UIImage? {
+    private nonisolated static func writeThumbnailToDisk(at thumbPath: URL, image: UIImage) {
+        try? image.jpegData(compressionQuality: 0.72)?.write(to: thumbPath, options: .atomic)
+    }
+
+    private nonisolated static func generateThumbnail(
+        from url: URL,
+        isVideo: Bool,
+        duration: TimeInterval?,
+        maxPixels: Int
+    ) -> UIImage? {
+        if isVideo {
+            return generateVideoThumbnail(from: url, duration: duration, maxPixels: maxPixels)
+        }
+        return generateImageThumbnail(from: url, maxPixels: maxPixels)
+    }
+
+    /// Generate a thumbnail from an image file URL using ImageIO (memory-efficient, no full decode)
+    private nonisolated static func generateImageThumbnail(from url: URL, maxPixels: Int) -> UIImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixels,
@@ -409,6 +447,33 @@ final class LocalCaptureStore: ObservableObject {
             return nil
         }
         return UIImage(cgImage: cgImage)
+    }
+
+    /// Generate a thumbnail from the middle of a video's timeline.
+    private nonisolated static func generateVideoThumbnail(from url: URL, duration: TimeInterval?, maxPixels: Int) -> UIImage? {
+        let asset = AVURLAsset(url: url)
+        let assetDuration = CMTimeGetSeconds(asset.duration)
+        let durationSeconds = duration ?? (assetDuration.isFinite ? assetDuration : 0)
+        let midpoint = durationSeconds > 0 ? durationSeconds / 2 : 0
+
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maxPixels, height: maxPixels)
+
+        let candidateTimes = [
+            midpoint,
+            max(0.1, min(midpoint, durationSeconds)),
+            0,
+        ]
+
+        for seconds in candidateTimes {
+            let time = CMTime(seconds: seconds, preferredTimescale: 600)
+            if let cgImage = try? generator.copyCGImage(at: time, actualTime: nil) {
+                return UIImage(cgImage: cgImage)
+            }
+        }
+
+        return nil
     }
     
     /// Get captures filtered by status

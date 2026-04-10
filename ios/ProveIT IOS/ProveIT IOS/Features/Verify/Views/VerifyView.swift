@@ -4,7 +4,9 @@ import SwiftUI
 struct VerifyView: View {
     @StateObject private var viewModel = VerifyViewModel()
     @Environment(\.openURL) private var openURL
+    @EnvironmentObject private var appState: AppState
     @State private var reportTargetId: String?
+    @FocusState private var isSearchFieldFocused: Bool
 
     private let backgroundColor = Color(red: 10.0 / 255.0, green: 10.0 / 255.0, blue: 10.0 / 255.0)
     private let fieldColor = Color(red: 23.0 / 255.0, green: 23.0 / 255.0, blue: 23.0 / 255.0)
@@ -29,6 +31,24 @@ struct VerifyView: View {
             }
         }
         .background(backgroundColor.ignoresSafeArea())
+        .onAppear {
+            scheduleSearchFocusIfNeeded()
+        }
+        .onChange(of: appState.selectedTab) { _, tab in
+            if tab == .verify {
+                scheduleSearchFocusIfNeeded()
+            } else {
+                isSearchFieldFocused = false
+            }
+        }
+        .onChange(of: viewModel.screenState) { _, state in
+            switch state {
+            case .detail:
+                isSearchFieldFocused = false
+            case .lookup, .notFound:
+                scheduleSearchFocusIfNeeded()
+            }
+        }
         .sheet(
             isPresented: Binding(
                 get: { reportTargetId != nil },
@@ -51,7 +71,7 @@ struct VerifyView: View {
                 Spacer(minLength: 20)
                 heroSubtitle
                 Spacer(minLength: 28)
-                verifyForm(placeholder: "Enter word code, hash, or verification link...")
+                verifyForm()
                 Spacer(minLength: 12)
                 hintText
                 Spacer(minLength: 20)
@@ -60,6 +80,11 @@ struct VerifyView: View {
             }
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            isSearchFieldFocused = true
         }
     }
 
@@ -105,12 +130,17 @@ struct VerifyView: View {
 
                 Spacer(minLength: 24)
 
-                verifyForm(placeholder: "Try again...")
+                verifyForm()
 
                 Spacer(minLength: 40)
             }
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            isSearchFieldFocused = true
         }
     }
 
@@ -272,44 +302,23 @@ struct VerifyView: View {
         .lineLimit(1)
     }
 
-    private func verifyForm(placeholder: String) -> some View {
+    private func verifyForm() -> some View {
         HStack(spacing: 0) {
-            ZStack(alignment: .leading) {
-                if viewModel.query.isEmpty {
-                    Text(placeholder)
-                        .font(.system(size: 15))
-                        .foregroundStyle(hintColor)
-                        .padding(.horizontal, 18)
-                }
-
-                HStack(spacing: 0) {
-                    TextField("", text: $viewModel.query)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 15))
-                        .foregroundStyle(.white)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-                        .onSubmit {
-                            Task { await viewModel.submit() }
-                        }
-                    
-                    if viewModel.query.isEmpty, UIPasteboard.general.hasStrings {
-                        Button {
-                            if let text = UIPasteboard.general.string {
-                                viewModel.query = text
-                            }
-                        } label: {
-                            Image(systemName: "doc.on.clipboard")
-                                .font(.system(size: 14))
-                                .foregroundStyle(.white.opacity(0.5))
-                        }
-                        .padding(.trailing, 4)
+            HStack(spacing: 0) {
+                TextField("", text: $viewModel.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white)
+                    .focused($isSearchFieldFocused)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit {
+                        Task { await viewModel.submit() }
                     }
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 15)
             }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 15)
             .frame(maxWidth: .infinity)
             .background(fieldColor)
 
@@ -335,8 +344,29 @@ struct VerifyView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(borderColor, lineWidth: 1)
+                .stroke(isSearchFieldFocused ? accentColor.opacity(0.8) : borderColor, lineWidth: 1)
         )
+    }
+
+    private func scheduleSearchFocusIfNeeded() {
+        guard appState.selectedTab == .verify else { return }
+        switch viewModel.screenState {
+        case .detail:
+            return
+        case .lookup, .notFound:
+            break
+        }
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard appState.selectedTab == .verify else { return }
+            switch viewModel.screenState {
+            case .lookup, .notFound:
+                isSearchFieldFocused = true
+            case .detail:
+                break
+            }
+        }
     }
 
     private func trustLabel(_ text: String) -> some View {

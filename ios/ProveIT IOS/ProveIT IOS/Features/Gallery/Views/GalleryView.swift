@@ -115,33 +115,42 @@ struct LocalCaptureGridItem: View {
     @State private var thumbnail: UIImage?
     
     var body: some View {
+        let thumb = thumbnail ?? captureStore.getThumbnail(for: capture)
+
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 ZStack {
-                    if capture.isVideo {
-                        Color(.systemGray4)
-                            .overlay {
-                                Image(systemName: "video.fill")
-                                    .font(.title2)
-                                    .foregroundColor(.white.opacity(0.7))
-                            }
-                    } else if let thumb = thumbnail {
+                    if let thumb {
                         Image(uiImage: thumb)
                             .resizable()
                             .scaledToFill()
+                    } else if capture.isVideo {
+                        LinearGradient(
+                            colors: [
+                                Color(.systemGray5),
+                                Color(.systemGray4),
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .overlay {
+                            Image(systemName: "video.fill")
+                                .font(.title2)
+                                .foregroundColor(.white.opacity(0.72))
+                        }
                     } else {
                         Color(.systemGray5)
                             .overlay {
                                 ProgressView()
                             }
-                            .task {
-                                thumbnail = captureStore.getThumbnail(for: capture)
-                                if thumbnail == nil {
-                                    thumbnail = await captureStore.loadThumbnail(for: capture)
-                                }
-                            }
                     }
+                }
+            }
+            .task(id: capture.id) {
+                thumbnail = thumb
+                if thumbnail == nil {
+                    thumbnail = await captureStore.loadThumbnail(for: capture)
                 }
             }
             .clipped()

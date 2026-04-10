@@ -18,6 +18,7 @@ struct ProveITApp: App {
 // MARK: - Root View
 struct RootView: View {
     @EnvironmentObject var authManager: AuthManager
+    @State private var didAttemptDebugAnonymousSignIn = false
     
     var body: some View {
         Group {
@@ -39,6 +40,23 @@ struct RootView: View {
         .animation(.easeInOut, value: authManager.isAuthenticated)
         .animation(.easeInOut, value: authManager.isSuspended)
         .animation(.easeInOut, value: authManager.pendingConfirmationEmail)
+        .task(id: authManager.isLoading) {
+            await attemptDebugAnonymousSignInIfNeeded()
+        }
+    }
+
+    private func attemptDebugAnonymousSignInIfNeeded() async {
+        #if DEBUG
+        guard !didAttemptDebugAnonymousSignIn,
+              !authManager.isLoading,
+              !authManager.isAuthenticated,
+              ProcessInfo.processInfo.arguments.contains("-proveitAutoAnonymousSignIn") else {
+            return
+        }
+
+        didAttemptDebugAnonymousSignIn = true
+        try? await authManager.signInAnonymously()
+        #endif
     }
 }
 
