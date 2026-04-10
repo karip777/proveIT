@@ -849,7 +849,7 @@ function renderPrivacyPolicy(): string {
         <li>Object to or restrict certain processing of your data.</li>
         <li>Lodge a complaint with a supervisory authority.</li>
       </ul>
-      <p>To exercise these rights, contact us at <a href="mailto:privacy@proveit-app.com">privacy@proveit-app.com</a>. We will respond within 30 days or as required by applicable law.</p>
+      <p>To exercise these rights, contact us at <a href="mailto:contact@proveit-app.com">contact@proveit-app.com</a>. We will respond within 30 days or as required by applicable law.</p>
 
       <h2>8. Location Data</h2>
       <p>Location data is entirely optional. You can enable or disable location embedding in the app's settings at any time. When disabled, no GPS coordinates are captured or transmitted. When enabled, coordinates are embedded in the capture's metadata and stored with the verification record.</p>
@@ -864,7 +864,7 @@ function renderPrivacyPolicy(): string {
       <p>We may update this Privacy Policy from time to time. We will notify you of material changes by posting the new policy on this page, updating the "Last updated" date, and where appropriate, notifying you via email or in-app notification. Continued use of the Service after changes constitutes acceptance of the revised policy.</p>
 
       <h2>12. Contact Us</h2>
-      <p>If you have questions about this Privacy Policy, please contact us at <a href="mailto:privacy@proveit-app.com">privacy@proveit-app.com</a>.</p>
+      <p>If you have questions about this Privacy Policy, please contact us at <a href="mailto:contact@proveit-app.com">contact@proveit-app.com</a>.</p>
     </div>
   </div>
   ${renderFooter()}
@@ -911,7 +911,7 @@ function renderTermsOfService(): string {
       </ul>
 
       <h2>4. Acceptable Use</h2>
-      <p>You agree not to use the Service to:</p>
+      <p>ProveIT maintains a zero-tolerance policy for objectionable content or abusive behaviour. Any account found to be in violation may be suspended or terminated immediately, and offending content will be removed without prior notice. You agree not to use the Service to:</p>
       <ul>
         <li>Upload, verify, or share content that is illegal, harmful, threatening, abusive, harassing, defamatory, obscene, or otherwise objectionable.</li>
         <li>Distribute child sexual abuse material (CSAM) or content that exploits minors.</li>
@@ -935,7 +935,7 @@ function renderTermsOfService(): string {
 
       <h2>6. Subscriptions &amp; Payments</h2>
       <ul>
-        <li>Certain features of the Service may require a paid subscription. Subscription plans, pricing, and features are described within the app and may change from time to time.</li>
+        <li>Certain features of the Service may require a paid subscription. Subscription plans, pricing, and features are described within the app and may change from time to time. Free tier features and usage limits are subject to change at our discretion with reasonable notice.</li>
         <li>Payments are processed through third-party payment providers (e.g., Apple In-App Purchase). You agree to abide by the terms and conditions of the applicable payment provider.</li>
         <li>Subscriptions automatically renew at the end of each billing period unless cancelled before the renewal date. You can manage or cancel subscriptions through your device's app store settings.</li>
         <li>Refunds are handled in accordance with the policies of the applicable app store or payment provider.</li>
@@ -953,7 +953,7 @@ function renderTermsOfService(): string {
       <h2>8. Content Moderation</h2>
       <ul>
         <li>We reserve the right to review, hide, or remove any content that violates these Terms, at our sole discretion.</li>
-        <li>Users may report content or profiles they believe violate these Terms.</li>
+        <li>Users may report content or profiles they believe violate these Terms. We aim to review and respond to all content reports within 24 hours.</li>
         <li>Accounts that repeatedly violate these Terms may be suspended or permanently banned.</li>
         <li>Moderation actions on our servers (hiding content, suspending accounts) do not affect blockchain records, which remain immutable.</li>
         <li>We may use automated tools and human review to detect and address policy violations.</li>
@@ -1009,7 +1009,7 @@ function renderTermsOfService(): string {
       <p>These Terms, together with the Privacy Policy, constitute the entire agreement between you and ProveIT regarding the Service and supersede any prior agreements or understandings.</p>
 
       <h2>21. Contact Us</h2>
-      <p>If you have questions about these Terms, please contact us at <a href="mailto:legal@proveit-app.com">legal@proveit-app.com</a>.</p>
+      <p>If you have questions about these Terms, please contact us at <a href="mailto:contact@proveit-app.com">contact@proveit-app.com</a>.</p>
     </div>
   </div>
   ${renderFooter()}
