@@ -159,12 +159,12 @@ final class VideoWatermarkRenderer {
         let badgePadH = baseFontSize * 0.6
         let badgePadV = baseFontSize * 0.45
         let lineGap = baseFontSize * 0.15
-        let iconSize = baseFontSize * 1.3
-        let iconSpace = baseFontSize * 1.6
+        let iconSize = baseFontSize * 2.0
+        let iconSpace = baseFontSize * 2.4
         
         // Fonts
         let wordFont = UIFont.systemFont(ofSize: baseFontSize, weight: .bold)
-        let urlFont = UIFont.systemFont(ofSize: baseFontSize * 0.55, weight: .medium)
+        let urlFont = UIFont.systemFont(ofSize: baseFontSize * 0.75, weight: .semibold)
         
         // Measure text
         let wordSize = (wordCode as NSString).size(withAttributes: [.font: wordFont])
@@ -185,19 +185,21 @@ final class VideoWatermarkRenderer {
         badgeLayer.cornerRadius = 8 * (videoSize.width / 400)
         badgeLayer.masksToBounds = true
         
-        // Shield icon layer (reuse shared renderer from WatermarkRenderer)
-        let shieldImage = WatermarkRenderer.renderShieldImage(size: CGSize(width: iconSize, height: iconSize))
-        let shieldLayer = CALayer()
-        // Vertically center the icon within the badge
-        shieldLayer.frame = CGRect(
+        // App icon layer (vertically centered in badge, with rounded corners)
+        let iconImage: UIImage = UIImage(named: "AppIconImage")
+            ?? WatermarkRenderer.renderShieldImage(size: CGSize(width: iconSize, height: iconSize))
+        let iconLayer = CALayer()
+        iconLayer.frame = CGRect(
             x: badgePadH,
             y: (badgeHeight - iconSize) / 2,
             width: iconSize,
             height: iconSize
         )
-        shieldLayer.contents = shieldImage.cgImage
-        shieldLayer.contentsGravity = .resizeAspect
-        badgeLayer.addSublayer(shieldLayer)
+        iconLayer.contents = iconImage.cgImage
+        iconLayer.contentsGravity = .resizeAspect
+        iconLayer.cornerRadius = iconSize * 0.22
+        iconLayer.masksToBounds = true
+        badgeLayer.addSublayer(iconLayer)
         
         // Text layers (CA coordinates: y increases upward)
         let textX = badgePadH + iconSpace
@@ -218,7 +220,7 @@ final class VideoWatermarkRenderer {
         let urlLayer = createTextLayer(
             text: urlString,
             font: urlFont,
-            color: UIColor.white.withAlphaComponent(0.7),
+            color: .white,
             frame: CGRect(x: textX, y: textY, width: textWidth, height: urlSize.height)
         )
         badgeLayer.addSublayer(urlLayer)

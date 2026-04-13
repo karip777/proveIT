@@ -47,12 +47,12 @@ enum WatermarkRenderer {
         let badgePadH: CGFloat = baseFontSize * 0.6
         let badgePadV: CGFloat = baseFontSize * 0.45
         let lineGap: CGFloat = baseFontSize * 0.15
-        let iconSize: CGFloat = baseFontSize * 1.3
-        let iconSpace: CGFloat = baseFontSize * 1.6
+        let iconSize: CGFloat = baseFontSize * 2.0
+        let iconSpace: CGFloat = baseFontSize * 2.4
         
         // Fonts
         let wordFont = UIFont.systemFont(ofSize: baseFontSize, weight: .bold)
-        let urlFont = UIFont.systemFont(ofSize: baseFontSize * 0.55, weight: .medium)
+        let urlFont = UIFont.systemFont(ofSize: baseFontSize * 0.75, weight: .semibold)
         
         // Text attributes
         let wordAttrs: [NSAttributedString.Key: Any] = [
@@ -61,7 +61,7 @@ enum WatermarkRenderer {
         ]
         let urlAttrs: [NSAttributedString.Key: Any] = [
             .font: urlFont,
-            .foregroundColor: UIColor.white.withAlphaComponent(0.7)
+            .foregroundColor: UIColor.white
         ]
         
         // Measure text
@@ -112,14 +112,23 @@ enum WatermarkRenderer {
             badgePath.fill()
             ctx.restoreGState()
             
-            // Draw shield icon (vertically centered in badge)
+            // Draw app icon (vertically centered in badge, with rounded corners)
             let iconRect = CGRect(
                 x: badgeOrigin.x + badgePadH,
                 y: badgeOrigin.y + (badgeHeight - iconSize) / 2,
                 width: iconSize,
                 height: iconSize
             )
-            drawShieldIcon(in: iconRect, context: ctx)
+            if let appIcon = UIImage(named: "AppIconImage") {
+                let iconCornerRadius = iconSize * 0.22
+                ctx.saveGState()
+                let iconPath = UIBezierPath(roundedRect: iconRect, cornerRadius: iconCornerRadius)
+                iconPath.addClip()
+                appIcon.draw(in: iconRect)
+                ctx.restoreGState()
+            } else {
+                drawShieldIcon(in: iconRect, context: ctx)
+            }
             
             // Draw word code
             let textX = badgeOrigin.x + badgePadH + iconSpace
