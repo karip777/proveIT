@@ -150,7 +150,12 @@ final class LocalCaptureStore: ObservableObject {
     /// Save pre-compressed photo data directly (skips UIImage re-encoding).
     /// Detects format from the data (HEIF or JPEG) and uses the correct extension.
     @discardableResult
-    func saveCaptureData(_ fileData: Data, thumbnail: UIImage, metadata: CaptureMetadataInfo? = nil) -> LocalCapture {
+    func saveCaptureData(
+        _ fileData: Data,
+        thumbnail: UIImage,
+        metadata: CaptureMetadataInfo? = nil,
+        isSceneAnalysisPending: Bool = false
+    ) -> LocalCapture {
         let id = UUID().uuidString
         let ext = LocalCaptureStore.detectPhotoExtension(from: fileData)
         let fileName = "\(id).\(ext)"
@@ -173,7 +178,8 @@ final class LocalCaptureStore: ObservableObject {
             moireScore: metadata?.sceneAnalysis?.moireScore,
             moireDetected: metadata?.sceneAnalysis?.moireDetected,
             screenDetected: metadata?.sceneAnalysis?.screenDetected,
-            isWritePending: true
+            isWritePending: true,
+            isSceneAnalysisPending: isSceneAnalysisPending
         )
         
         // Cache the thumbnail immediately for instant grid display
@@ -328,6 +334,19 @@ final class LocalCaptureStore: ObservableObject {
         print("✅ Updated capture \(id) status: \(status)")
         #endif
     }
+
+    func updateSceneAnalysis(id: String, sceneAnalysis: SceneAnalysis) {
+        guard let index = captures.firstIndex(where: { $0.id == id }) else { return }
+        
+        captures[index].depthCapability = sceneAnalysis.depthCapability.rawValue
+        captures[index].depthVariance = sceneAnalysis.depthVariance
+        captures[index].flatSurfaceRatio = sceneAnalysis.flatSurfaceRatio
+        captures[index].moireScore = sceneAnalysis.moireScore
+        captures[index].moireDetected = sceneAnalysis.moireDetected
+        captures[index].screenDetected = sceneAnalysis.screenDetected
+        captures[index].isSceneAnalysisPending = false
+        saveMetadata()
+    }
     
     /// Calculate SHA256 hash of a capture's file data (works for photos and videos)
     func calculateHash(for capture: LocalCapture) -> String? {
@@ -410,6 +429,14 @@ final class LocalCaptureStore: ObservableObject {
     /// Wait for any pending write to complete before allowing verification
     func waitForWriteCompletion(captureId: String) async {
         while captures.first(where: { $0.id == captureId })?.isWritePending == true {
+            try? await Task.sleep(nanoseconds: 50_000_000) // 50ms
+        }
+    }
+
+    /// Wait for file persistence and any deferred scene analysis to complete.
+    func waitForCaptureProcessing(captureId: String) async {
+        while let capture = captures.first(where: { $0.id == captureId }),
+              capture.isWritePending || capture.isSceneAnalysisPending {
             try? await Task.sleep(nanoseconds: 50_000_000) // 50ms
         }
     }
@@ -682,6 +709,7 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     
     // Transient (not persisted) — true while file is being written to disk
     var isWritePending: Bool = false
+    var isSceneAnalysisPending: Bool = false
     
     /// Full path reconstructed at runtime from the current user's captures directory.
     var localPath: URL {
@@ -719,7 +747,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         moireScore: Float? = nil,
         moireDetected: Bool? = nil,
         screenDetected: Bool? = nil,
-        isWritePending: Bool = false
+        isWritePending: Bool = false,
+        isSceneAnalysisPending: Bool = false
     ) {
         self.id = id
         self.fileName = fileName
@@ -738,6 +767,7 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         self.moireDetected = moireDetected
         self.screenDetected = screenDetected
         self.isWritePending = isWritePending
+        self.isSceneAnalysisPending = isSceneAnalysisPending
     }
     
     init(from decoder: Decoder) throws {
@@ -784,6 +814,12 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         try container.encode(createdAt, forKey: .createdAt)
         try container.encode(mediaType, forKey: .mediaType)
         try container.encodeIfPresent(duration, forKey: .duration)
+        try container.encodeIfPresent(depthCapability, forKey: .depthCapability)
+        try container.encodeIfPresent(depthVariance, forKey: .depthVariance)
+        try container.encodeIfPresent(flatSurfaceRatio, forKey: .flatSurfaceRatio)
+        try container.encodeIfPresent(moireScore, forKey: .moireScore)
+        try container.encodeIfPresent(moireDetected, forKey: .moireDetected)
+        try container.encodeIfPresent(screenDetected, forKey: .screenDetected)
         try container.encodeIfPresent(verifiedAt, forKey: .verifiedAt)
         try container.encodeIfPresent(verificationId, forKey: .verificationId)
         try container.encodeIfPresent(fileHash, forKey: .fileHash)

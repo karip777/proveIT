@@ -789,10 +789,15 @@ struct CameraView: View {
                     longitude: location?.longitude,
                     sceneAnalysis: result.sceneAnalysis
                 )
-                captureStore.saveCaptureData(
+                let capture = captureStore.saveCaptureData(
                     result.fileData,
                     thumbnail: result.thumbnail,
-                    metadata: metadata
+                    metadata: metadata,
+                    isSceneAnalysisPending: result.resolveDeferredSceneAnalysis != nil
+                )
+                scheduleDeferredSceneAnalysis(
+                    resolver: result.resolveDeferredSceneAnalysis,
+                    captureId: capture.id
                 )
                 
                 // Clear the screen-detection banner after 3 seconds so it
@@ -809,6 +814,28 @@ struct CameraView: View {
             }
             
             isCapturing = false
+        }
+    }
+
+    private func scheduleDeferredSceneAnalysis(
+        resolver: ((@escaping (SceneAnalysis?) -> Void) -> Void)?,
+        captureId: String
+    ) {
+        guard let resolver else { return }
+        
+        let latestBannerDeadline = Date().addingTimeInterval(3.0)
+        
+        resolver { finalAnalysis in
+            guard let finalAnalysis else { return }
+            Task { @MainActor in
+                captureStore.updateSceneAnalysis(id: captureId, sceneAnalysis: finalAnalysis)
+                if captureStore.captures.first?.id == captureId,
+                   Date() < latestBannerDeadline {
+                    withAnimation {
+                        cameraManager.setSceneAnalysis(finalAnalysis)
+                    }
+                }
+            }
         }
     }
     

@@ -11,6 +11,7 @@ struct CaptureResult {
     let fileData: Data
     let thumbnail: UIImage
     let sceneAnalysis: SceneAnalysis?
+    let resolveDeferredSceneAnalysis: ((@escaping (SceneAnalysis?) -> Void) -> Void)?
 }
 
 enum CaptureMode: String, CaseIterable {
@@ -856,44 +857,44 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 let thumbnail = CameraManager.createThumbnail(from: fileData)
                     ?? UIImage(systemName: "photo")!
                 
-                // Reuse the already-decoded thumbnail to keep the post-shutter path responsive.
-                let moireResult: MoireResult
-                if let cgThumb = thumbnail.cgImage {
-                    moireResult = MoireAnalyzer.shared.analyze(cgImage: cgThumb)
-                } else {
-                    moireResult = MoireAnalyzer.shared.analyze(imageData: fileData)
-                }
-                
-                var sceneAnalysis: SceneAnalysis?
+                var initialSceneAnalysis: SceneAnalysis?
                 if let depthData = depthData {
-                    let depthAnalysis = DepthAnalyzer.shared.analyze(
+                    initialSceneAnalysis = DepthAnalyzer.shared.analyze(
                         depthData: depthData,
                         capability: capability
                     )
-                    sceneAnalysis = depthAnalysis.withMoire(moireResult)
-                } else if moireResult.moireDetected {
-                    sceneAnalysis = SceneAnalysis.moireOnly(moireResult)
-                } else {
-                    sceneAnalysis = SceneAnalysis.moireOnly(moireResult)
                 }
-                
-                #if DEBUG
-                print("📐 Moiré: score=\(moireResult.moireScore), detected=\(moireResult.moireDetected), patches=\(moireResult.patchesAnalyzed)")
-                if let sa = sceneAnalysis {
-                    print("📐 Scene: depth_var=\(sa.depthVariance), flat=\(sa.flatSurfaceRatio), moire=\(sa.moireScore), moireFlag=\(sa.moireDetected), screen=\(sa.screenDetected)")
-                }
-                #endif
                 
                 let result = CaptureResult(
                     fileData: fileData,
                     thumbnail: thumbnail,
-                    sceneAnalysis: sceneAnalysis
+                    sceneAnalysis: initialSceneAnalysis,
+                    resolveDeferredSceneAnalysis: { completion in
+                        CameraManager.processingQueue.async {
+                            let moireResult: MoireResult
+                            if let cgThumb = thumbnail.cgImage {
+                                moireResult = MoireAnalyzer.shared.analyze(cgImage: cgThumb)
+                            } else {
+                                moireResult = MoireAnalyzer.shared.analyze(imageData: fileData)
+                            }
+                            
+                            let finalSceneAnalysis = initialSceneAnalysis?.withMoire(moireResult)
+                                ?? SceneAnalysis.moireOnly(moireResult)
+                            
+                            #if DEBUG
+                            print("📐 Moiré: score=\(moireResult.moireScore), detected=\(moireResult.moireDetected), patches=\(moireResult.patchesAnalyzed)")
+                            print("📐 Scene: depth_var=\(finalSceneAnalysis.depthVariance), flat=\(finalSceneAnalysis.flatSurfaceRatio), moire=\(finalSceneAnalysis.moireScore), moireFlag=\(finalSceneAnalysis.moireDetected), screen=\(finalSceneAnalysis.screenDetected)")
+                            #endif
+                            
+                            completion(finalSceneAnalysis)
+                        }
+                    }
                 )
                 
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.capturedImage = thumbnail
-                    self.lastSceneAnalysis = sceneAnalysis
+                    self.lastSceneAnalysis = initialSceneAnalysis
                     self.isCapturing = false
                     self.photoContinuation?.resume(returning: result)
                     self.photoContinuation = nil
