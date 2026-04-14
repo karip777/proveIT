@@ -624,10 +624,14 @@ final class CameraManager: NSObject, ObservableObject {
     
     func capturePhoto() async throws -> CaptureResult {
         return try await withCheckedThrowingContinuation { continuation in
+            self.isCapturing = true
             self.photoContinuation = continuation
             
             sessionQueue.async { [weak self] in
                 guard let self = self else {
+                    Task { @MainActor in
+                        self?.isCapturing = false
+                    }
                     continuation.resume(throwing: CameraError.captureFailed)
                     return
                 }
@@ -811,6 +815,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
     ) {
         if error != nil {
             Task { @MainActor in
+                self.isCapturing = false
                 self.photoContinuation?.resume(throwing: CameraError.captureFailed)
                 self.photoContinuation = nil
             }
@@ -819,6 +824,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         
         guard var fileData = photo.fileDataRepresentation() else {
             Task { @MainActor in
+                self.isCapturing = false
                 self.photoContinuation?.resume(throwing: CameraError.captureFailed)
                 self.photoContinuation = nil
             }
@@ -850,8 +856,13 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 let thumbnail = CameraManager.createThumbnail(from: fileData)
                     ?? UIImage(systemName: "photo")!
                 
-                // Run moiré analysis on every capture (works on all devices)
-                let moireResult = MoireAnalyzer.shared.analyze(imageData: fileData)
+                // Reuse the already-decoded thumbnail to keep the post-shutter path responsive.
+                let moireResult: MoireResult
+                if let cgThumb = thumbnail.cgImage {
+                    moireResult = MoireAnalyzer.shared.analyze(cgImage: cgThumb)
+                } else {
+                    moireResult = MoireAnalyzer.shared.analyze(imageData: fileData)
+                }
                 
                 var sceneAnalysis: SceneAnalysis?
                 if let depthData = depthData {
@@ -883,6 +894,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                     guard let self else { return }
                     self.capturedImage = thumbnail
                     self.lastSceneAnalysis = sceneAnalysis
+                    self.isCapturing = false
                     self.photoContinuation?.resume(returning: result)
                     self.photoContinuation = nil
                 }

@@ -18,6 +18,8 @@ struct CameraView: View {
     @State private var showExposureSlider = false
     @State private var exposureDragOffset: CGFloat = 0
     @State private var galleryThumbnail: UIImage?
+    @State private var isVisible = false
+    @State private var shouldStopSessionAfterCapture = false
     
     @State private var isLandscape = UIDevice.current.orientation.isLandscape
     
@@ -44,14 +46,26 @@ struct CameraView: View {
             }
         }
         .onAppear {
+            isVisible = true
+            shouldStopSessionAfterCapture = false
             checkPermissionsAndSetup()
             loadGalleryThumbnail()
+        }
+        .onChange(of: isCapturing) { _, capturing in
+            guard !capturing, shouldStopSessionAfterCapture, !isVisible else { return }
+            cameraManager.stopSession()
+            shouldStopSessionAfterCapture = false
         }
         .onChange(of: captureStore.captures.first?.id) { _, _ in
             loadGalleryThumbnail()
         }
         .onDisappear {
-            cameraManager.stopSession()
+            isVisible = false
+            if isCapturing || cameraManager.isCapturing {
+                shouldStopSessionAfterCapture = true
+            } else {
+                cameraManager.stopSession()
+            }
             // Cancel any ongoing recording
             if cameraManager.isRecording {
                 cameraManager.cancelRecording()
@@ -133,7 +147,7 @@ struct CameraView: View {
                 } label: {
                     thumbnailView
                 }
-                .disabled(cameraManager.isRecording)
+                .disabled(cameraManager.isRecording || isCapturing)
             }
             .frame(width: 80)
             .padding(.top, 12)
@@ -568,7 +582,7 @@ struct CameraView: View {
                 thumbnailView
             }
             .frame(width: 70)
-            .disabled(cameraManager.isRecording)
+            .disabled(cameraManager.isRecording || isCapturing)
             
             Spacer()
             
@@ -766,6 +780,7 @@ struct CameraView: View {
                 let result = try await cameraManager.capturePhoto()
                 
                 lastCapturedImage = result.thumbnail
+                galleryThumbnail = result.thumbnail
                 Self.successFeedback.notificationOccurred(.success)
                 
                 let metadata = CaptureMetadataInfo(

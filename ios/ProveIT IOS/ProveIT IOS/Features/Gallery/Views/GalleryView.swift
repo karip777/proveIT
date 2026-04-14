@@ -23,65 +23,44 @@ struct GalleryView: View {
     }
     
     var body: some View {
-        NavigationStack {
-            Group {
-                if captureStore.captures.isEmpty {
-                    emptyView
-                } else {
-                    capturesGrid
-                }
+        Group {
+            if captureStore.captures.isEmpty {
+                emptyView
+            } else {
+                capturesGrid
             }
-            .navigationTitle("My Captures")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
-                        Button {
-                            sortNewestFirst = true
-                        } label: {
-                            Label("Newest First", systemImage: sortNewestFirst ? "checkmark" : "")
-                        }
-                        
-                        Button {
-                            sortNewestFirst = false
-                        } label: {
-                            Label("Oldest First", systemImage: !sortNewestFirst ? "checkmark" : "")
-                        }
-                        
-                        Divider()
-                        
-                        // Storage info
-                        Label("\(captureStore.captures.count) photos", systemImage: "photo.stack")
-                        Label(captureStore.totalStorageFormatted, systemImage: "internaldrive")
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                    }
-                }
-            }
-            .sheet(item: $selectedCaptureId) { captureId in
-                LocalCaptureDetailView(
-                    initialCaptureId: captureId,
-                    captures: sortedCaptures
-                )
-                .environmentObject(authManager)
-            }
+        }
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .safeAreaInset(edge: .top, spacing: 0) {
+            header
+        }
+        .sheet(item: $selectedCaptureId) { captureId in
+            LocalCaptureDetailView(
+                initialCaptureId: captureId,
+                captures: sortedCaptures
+            )
+            .environmentObject(authManager)
         }
     }
     
     // MARK: - Empty View
     
     private var emptyView: some View {
-        ContentUnavailableView {
-            Label("No Captures Yet", systemImage: "camera")
-        } description: {
-            Text("Start capturing verified moments with the camera.")
-        } actions: {
-            Button {
-                appState.navigateToCamera()
-            } label: {
-                Label("Open Camera", systemImage: "camera.fill")
+        ScrollView {
+            ContentUnavailableView {
+                Label("No Captures Yet", systemImage: "camera")
+            } description: {
+                Text("Start capturing verified moments with the camera.")
+            } actions: {
+                Button {
+                    appState.navigateToCamera()
+                } label: {
+                    Label("Open Camera", systemImage: "camera.fill")
+                }
+                .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
         }
+        .scrollBounceBehavior(.always, axes: .vertical)
     }
     
     // MARK: - Captures Grid
@@ -96,7 +75,50 @@ struct GalleryView: View {
                         }
                 }
             }
+            .padding(.top, 2)
+            .padding(.bottom, 8)
         }
+        .scrollBounceBehavior(.always, axes: .vertical)
+    }
+    
+    private var header: some View {
+        HStack(alignment: .bottom, spacing: 16) {
+            Text("My Captures")
+                .font(.system(size: 44, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            
+            Spacer(minLength: 0)
+            
+            Menu {
+                Button {
+                    sortNewestFirst = true
+                } label: {
+                    Label("Newest First", systemImage: sortNewestFirst ? "checkmark" : "")
+                }
+                
+                Button {
+                    sortNewestFirst = false
+                } label: {
+                    Label("Oldest First", systemImage: !sortNewestFirst ? "checkmark" : "")
+                }
+                
+                Divider()
+                
+                Label("\(captureStore.captures.count) photos", systemImage: "photo.stack")
+                Label(captureStore.totalStorageFormatted, systemImage: "internaldrive")
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 52, height: 52)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .background(Color(.systemBackground))
     }
 }
 
@@ -360,6 +382,7 @@ private struct PhotoMediaPage: View {
                     .overlay { ProgressView() }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .task {
+                        await captureStore.waitForWriteCompletion(captureId: capture.id)
                         image = await captureStore.loadFullImage(for: capture)
                     }
             }
