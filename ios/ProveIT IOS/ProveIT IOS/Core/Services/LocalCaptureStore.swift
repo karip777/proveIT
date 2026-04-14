@@ -120,7 +120,8 @@ final class LocalCaptureStore: ObservableObject {
             longitude: metadata?.longitude,
             status: .local,
             createdAt: Date(),
-            mediaType: .photo
+            mediaType: .photo,
+            isWritePending: true
         )
         
         captures.insert(capture, at: 0)
@@ -138,6 +139,7 @@ final class LocalCaptureStore: ObservableObject {
                 guard let self = self,
                       let index = self.captures.firstIndex(where: { $0.id == id }) else { return }
                 self.captures[index].fileSize = imageData.count
+                self.captures[index].isWritePending = false
                 self.saveMetadata()
             }
         }
@@ -170,7 +172,8 @@ final class LocalCaptureStore: ObservableObject {
             flatSurfaceRatio: metadata?.sceneAnalysis?.flatSurfaceRatio,
             moireScore: metadata?.sceneAnalysis?.moireScore,
             moireDetected: metadata?.sceneAnalysis?.moireDetected,
-            screenDetected: metadata?.sceneAnalysis?.screenDetected
+            screenDetected: metadata?.sceneAnalysis?.screenDetected,
+            isWritePending: true
         )
         
         // Cache the thumbnail immediately for instant grid display
@@ -184,7 +187,10 @@ final class LocalCaptureStore: ObservableObject {
             try? fileData.write(to: imagePath, options: .atomic)
             self?.saveThumbnailToDisk(id: id, image: thumbnail)
             Task { @MainActor [weak self] in
-                self?.saveMetadata()
+                guard let self,
+                      let index = self.captures.firstIndex(where: { $0.id == id }) else { return }
+                self.captures[index].isWritePending = false
+                self.saveMetadata()
             }
         }
         
@@ -712,7 +718,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         flatSurfaceRatio: Float? = nil,
         moireScore: Float? = nil,
         moireDetected: Bool? = nil,
-        screenDetected: Bool? = nil
+        screenDetected: Bool? = nil,
+        isWritePending: Bool = false
     ) {
         self.id = id
         self.fileName = fileName
@@ -730,6 +737,7 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         self.moireScore = moireScore
         self.moireDetected = moireDetected
         self.screenDetected = screenDetected
+        self.isWritePending = isWritePending
     }
     
     init(from decoder: Decoder) throws {
