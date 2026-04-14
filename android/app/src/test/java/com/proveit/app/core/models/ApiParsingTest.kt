@@ -28,7 +28,23 @@ class ApiParsingTest {
               },
               "stats": {
                 "total_captures": 7,
-                "verified_captures": 6
+                "verified_captures": 6,
+                "quota": {
+                  "window_days": 7,
+                  "max_video_duration_seconds": 30,
+                  "photos": {
+                    "limit": 10,
+                    "used": 3,
+                    "remaining": 7,
+                    "next_reset_at": "2026-04-11T12:00:00.000Z"
+                  },
+                  "videos": {
+                    "limit": 5,
+                    "used": 1,
+                    "remaining": 4,
+                    "next_reset_at": null
+                  }
+                }
               }
             }
         """.trimIndent()
@@ -39,6 +55,8 @@ class ApiParsingTest {
         assertEquals("test_user", parsed.user.username)
         assertEquals(7, parsed.stats.totalCaptures)
         assertEquals(6, parsed.stats.verifiedCaptures)
+        assertEquals(7, parsed.stats.quota?.photos?.remaining)
+        assertEquals(30, parsed.stats.quota?.maxVideoDurationSeconds)
     }
 
     @Test

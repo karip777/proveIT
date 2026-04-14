@@ -21,6 +21,7 @@ beforeEach(() => {
   prismaMock.capture.findFirst.mockReset();
   prismaMock.capture.findMany.mockReset();
   prismaMock.capture.count.mockReset();
+  prismaMock.capture.count.mockResolvedValue(0);
   prismaMock.capture.create.mockReset();
   prismaMock.capture.delete.mockReset();
   prismaMock.device.findFirst.mockReset();
@@ -55,6 +56,19 @@ function makeJpegBuffer(): Buffer {
 }
 
 function makeMp4Buffer(brand = 'isom'): Buffer {
+  const mvhd = Buffer.alloc(28);
+  mvhd.writeUInt32BE(28, 0);
+  mvhd.write('mvhd', 4, 'ascii');
+  mvhd.writeUInt32BE(0, 8); // version + flags
+  mvhd.writeUInt32BE(0, 12); // creation time
+  mvhd.writeUInt32BE(0, 16); // modification time
+  mvhd.writeUInt32BE(1000, 20); // timescale
+  mvhd.writeUInt32BE(5000, 24); // duration = 5 seconds
+
+  const moov = Buffer.alloc(8);
+  moov.writeUInt32BE(36, 0);
+  moov.write('moov', 4, 'ascii');
+
   return Buffer.concat([
     Buffer.from([
       0x00, 0x00, 0x00, 0x18,
@@ -64,7 +78,8 @@ function makeMp4Buffer(brand = 'isom'): Buffer {
       brand.charCodeAt(0), brand.charCodeAt(1), brand.charCodeAt(2), brand.charCodeAt(3),
       0x6D, 0x70, 0x34, 0x31,
     ]),
-    Buffer.alloc(64),
+    moov,
+    mvhd,
   ]);
 }
 
@@ -419,6 +434,42 @@ describe('POST /api/v1/captures', () => {
 
     expect(res.status).toBe(201);
     expect(getCaptureFilePath).toHaveBeenCalledWith(userId, expect.any(String), 'mp4');
+  });
+
+  it('rejects videos longer than 30 seconds', async () => {
+    mockAuthenticatedUser();
+    config.videoUploadEnabled = true;
+
+    const longVideoBuf = makeMp4Buffer();
+    longVideoBuf.writeUInt32BE(31_000, longVideoBuf.length - 4);
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', longVideoBuf, {
+        filename: 'too-long.mp4',
+        contentType: 'video/mp4',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('30 seconds or shorter');
+  });
+
+  it('rejects uploads when the weekly photo quota is exhausted', async () => {
+    mockAuthenticatedUser();
+    const jpegBuf = makeJpegBuffer();
+    prismaMock.capture.count.mockResolvedValueOnce(10);
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', jpegBuf, {
+        filename: 'test.jpg',
+        contentType: 'image/jpeg',
+      });
+
+    expect(res.status).toBe(429);
+    expect(res.body.error).toContain("You've already verified 10 photos in the last 7 days");
   });
 
   it('verifies android request integrity against attestation_payload when provided', async () => {

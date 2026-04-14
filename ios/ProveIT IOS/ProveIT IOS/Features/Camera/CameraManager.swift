@@ -665,7 +665,7 @@ final class CameraManager: NSObject, ObservableObject {
     
     // MARK: - Video Recording
     
-    static let maxRecordingDuration: TimeInterval = 25
+    static let maxRecordingDuration: TimeInterval = 30
     
     func startRecording() {
         guard !isRecording else { return }

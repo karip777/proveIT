@@ -16,11 +16,14 @@ const app = createTestApp();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prismaMock.capture.findFirst.mockReset();
 });
 
 describe('GET /api/v1/users/me', () => {
   it('returns user profile with stats', async () => {
     const { userId } = mockAuthenticatedUser();
+    const photoReset = new Date('2026-04-14T00:00:00.000Z');
+    const videoReset = new Date('2026-04-15T00:00:00.000Z');
 
     prismaMock.profile.findUnique.mockResolvedValue({
       id: userId,
@@ -37,7 +40,12 @@ describe('GET /api/v1/users/me', () => {
     });
     prismaMock.capture.count
       .mockResolvedValueOnce(10)  // total
-      .mockResolvedValueOnce(7);  // verified
+      .mockResolvedValueOnce(7)   // verified
+      .mockResolvedValueOnce(4)   // photos used
+      .mockResolvedValueOnce(2);  // videos used
+    prismaMock.capture.findFirst
+      .mockResolvedValueOnce({ uploadedAt: new Date(photoReset.getTime() - 7 * 24 * 60 * 60 * 1000) })
+      .mockResolvedValueOnce({ uploadedAt: new Date(videoReset.getTime() - 7 * 24 * 60 * 60 * 1000) });
 
     const res = await request(app)
       .get('/api/v1/users/me')
@@ -47,6 +55,12 @@ describe('GET /api/v1/users/me', () => {
     expect(res.body.user.username).toBe('testuser');
     expect(res.body.stats.total_captures).toBe(10);
     expect(res.body.stats.verified_captures).toBe(7);
+    expect(res.body.stats.quota.photos.limit).toBe(10);
+    expect(res.body.stats.quota.photos.remaining).toBe(6);
+    expect(res.body.stats.quota.photos.next_reset_at).toBe(photoReset.toISOString());
+    expect(res.body.stats.quota.videos.limit).toBe(5);
+    expect(res.body.stats.quota.videos.remaining).toBe(3);
+    expect(res.body.stats.quota.videos.next_reset_at).toBe(videoReset.toISOString());
   });
 
   it('creates profile on first access if none exists', async () => {
@@ -67,6 +81,7 @@ describe('GET /api/v1/users/me', () => {
       updatedAt: new Date(),
     });
     prismaMock.capture.count.mockResolvedValue(0);
+    prismaMock.capture.findFirst.mockResolvedValue(null);
 
     const res = await request(app)
       .get('/api/v1/users/me')

@@ -15,6 +15,8 @@ import com.proveit.app.features.camera.data.DraftCaptureStore
 import com.proveit.app.features.camera.ui.CameraState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,12 +38,16 @@ import kotlin.coroutines.suspendCoroutine
 class CameraViewModel @Inject constructor(
     private val draftCaptureStore: DraftCaptureStore
 ) : ViewModel() {
+    companion object {
+        private const val MAX_RECORDING_DURATION_MILLIS = 30_000L
+    }
 
     private val _cameraState = MutableStateFlow(CameraState())
     val cameraState: StateFlow<CameraState> = _cameraState.asStateFlow()
 
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private var activeRecording: Recording? = null
+    private var autoStopJob: Job? = null
 
     fun capturePhoto(
         context: Context,
@@ -145,6 +151,11 @@ class CameraViewModel @Inject constructor(
             .start(ContextCompat.getMainExecutor(context)) { event ->
                 when (event) {
                     is VideoRecordEvent.Start -> {
+                        autoStopJob?.cancel()
+                        autoStopJob = viewModelScope.launch {
+                            delay(MAX_RECORDING_DURATION_MILLIS)
+                            stopRecording()
+                        }
                         _cameraState.update {
                             it.copy(
                                 isCapturing = false,
@@ -156,6 +167,8 @@ class CameraViewModel @Inject constructor(
 
                     is VideoRecordEvent.Finalize -> {
                         activeRecording = null
+                        autoStopJob?.cancel()
+                        autoStopJob = null
 
                         if (event.hasError()) {
                             videoFile.delete()
@@ -211,6 +224,8 @@ class CameraViewModel @Inject constructor(
 
     fun stopRecording() {
         val recording = activeRecording ?: return
+        autoStopJob?.cancel()
+        autoStopJob = null
         _cameraState.update {
             it.copy(
                 isCapturing = true,
@@ -235,6 +250,8 @@ class CameraViewModel @Inject constructor(
         super.onCleared()
         activeRecording?.close()
         activeRecording = null
+        autoStopJob?.cancel()
+        autoStopJob = null
         cameraExecutor.shutdown()
     }
 }

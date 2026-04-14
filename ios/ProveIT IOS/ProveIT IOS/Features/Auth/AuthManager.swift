@@ -523,6 +523,21 @@ struct UserProfileResponse: Codable {
 struct UserStats: Codable {
     let totalCaptures: Int
     let verifiedCaptures: Int
+    let quota: CaptureQuotaSummary?
+}
+
+struct CaptureQuotaSummary: Codable {
+    let windowDays: Int
+    let maxVideoDurationSeconds: Int
+    let photos: MediaQuotaSnapshot
+    let videos: MediaQuotaSnapshot
+}
+
+struct MediaQuotaSnapshot: Codable {
+    let limit: Int
+    let used: Int
+    let remaining: Int
+    let nextResetAt: Date?
 }
 
 struct ProfileSyncResponse: Codable {

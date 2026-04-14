@@ -48,7 +48,25 @@ data class UserStats(
     @SerializedName("total_captures")
     val totalCaptures: Int,
     @SerializedName("verified_captures")
-    val verifiedCaptures: Int
+    val verifiedCaptures: Int,
+    val quota: CaptureQuotaSummary? = null
+)
+
+data class CaptureQuotaSummary(
+    @SerializedName("window_days")
+    val windowDays: Int,
+    @SerializedName("max_video_duration_seconds")
+    val maxVideoDurationSeconds: Int,
+    val photos: MediaQuotaSnapshot,
+    val videos: MediaQuotaSnapshot
+)
+
+data class MediaQuotaSnapshot(
+    val limit: Int,
+    val used: Int,
+    val remaining: Int,
+    @SerializedName("next_reset_at")
+    val nextResetAt: Date? = null
 )
 
 data class UserProfileResponse(

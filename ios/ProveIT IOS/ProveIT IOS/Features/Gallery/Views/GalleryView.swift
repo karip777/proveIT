@@ -1,12 +1,14 @@
 import SwiftUI
 import AVKit
 import AVFAudio
+import Combine
 
 /// Gallery view showing all local captures
 struct GalleryView: View {
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var authManager: AuthManager
+    @StateObject private var quotaViewModel = GalleryQuotaViewModel()
     @State private var selectedCaptureId: String?
     @State private var sortNewestFirst = true
     
@@ -23,6 +25,11 @@ struct GalleryView: View {
             ? captureStore.captures 
             : captureStore.captures.reversed()
     }
+
+    private var quotaLoadTaskKey: String {
+        guard !authManager.isLoading else { return "auth-loading" }
+        return authManager.accessToken ?? "no-token"
+    }
     
     var body: some View {
         Group {
@@ -35,6 +42,16 @@ struct GalleryView: View {
         .background(Color(.systemBackground).ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) {
             header
+        }
+        .task(id: quotaLoadTaskKey) {
+            guard !authManager.isLoading, authManager.isAuthenticated else { return }
+            await quotaViewModel.loadQuota()
+        }
+        .onChange(of: appState.selectedTab) { _, tab in
+            guard tab == .gallery, !authManager.isLoading, authManager.isAuthenticated else { return }
+            Task {
+                await quotaViewModel.loadQuota()
+            }
         }
         .sheet(item: $selectedCaptureId) { captureId in
             LocalCaptureDetailView(
@@ -104,10 +121,20 @@ struct GalleryView: View {
     
     private var header: some View {
         HStack(alignment: .bottom, spacing: 16) {
-            Text("My Captures")
-                .font(.system(size: 44, weight: .bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("My Captures")
+                    .font(.system(size: 44, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+
+                if let quotaSummary = quotaViewModel.conciseSummary {
+                    Text(quotaSummary)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
             
             Spacer(minLength: 0)
             
@@ -140,6 +167,32 @@ struct GalleryView: View {
         .padding(.top, 8)
         .padding(.bottom, 12)
         .background(Color(.systemBackground))
+    }
+}
+
+@MainActor
+final class GalleryQuotaViewModel: ObservableObject {
+    @Published private(set) var quota: CaptureQuotaSummary?
+
+    private let apiClient = APIClient.shared
+
+    func loadQuota() async {
+        do {
+            let response = try await apiClient.request(
+                .getProfile,
+                responseType: UserProfileResponse.self
+            )
+            quota = response.stats?.quota
+        } catch {
+            #if DEBUG
+            print("Failed to load gallery quota: \(error)")
+            #endif
+        }
+    }
+
+    var conciseSummary: String? {
+        guard let quota else { return nil }
+        return "\(quota.photos.remaining) photos left · \(quota.videos.remaining) videos left"
     }
 }
 

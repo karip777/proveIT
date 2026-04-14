@@ -27,6 +27,12 @@ import {
   getFileExtensionForMimeType,
   isAllowedNativeCaptureMimeType,
 } from '../lib/media';
+import { extractVideoDurationSeconds } from '../lib/videoDuration';
+import {
+  CAPTURE_QUOTA_WINDOW_DAYS,
+  getUserMediaQuotaSnapshot,
+  MAX_VIDEO_DURATION_SECONDS,
+} from '../services/captureQuota';
 
 export const capturesRouter = Router();
 
@@ -269,6 +275,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     let moireDetected: boolean | null = null;
     let screenDetected: boolean | null = null;
     let playIntegrityToken: string | null = null;
+    let reportedDuration: number | null = null;
     const metadataRawString = typeof req.body.metadata === 'string' ? req.body.metadata : '';
     const attestationPayloadString = typeof req.body.attestation_payload === 'string'
       ? req.body.attestation_payload
@@ -325,6 +332,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           ? false
           : null;
       playIntegrityToken = metadata.play_integrity_token ?? null;
+      reportedDuration = metadata.duration ?? null;
       depthCapability = metadata.depth_capability ?? null;
       depthVariance = metadata.depth_variance ?? null;
       flatSurfaceRatio = metadata.flat_surface_ratio ?? null;
@@ -340,6 +348,29 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           ? false
           : null;
       playIntegrityToken = metadata.play_integrity_token ?? null;
+    }
+
+    if (isVideo) {
+      const actualDurationSeconds = extractVideoDurationSeconds(req.file.buffer);
+      if (actualDurationSeconds === null) {
+        throw new ApiError(400, 'Could not determine uploaded video duration');
+      }
+      if (actualDurationSeconds > MAX_VIDEO_DURATION_SECONDS + 0.01) {
+        throw new ApiError(400, `Videos must be ${MAX_VIDEO_DURATION_SECONDS} seconds or shorter`);
+      }
+      if (reportedDuration !== null && reportedDuration > MAX_VIDEO_DURATION_SECONDS + 0.01) {
+        throw new ApiError(400, `Videos must be ${MAX_VIDEO_DURATION_SECONDS} seconds or shorter`);
+      }
+    }
+
+    const quotaSnapshot = await getUserMediaQuotaSnapshot(userId, isVideo ? 'video' : 'photo');
+    if (quotaSnapshot.remaining <= 0) {
+      const mediaLabel = isVideo ? 'video' : 'photo';
+      const limitLabel = quotaSnapshot.limit;
+      throw new ApiError(
+        429,
+        `You've already verified ${limitLabel} ${mediaLabel}${limitLabel === 1 ? '' : 's'} in the last ${CAPTURE_QUOTA_WINDOW_DAYS} days. Try again after one of those verifications falls outside that ${CAPTURE_QUOTA_WINDOW_DAYS}-day window.`,
+      );
     }
     
     // Calculate SHA-256 hash of the file
