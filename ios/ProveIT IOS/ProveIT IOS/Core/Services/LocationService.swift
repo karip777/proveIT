@@ -20,6 +20,7 @@ final class LocationService: NSObject, ObservableObject {
     
     private let locationManager: CLLocationManager
     private var locationContinuation: CheckedContinuation<CaptureLocation?, Never>?
+    private var locationRequestTask: Task<CaptureLocation?, Never>?
     
     // MARK: - Initialization
     
@@ -36,10 +37,23 @@ final class LocationService: NSObject, ObservableObject {
     
     /// Request location permission
     func requestPermission() {
+        guard AppConfiguration.Features.locationTracking else { return }
+        guard authorizationStatus == .notDetermined else { return }
         locationManager.requestWhenInUseAuthorization()
     }
     
     private static let locationTimeoutSeconds: UInt64 = 10
+    
+    /// Warm a one-shot location request without blocking the caller.
+    func prefetchCurrentLocationIfNeeded() {
+        guard AppConfiguration.Features.locationTracking else { return }
+        guard currentLocation == nil else { return }
+        guard locationRequestTask == nil else { return }
+        
+        Task { [weak self] in
+            _ = await self?.getCurrentLocation()
+        }
+    }
 
     /// Get current location (one-time, with timeout)
     func getCurrentLocation() async -> CaptureLocation? {
@@ -47,29 +61,39 @@ final class LocationService: NSObject, ObservableObject {
         
         switch authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
-            return await withTaskGroup(of: CaptureLocation?.self) { group in
-                group.addTask { @MainActor in
-                    await withCheckedContinuation { continuation in
-                        self.locationContinuation = continuation
-                        self.isUpdating = true
-                        self.locationManager.requestLocation()
-                    }
-                }
-                group.addTask {
-                    try? await Task.sleep(nanoseconds: Self.locationTimeoutSeconds * 1_000_000_000)
-                    return nil
-                }
-                let result = await group.next() ?? nil
-                group.cancelAll()
-                await MainActor.run {
-                    if self.locationContinuation != nil {
-                        self.locationContinuation?.resume(returning: nil)
-                        self.locationContinuation = nil
-                        self.isUpdating = false
-                    }
-                }
-                return result
+            if let locationRequestTask {
+                return await locationRequestTask.value
             }
+            
+            let requestTask = Task { @MainActor [weak self] () -> CaptureLocation? in
+                guard let self else { return nil }
+                
+                return await withTaskGroup(of: CaptureLocation?.self) { group in
+                    group.addTask { @MainActor [weak self] in
+                        guard let self else { return nil }
+                        
+                        return await withCheckedContinuation { continuation in
+                            self.locationContinuation = continuation
+                            self.isUpdating = true
+                            self.locationManager.requestLocation()
+                        }
+                    }
+                    group.addTask {
+                        try? await Task.sleep(nanoseconds: Self.locationTimeoutSeconds * 1_000_000_000)
+                        return nil
+                    }
+                    
+                    let result = await group.next() ?? nil
+                    group.cancelAll()
+                    await self.completeLocationRequest(with: result)
+                    return result
+                }
+            }
+            
+            locationRequestTask = requestTask
+            let result = await requestTask.value
+            locationRequestTask = nil
+            return result
         default:
             return nil
         }
@@ -83,6 +107,15 @@ final class LocationService: NSObject, ObservableObject {
         default:
             return false
         }
+    }
+    
+    private func completeLocationRequest(with location: CaptureLocation?) {
+        if let location {
+            currentLocation = location
+        }
+        isUpdating = false
+        locationContinuation?.resume(returning: location)
+        locationContinuation = nil
     }
 }
 
@@ -102,10 +135,7 @@ extension LocationService: CLLocationManagerDelegate {
         )
         
         Task { @MainActor in
-            self.currentLocation = captureLocation
-            self.isUpdating = false
-            self.locationContinuation?.resume(returning: captureLocation)
-            self.locationContinuation = nil
+            self.completeLocationRequest(with: captureLocation)
         }
     }
     
@@ -114,9 +144,7 @@ extension LocationService: CLLocationManagerDelegate {
         didFailWithError error: Error
     ) {
         Task { @MainActor in
-            self.isUpdating = false
-            self.locationContinuation?.resume(returning: nil)
-            self.locationContinuation = nil
+            self.completeLocationRequest(with: nil)
         }
     }
     
@@ -126,4 +154,3 @@ extension LocationService: CLLocationManagerDelegate {
         }
     }
 }
-

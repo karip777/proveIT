@@ -43,8 +43,9 @@ final class VerificationService: ObservableObject {
             throw VerificationError.alreadyVerified
         }
         
-        // Wait for any pending file write to complete before reading
-        await captureStore.waitForWriteCompletion(captureId: capture.id)
+        // Wait for file persistence and any deferred scene analysis so the
+        // faster capture UI does not upload incomplete verification metadata.
+        await captureStore.waitForCaptureProcessing(captureId: capture.id)
         
         // Load file data (works for both photos and videos)
         guard let fileData = captureStore.getFileData(for: capture) else {

@@ -46,6 +46,7 @@ final class AuthManager: ObservableObject {
     private let keychain: KeychainService
     private let apiClient: APIClient
     private var authStateTask: Task<Void, Never>?
+    private var postAuthTask: Task<Void, Never>?
     private var foregroundObserver: NSObjectProtocol?
     private var pendingUsername: String?
     private var previouslyAnonymous = true
@@ -125,26 +126,21 @@ final class AuthManager: ObservableObject {
             let upgradedFromAnonymous = previouslyAnonymous && !isAnon
             previouslyAnonymous = isAnon
             self.isAnonymous = isAnon
+            currentUser = fallbackUser(from: session.user)
             
             if !isAnon {
                 pendingConfirmationEmail = nil
                 pendingCredentials = nil
             }
             
-            switch event {
-            case .signedIn, .initialSession, .userUpdated:
-                let displayName = session.user.userMetadata["display_name"]?.stringValue
-                await syncProfileWithBackend(displayName: displayName, isAnonymous: isAnon)
-                await fetchUserProfile()
-                await registerDevice()
-            case .tokenRefreshed where upgradedFromAnonymous:
-                let displayName = session.user.userMetadata["display_name"]?.stringValue
-                await syncProfileWithBackend(displayName: displayName, isAnonymous: false)
-                await fetchUserProfile()
-            default:
-                break
-            }
+            schedulePostAuthWork(
+                for: event,
+                session: session,
+                isAnonymous: isAnon,
+                upgradedFromAnonymous: upgradedFromAnonymous
+            )
         } else {
+            postAuthTask?.cancel()
             clearAuthState()
         }
         
@@ -384,15 +380,52 @@ final class AuthManager: ObservableObject {
             currentUser = response.user
         } catch {
             if let user = session?.user {
-                currentUser = User(
-                    id: user.id.uuidString,
-                    email: user.email ?? "",
-                    displayName: user.userMetadata["display_name"]?.stringValue,
-                    avatarUrl: nil,
-                    createdAt: user.createdAt
-                )
+                currentUser = fallbackUser(from: user)
             }
         }
+    }
+
+    private func schedulePostAuthWork(
+        for event: AuthChangeEvent,
+        session: Session,
+        isAnonymous: Bool,
+        upgradedFromAnonymous: Bool
+    ) {
+        postAuthTask?.cancel()
+        postAuthTask = nil
+        
+        let displayName = session.user.userMetadata["display_name"]?.stringValue
+        
+        switch event {
+        case .signedIn, .initialSession, .userUpdated:
+            postAuthTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.syncProfileWithBackend(displayName: displayName, isAnonymous: isAnonymous)
+                guard !Task.isCancelled else { return }
+                await self.fetchUserProfile()
+                guard !Task.isCancelled else { return }
+                await self.registerDevice()
+            }
+        case .tokenRefreshed where upgradedFromAnonymous:
+            postAuthTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.syncProfileWithBackend(displayName: displayName, isAnonymous: false)
+                guard !Task.isCancelled else { return }
+                await self.fetchUserProfile()
+            }
+        default:
+            break
+        }
+    }
+
+    private func fallbackUser(from user: Supabase.User) -> User {
+        User(
+            id: user.id.uuidString,
+            email: user.email ?? "",
+            displayName: user.userMetadata["display_name"]?.stringValue,
+            avatarUrl: nil,
+            createdAt: user.createdAt
+        )
     }
     
     private func syncProfileWithBackend(displayName: String?, isAnonymous: Bool) async {

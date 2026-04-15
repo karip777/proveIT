@@ -16,6 +16,21 @@ import sharp from 'sharp';
 
 const DCT_SIZE = 32;
 const HASH_SIZE = 8;
+const HEIF_RUNTIME_SUFFIXES = new Set(
+  (sharp.format.heif?.input?.fileSuffix ?? []).map((suffix) => suffix.toLowerCase()),
+);
+
+let didWarnAboutHeifSupport = false;
+
+function isHeifMimeType(mimeType: string): boolean {
+  return mimeType === 'image/heic' || mimeType === 'image/heif';
+}
+
+function canDecodeMimeTypeForPerceptualHash(mimeType: string): boolean {
+  if (!mimeType.startsWith('image/')) return false;
+  if (!isHeifMimeType(mimeType)) return true;
+  return HEIF_RUNTIME_SUFFIXES.has('.heic') || HEIF_RUNTIME_SUFFIXES.has('.heif');
+}
 
 /**
  * Compute a 64-bit perceptual hash of an image.
@@ -34,6 +49,15 @@ export async function computePerceptualHash(
   mimeType: string,
 ): Promise<string | null> {
   if (!mimeType.startsWith('image/')) return null;
+  if (!canDecodeMimeTypeForPerceptualHash(mimeType)) {
+    if (!didWarnAboutHeifSupport) {
+      console.warn(
+        'Skipping pHash for HEIF/HEIC images because this sharp/libvips build lacks HEIF decode support.',
+      );
+      didWarnAboutHeifSupport = true;
+    }
+    return null;
+  }
 
   try {
     const { data } = await sharp(buffer)
