@@ -711,30 +711,93 @@ function renderLandingPage(): string {
 
 function legalPageStyles(): string {
   return `
-    .legal { padding: 48px 0 64px; }
+    .legal { padding: 40px 0 64px; }
+    .legal-hero {
+      margin-bottom: 24px;
+      padding: 24px;
+      background: linear-gradient(180deg, rgba(247, 186, 36, 0.08), rgba(247, 186, 36, 0.02));
+      border: 1px solid var(--brand-border);
+      border-radius: 18px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+    }
+    .legal-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-border);
+      color: var(--brand);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
     .legal h1 {
-      font-size: 28px;
+      font-size: 32px;
       font-weight: 800;
       color: #fff;
-      margin-bottom: 6px;
-      letter-spacing: -0.5px;
+      margin-bottom: 8px;
+      letter-spacing: -0.7px;
+      line-height: 1.08;
     }
     .legal .updated {
       font-size: 13px;
-      color: #525252;
-      margin-bottom: 32px;
+      color: #737373;
+      margin-bottom: 0;
     }
+    .legal-lead {
+      max-width: 62ch;
+      font-size: 15px;
+      color: #cfcfcf;
+      line-height: 1.75;
+      margin: 0 0 18px;
+    }
+    .legal-summary {
+      display: grid;
+      gap: 12px;
+      margin: 18px 0 0;
+    }
+    .legal-summary-card {
+      padding: 16px 18px;
+      background: #121212;
+      border: 1px solid #242424;
+      border-radius: 14px;
+    }
+    .legal-summary-card strong {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 13px;
+      letter-spacing: -0.2px;
+    }
+    .legal-summary-card p {
+      margin: 0;
+      font-size: 13px;
+      color: #9a9a9a;
+      line-height: 1.65;
+    }
+    .legal-section {
+      margin-top: 18px;
+      padding: 24px;
+      background: #111111;
+      border: 1px solid #1f1f1f;
+      border-radius: 18px;
+    }
+    .legal-section h2,
     .legal h2 {
       font-size: 18px;
       font-weight: 700;
       color: #fff;
-      margin: 32px 0 10px;
+      margin: 0 0 12px;
+      letter-spacing: -0.3px;
     }
     .legal h3 {
       font-size: 15px;
       font-weight: 600;
       color: #e5e5e5;
-      margin: 20px 0 8px;
+      margin: 18px 0 8px;
     }
     .legal p, .legal li {
       font-size: 14px;
@@ -746,20 +809,69 @@ function legalPageStyles(): string {
       padding-left: 20px;
       margin-bottom: 12px;
     }
+    .legal ol {
+      padding-left: 20px;
+      margin-bottom: 12px;
+    }
     .legal li { margin-bottom: 6px; }
     .legal a { color: var(--brand); }
     .legal strong { color: #e5e5e5; }
+    .legal-note {
+      margin-top: 14px;
+      padding: 14px 16px;
+      border-left: 3px solid var(--brand);
+      background: rgba(247, 186, 36, 0.07);
+      border-radius: 12px;
+    }
+    .legal-contact {
+      margin-top: 16px;
+      padding: 18px;
+      background: #151515;
+      border: 1px solid #262626;
+      border-radius: 16px;
+    }
+    .legal-contact p:last-child,
+    .legal-section p:last-child,
+    .legal-section ul:last-child,
+    .legal-section ol:last-child {
+      margin-bottom: 0;
+    }
+    @media (max-width: 640px) {
+      .legal {
+        padding: 24px 0 48px;
+      }
+      .legal-hero,
+      .legal-section,
+      .legal-contact {
+        padding: 18px;
+        border-radius: 16px;
+      }
+      .legal h1 {
+        font-size: 28px;
+      }
+      .legal p,
+      .legal li {
+        font-size: 13px;
+      }
+    }
   `;
 }
 
 function renderPrivacyPolicy(): string {
+  const canonicalUrl = `${config.appBaseUrl}/privacy`;
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Privacy Policy — ProveIT</title>
-  <meta name="description" content="ProveIT Privacy Policy — how we collect, use, and protect your data." />
+  <meta name="description" content="Privacy Policy for ProveIT and ProveIT Camera, including how account data, captures, verification metadata, and diagnostic information may be used." />
+  <meta property="og:title" content="Privacy Policy — ProveIT" />
+  <meta property="og:description" content="How ProveIT may collect, use, share, retain, and protect information related to accounts, captures, and verification data." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="${canonicalUrl}" />
+  <link rel="canonical" href="${canonicalUrl}" />
   <style>
     ${sharedStyles()}
     ${legalPageStyles()}
@@ -769,102 +881,155 @@ function renderPrivacyPolicy(): string {
   ${renderNav()}
   <div class="container">
     <div class="legal">
-      <h1>Privacy Policy</h1>
-      <p class="updated">Last updated: March 2026</p>
+      <section class="legal-hero">
+        <div class="legal-eyebrow">ProveIT Camera</div>
+        <h1>Privacy Policy</h1>
+        <p class="updated">Last updated: April 15, 2026</p>
+        <p class="legal-lead">This Privacy Policy explains how ProveIT and ProveIT Camera may collect, use, disclose, and protect information when you use the ProveIT mobile applications, the proveit-app.com website, and related services (together, the "Services").</p>
+        <div class="legal-summary">
+          <div class="legal-summary-card">
+            <strong>What this covers</strong>
+            <p>Account information, captured or uploaded media, authenticity and provenance data, device-security signals, and technical information that may be processed to operate the Services.</p>
+          </div>
+          <div class="legal-summary-card">
+            <strong>What this does not promise</strong>
+            <p>This policy uses careful, product-level language. Features, integrations, and data uses may evolve, and some verification records may be public or technically difficult to remove once published or anchored to immutable systems.</p>
+          </div>
+        </div>
+      </section>
 
-      <p>ProveIT ("we", "us", "our") operates the ProveIT mobile application and the proveit-app.com website (collectively, the "Service"). This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our Service.</p>
+      <section class="legal-section">
+        <h2>1. Information We May Collect</h2>
+        <p>The information we process depends on how you use ProveIT. It may include the following categories:</p>
 
-      <h2>1. Information We Collect</h2>
+        <h3>Account and profile information</h3>
+        <ul>
+          <li>Information you provide to create or manage an account, such as your email address, display name, username, and similar profile details.</li>
+          <li>Information related to authentication, account recovery, account settings, and support requests.</li>
+        </ul>
 
-      <h3>1.1 Information You Provide</h3>
-      <ul>
-        <li><strong>Account Information:</strong> When you create an account, we collect your email address, display name, and username.</li>
-        <li><strong>Captures:</strong> Photos and videos you take with the in-app camera are processed for verification. You choose which captures to verify and upload.</li>
-        <li><strong>Payment Information:</strong> If you subscribe to a paid plan, payment is processed by a third-party payment provider (e.g., Apple In-App Purchase, Stripe). We do not store your full payment card details; we may receive a transaction identifier and subscription status.</li>
-        <li><strong>Communications:</strong> If you contact us, submit feedback, or report content, we collect the information you provide.</li>
-      </ul>
+        <h3>Captured, uploaded, and shared media</h3>
+        <ul>
+          <li>Photos, videos, and related files you capture in-app or otherwise submit to the Services.</li>
+          <li>Information associated with that media, such as filenames, media type, file size, timestamps, and similar media attributes.</li>
+          <li>Content you choose to share through verification links, public pages, reporting flows, or support communications.</li>
+        </ul>
 
-      <h3>1.2 Information Collected Automatically</h3>
-      <ul>
-        <li><strong>Device Information:</strong> Device model, operating system version, app version, unique device identifiers, and device capabilities.</li>
-        <li><strong>Capture Metadata:</strong> Timestamp of capture and, only if you enable location services, GPS coordinates at the time of capture.</li>
-        <li><strong>Cryptographic Data:</strong> SHA-256 hashes and perceptual fingerprints of your captures, used for verification and reverse-image lookup.</li>
-        <li><strong>Usage &amp; Analytics Data:</strong> We may collect anonymous or pseudonymous analytics data including feature usage, session duration, crash logs, and performance metrics. This data helps us diagnose issues, understand usage patterns, and improve the Service. We may use first-party or third-party analytics tools (such as Firebase Analytics, Mixpanel, or similar services) for this purpose.</li>
-        <li><strong>Log Data:</strong> Our servers automatically record information such as IP addresses, request timestamps, referring URLs, and browser or app configuration. This data is used for security, debugging, and infrastructure monitoring.</li>
-        <li><strong>Push Notification Tokens:</strong> If you enable push notifications, we collect a device token to deliver notifications. You can disable notifications at any time in your device settings.</li>
-      </ul>
+        <h3>Authenticity, provenance, and verification data</h3>
+        <ul>
+          <li>Hashes, signatures, verification results, three-word codes, timestamps, content credential data, blockchain-related records, and other metadata generated to help establish authenticity, provenance, or verification status.</li>
+          <li>Associated metadata supplied by the app or derived during verification, which may include capture time, app version, device-linked verification information, and similar fields.</li>
+          <li>If you enable optional features that include location or attribution, related metadata may also be processed and may appear in verification records.</li>
+        </ul>
 
-      <h3>1.3 Information We Do Not Collect</h3>
-      <ul>
-        <li>We do not access your device's photo library, contacts, or any data outside the ProveIT camera unless you explicitly grant permission for a specific feature.</li>
-        <li>We do not use facial recognition or biometric analysis on your captures.</li>
-        <li>We do not sell your personal data to third parties.</li>
-      </ul>
+        <h3>Device, security, and integrity information</h3>
+        <ul>
+          <li>Device identifiers, device model, operating system version, app version, and similar technical device information.</li>
+          <li>Information used to support security and anti-abuse features, such as device registration data, cryptographic key material or public-key references, and device attestation or integrity signals made available by platform providers.</li>
+          <li>Information about failed or suspicious requests when needed to protect the Services, detect fraud, investigate abuse, or enforce our terms.</li>
+        </ul>
 
-      <h2>2. How We Use Your Information</h2>
-      <ul>
-        <li><strong>Verification:</strong> To cryptographically verify the authenticity and integrity of your captures.</li>
-        <li><strong>Account Management:</strong> To create and maintain your account, authenticate your sessions, process subscriptions, and enforce security policies.</li>
-        <li><strong>Public Attribution:</strong> If you opt in, your username may be displayed alongside your verified captures on the public verification page.</li>
-        <li><strong>Blockchain Registration:</strong> Verified capture hashes may be recorded on a public blockchain to provide an immutable proof of authenticity. Only cryptographic hashes are stored on-chain — not the image or video content.</li>
-        <li><strong>Content Moderation:</strong> To review reported content and enforce our Terms of Service.</li>
-        <li><strong>Analytics &amp; Improvement:</strong> To diagnose issues, analyse usage trends, monitor performance, and improve the user experience.</li>
-        <li><strong>Communications:</strong> To send you transactional messages (e.g., email confirmation, password reset), and, where permitted, to inform you about new features, updates, or promotional offers. You can opt out of non-essential communications at any time.</li>
-        <li><strong>Security &amp; Fraud Prevention:</strong> To detect, prevent, and respond to security incidents, fraud, or abuse.</li>
-      </ul>
+        <h3>Technical, diagnostic, and usage information</h3>
+        <ul>
+          <li>Server logs, IP address, approximate location derived from IP, browser type, request metadata, crash data, performance metrics, and similar diagnostic information.</li>
+          <li>Website session information, cookie or local-storage data, and usage events that help keep the site working, understand product usage, and debug issues.</li>
+        </ul>
 
-      <h2>3. How We Share Your Information</h2>
-      <ul>
-        <li><strong>Public Verification Pages:</strong> When you verify a capture, its metadata (timestamp, three-word code, verification status, and optionally your username) becomes publicly viewable.</li>
-        <li><strong>Blockchain:</strong> Cryptographic hashes of verified captures are stored on a public blockchain and are inherently public and immutable.</li>
-        <li><strong>Service Providers:</strong> We work with third-party service providers for hosting, authentication, storage, analytics, payment processing, email delivery, and other operational needs. These providers process data on our behalf under contractual confidentiality obligations.</li>
-        <li><strong>Business Transfers:</strong> In the event of a merger, acquisition, or sale of assets, your information may be transferred as part of that transaction. We will notify you of any such change.</li>
-        <li><strong>Legal Requirements:</strong> We may disclose information if required to do so by law, regulation, legal process, or governmental request, or to protect our rights, privacy, safety, or property.</li>
-      </ul>
+        <h3>Communications</h3>
+        <ul>
+          <li>Messages you send to us, including support inquiries, reports, feedback, survey responses, or other communications.</li>
+        </ul>
+      </section>
 
-      <h2>4. Cookies &amp; Tracking Technologies</h2>
-      <p>Our website may use cookies, local storage, and similar technologies to maintain session state, remember preferences, and gather analytics data. The mobile app may use device-level identifiers for analytics and push notifications. You can manage cookie preferences through your browser settings. Essential cookies required for the Service to function cannot be disabled.</p>
+      <section class="legal-section">
+        <h2>2. How We May Use Information</h2>
+        <p>We may use the categories of information above to:</p>
+        <ul>
+          <li>Provide, maintain, and improve the Services.</li>
+          <li>Create and manage accounts, authenticate users, and help users recover access.</li>
+          <li>Capture, process, store, verify, display, and share media and related verification records.</li>
+          <li>Generate authenticity, provenance, and verification-related metadata and connect that information to public verification pages or downloadable proof assets.</li>
+          <li>Operate device security features and evaluate device integrity or attestation signals where supported.</li>
+          <li>Monitor reliability, troubleshoot failures, investigate abuse, and protect users, the Services, and our systems.</li>
+          <li>Respond to user communications and send transactional messages such as confirmation, security, password reset, or service-related notices.</li>
+          <li>Analyze usage trends, performance, and diagnostics to improve the product experience.</li>
+          <li>Comply with applicable law, enforce our terms, and protect legal rights.</li>
+        </ul>
+      </section>
 
-      <h2>5. Data Storage &amp; Security</h2>
-      <p>Unverified captures are stored only on your device in the app's private sandbox with hardware-level encryption. Verified captures are uploaded to our secure servers and stored in encrypted cloud storage. We use industry-standard security measures including TLS encryption in transit, AES-256 encryption at rest, role-based access controls, and regular security audits.</p>
-      <p>While we take commercially reasonable measures to protect your data, no method of electronic storage or transmission is 100% secure. We cannot guarantee absolute security.</p>
+      <section class="legal-section">
+        <h2>3. When Information May Be Public</h2>
+        <p>Some ProveIT features are designed to create publicly verifiable proof. As a result, certain information may become public when you choose to verify, publish, or share content through the Services.</p>
+        <ul>
+          <li>Public verification pages may display media, verification status, timestamps, verification identifiers, three-word codes, content credential details, blockchain references, or other verification-related metadata.</li>
+          <li>If you enable attribution or otherwise choose to associate your identity with a capture, your username or similar account label may appear with that verification record.</li>
+          <li>Where verification data is written to public or immutable systems, such as blockchain-based records or embedded provenance metadata, that information may remain accessible even if other parts of the related content are later removed or changed.</li>
+        </ul>
+        <div class="legal-note">
+          <p>Before sharing a verification link, assume anyone with the link may be able to view the associated public verification details.</p>
+        </div>
+      </section>
 
-      <h2>6. Data Retention</h2>
-      <ul>
-        <li><strong>Local captures:</strong> Stored on your device until you delete them or delete your account.</li>
-        <li><strong>Verified captures:</strong> Upon account deletion, verified captures are anonymised (personal identifiers removed) and may be retained for public verification purposes. Blockchain records are permanent and cannot be deleted.</li>
-        <li><strong>Account data:</strong> Retained until you delete your account. Upon deletion, your personal data is removed from our servers as described in Section 12 of our Terms of Service.</li>
-        <li><strong>Analytics data:</strong> Aggregated and anonymised analytics data may be retained indefinitely for product improvement.</li>
-        <li><strong>Log data:</strong> Server logs are retained for a limited period for security and debugging purposes, then automatically deleted or anonymised.</li>
-      </ul>
+      <section class="legal-section">
+        <h2>4. How We May Share Information</h2>
+        <p>We may share information in the following circumstances:</p>
+        <ul>
+          <li><strong>With service providers:</strong> We may use vendors and infrastructure providers that help us operate the Services, such as providers for hosting, storage, authentication, delivery, email, security, analytics, diagnostics, and customer support.</li>
+          <li><strong>With the public:</strong> Information may be disclosed through public verification pages, downloadable proof artifacts, or other user-directed sharing features.</li>
+          <li><strong>For legal or safety reasons:</strong> We may disclose information where we believe doing so is appropriate to comply with law, respond to lawful requests, enforce terms, investigate abuse, or protect rights, safety, and security.</li>
+          <li><strong>During business changes:</strong> Information may be transferred as part of a merger, acquisition, financing, reorganization, or sale of assets.</li>
+        </ul>
+        <p>We do not describe this policy as a guarantee that information will never be disclosed outside these examples, but we do not currently use personal information as part of third-party advertising networks through the ordinary operation of the Services.</p>
+      </section>
 
-      <h2>7. Your Rights</h2>
-      <p>Depending on your jurisdiction (including under GDPR, CCPA, or other applicable data protection laws), you may have the right to:</p>
-      <ul>
-        <li>Access the personal data we hold about you.</li>
-        <li>Request correction of inaccurate data.</li>
-        <li>Request deletion of your account and personal data (subject to blockchain immutability and the retention of anonymised verified captures).</li>
-        <li>Request portability of your data in a machine-readable format.</li>
-        <li>Withdraw consent for optional features like location services, push notifications, or public attribution.</li>
-        <li>Object to or restrict certain processing of your data.</li>
-        <li>Lodge a complaint with a supervisory authority.</li>
-      </ul>
-      <p>To exercise these rights, contact us at <a href="mailto:contact@proveit-app.com">contact@proveit-app.com</a>. We will respond within 30 days or as required by applicable law.</p>
+      <section class="legal-section">
+        <h2>5. Cookies and Similar Technologies</h2>
+        <p>Our website may use cookies, local storage, and similar technologies to keep pages functioning, maintain sessions, remember preferences, support login and security flows, measure basic usage, and diagnose issues. You can often control cookies through your browser settings, but some features may not work properly if essential technologies are blocked.</p>
+      </section>
 
-      <h2>8. Location Data</h2>
-      <p>Location data is entirely optional. You can enable or disable location embedding in the app's settings at any time. When disabled, no GPS coordinates are captured or transmitted. When enabled, coordinates are embedded in the capture's metadata and stored with the verification record.</p>
+      <section class="legal-section">
+        <h2>6. Retention</h2>
+        <p>We may retain information for as long as reasonably necessary to provide the Services, maintain security, resolve disputes, enforce our terms, comply with legal obligations, and preserve verification integrity.</p>
+        <ul>
+          <li>Account and profile data may be retained while your account is active and for a reasonable period afterward.</li>
+          <li>Media and verification records may be retained for service operation, integrity review, support, abuse prevention, and user access.</li>
+          <li>Logs, diagnostics, and technical records may be retained for shorter or longer periods depending on operational need.</li>
+          <li>Some information may remain in backups, embedded provenance records, public verification pages, or immutable systems where deletion or full reversal is not technically feasible.</li>
+        </ul>
+      </section>
 
-      <h2>9. International Data Transfers</h2>
-      <p>Your data may be processed and stored in countries outside your country of residence, including the United States. Where required by law, we ensure appropriate safeguards are in place (such as Standard Contractual Clauses) to protect your data during international transfers.</p>
+      <section class="legal-section">
+        <h2>7. Security</h2>
+        <p>We use administrative, technical, and organizational measures designed to protect information processed through the Services. These measures may include access controls, encryption in transit, system monitoring, and device or service-level security features appropriate to the product.</p>
+        <p>No method of storage, transmission, or processing is completely secure, and we cannot guarantee absolute security.</p>
+      </section>
 
-      <h2>10. Children's Privacy</h2>
-      <p>The Service is not intended for children under 13 years of age (or the minimum age required in your jurisdiction). We do not knowingly collect personal information from children under this age. If we become aware that we have collected data from a child below the applicable minimum age, we will delete it promptly.</p>
+      <section class="legal-section">
+        <h2>8. Your Choices and Rights</h2>
+        <p>Depending on where you live and how you use the Services, you may have choices or legal rights regarding your information, such as the ability to:</p>
+        <ul>
+          <li>Access, review, or update certain account information.</li>
+          <li>Request deletion of your account or certain personal information, subject to technical, legal, security, and verification-integrity limitations.</li>
+          <li>Disable optional permissions or features, such as certain device permissions or attribution settings, through device or app controls.</li>
+          <li>Object to, restrict, or request a copy of certain processing where applicable law provides those rights.</li>
+        </ul>
+        <p>We may need to verify your identity before acting on a request. To make a privacy-related request, email <a href="mailto:proveitapp.contact@gmail.com">proveitapp.contact@gmail.com</a>.</p>
+      </section>
 
-      <h2>11. Changes to This Policy</h2>
-      <p>We may update this Privacy Policy from time to time. We will notify you of material changes by posting the new policy on this page, updating the "Last updated" date, and where appropriate, notifying you via email or in-app notification. Continued use of the Service after changes constitutes acceptance of the revised policy.</p>
+      <section class="legal-section">
+        <h2>9. Children's Privacy</h2>
+        <p>ProveIT is not directed to children under 13, or the minimum age required by applicable law in the relevant jurisdiction. If we learn that we have collected personal information from a child in a manner that requires parental consent and that consent was not obtained, we may delete the information or take other appropriate steps.</p>
+      </section>
 
-      <h2>12. Contact Us</h2>
-      <p>If you have questions about this Privacy Policy, please contact us at <a href="mailto:contact@proveit-app.com">contact@proveit-app.com</a>.</p>
+      <section class="legal-section">
+        <h2>10. Changes to This Policy</h2>
+        <p>We may update this Privacy Policy from time to time. If we do, we will post the updated version here and revise the "Last updated" date above. Your continued use of the Services after an update means the revised policy will apply to your ongoing use, to the extent permitted by law.</p>
+      </section>
+
+      <div class="legal-contact">
+        <h2>Contact Us</h2>
+        <p>If you have questions about this Privacy Policy or want to submit a privacy-related request, contact us at <a href="mailto:proveitapp.contact@gmail.com">proveitapp.contact@gmail.com</a>.</p>
+      </div>
     </div>
   </div>
   ${renderFooter()}
