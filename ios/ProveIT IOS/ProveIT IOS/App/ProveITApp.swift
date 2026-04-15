@@ -19,10 +19,12 @@ struct ProveITApp: App {
 struct RootView: View {
     @EnvironmentObject var authManager: AuthManager
     @State private var didAttemptDebugAnonymousSignIn = false
+    @State private var hasMetMinimumSplashDuration = false
+    @State private var didStartMinimumSplashTimer = false
     
     var body: some View {
         Group {
-            if authManager.isLoading {
+            if authManager.isLoading || !hasMetMinimumSplashDuration {
                 LaunchScreen()
             } else if authManager.isSuspended {
                 AccountSuspendedView(reason: authManager.suspensionReason)
@@ -40,9 +42,20 @@ struct RootView: View {
         .animation(.easeInOut, value: authManager.isAuthenticated)
         .animation(.easeInOut, value: authManager.isSuspended)
         .animation(.easeInOut, value: authManager.pendingConfirmationEmail)
+        .task {
+            await ensureMinimumSplashDuration()
+        }
         .task(id: authManager.isLoading) {
             await attemptDebugAnonymousSignInIfNeeded()
         }
+    }
+    
+    private func ensureMinimumSplashDuration() async {
+        guard !didStartMinimumSplashTimer else { return }
+        didStartMinimumSplashTimer = true
+        
+        try? await Task.sleep(for: .milliseconds(800))
+        hasMetMinimumSplashDuration = true
     }
 
     private func attemptDebugAnonymousSignInIfNeeded() async {

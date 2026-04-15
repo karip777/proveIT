@@ -721,7 +721,7 @@ struct CameraView: View {
             _ = await CameraManager.requestMicrophonePermission()
             // Pre-fetch location so it's ready when the user captures
             if includeLocation {
-                _ = await locationService.getCurrentLocation()
+                locationService.prefetchCurrentLocationIfNeeded()
             }
         }
     }
@@ -768,16 +768,12 @@ struct CameraView: View {
         }
         
         Task {
-            var location: CaptureLocation?
-            if includeLocation {
-                location = locationService.currentLocation
-                if location == nil {
-                    location = await locationService.getCurrentLocation()
-                }
-            }
-
+            let initialLocation = currentCaptureLocation()
+            
             do {
                 let result = try await cameraManager.capturePhoto()
+                let savedLocation = initialLocation ?? locationService.currentLocation
+                let isLocationPending = includeLocation && savedLocation == nil
                 
                 lastCapturedImage = result.thumbnail
                 galleryThumbnail = result.thumbnail
@@ -785,19 +781,24 @@ struct CameraView: View {
                 
                 let metadata = CaptureMetadataInfo(
                     timestamp: Date(),
-                    latitude: location?.latitude,
-                    longitude: location?.longitude,
+                    latitude: savedLocation?.latitude,
+                    longitude: savedLocation?.longitude,
                     sceneAnalysis: result.sceneAnalysis
                 )
                 let capture = captureStore.saveCaptureData(
                     result.fileData,
                     thumbnail: result.thumbnail,
                     metadata: metadata,
-                    isSceneAnalysisPending: result.resolveDeferredSceneAnalysis != nil
+                    isSceneAnalysisPending: result.resolveDeferredSceneAnalysis != nil,
+                    isLocationPending: isLocationPending
                 )
                 scheduleDeferredSceneAnalysis(
                     resolver: result.resolveDeferredSceneAnalysis,
                     captureId: capture.id
+                )
+                scheduleDeferredLocationResolution(
+                    captureId: capture.id,
+                    shouldResolve: isLocationPending
                 )
                 
                 // Clear the screen-detection banner after 3 seconds so it
@@ -846,13 +847,8 @@ struct CameraView: View {
                 do {
                     let (videoURL, duration) = try await cameraManager.stopRecording()
                     
-                    var videoLocation: CaptureLocation?
-                    if includeLocation {
-                        videoLocation = locationService.currentLocation
-                        if videoLocation == nil {
-                            videoLocation = await locationService.getCurrentLocation()
-                        }
-                    }
+                    let videoLocation = currentCaptureLocation() ?? locationService.currentLocation
+                    let isLocationPending = includeLocation && videoLocation == nil
                     // Run moiré analysis on a frame from the video
                     let moireResult = MoireAnalyzer.shared.analyzeVideo(at: videoURL)
                     let videoSceneAnalysis = SceneAnalysis.moireOnly(moireResult)
@@ -871,7 +867,12 @@ struct CameraView: View {
                     lastCapturedImage = nil
                     galleryThumbnail = nil
 
-                    if let capture = captureStore.saveVideoCapture(from: videoURL, duration: duration, metadata: metadata) {
+                    if let capture = captureStore.saveVideoCapture(
+                        from: videoURL,
+                        duration: duration,
+                        metadata: metadata,
+                        isLocationPending: isLocationPending
+                    ) {
                         if let cachedThumbnail = captureStore.getThumbnail(for: capture) {
                             lastCapturedImage = cachedThumbnail
                             galleryThumbnail = cachedThumbnail
@@ -884,6 +885,10 @@ struct CameraView: View {
                                 galleryThumbnail = thumbnail
                             }
                         }
+                        scheduleDeferredLocationResolution(
+                            captureId: capture.id,
+                            shouldResolve: isLocationPending
+                        )
                     }
                     
                     // Show screen detection banner briefly for videos too
@@ -912,6 +917,27 @@ struct CameraView: View {
             impactFeedback.impactOccurred()
             
             cameraManager.startRecording()
+        }
+    }
+    
+    private func currentCaptureLocation() -> CaptureLocation? {
+        guard includeLocation else { return nil }
+        
+        let location = locationService.currentLocation
+        if location == nil {
+            locationService.prefetchCurrentLocationIfNeeded()
+        }
+        return location
+    }
+    
+    private func scheduleDeferredLocationResolution(captureId: String, shouldResolve: Bool) {
+        guard shouldResolve else { return }
+        
+        Task {
+            let location = await locationService.getCurrentLocation()
+            await MainActor.run {
+                captureStore.updateLocation(id: captureId, location: location)
+            }
         }
     }
 }

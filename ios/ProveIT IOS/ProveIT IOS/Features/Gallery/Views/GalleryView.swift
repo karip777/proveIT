@@ -10,6 +10,8 @@ struct GalleryView: View {
     @State private var selectedCaptureId: String?
     @State private var sortNewestFirst = true
     
+    private let topAnchorId = "gallery-top-anchor"
+    
     private let columns = [
         GridItem(.flexible(), spacing: 2),
         GridItem(.flexible(), spacing: 2),
@@ -66,19 +68,38 @@ struct GalleryView: View {
     // MARK: - Captures Grid
     
     private var capturesGrid: some View {
-        ScrollView {
-            LazyVGrid(columns: columns, spacing: 2) {
-                ForEach(sortedCaptures) { capture in
-                    LocalCaptureGridItem(capture: capture)
-                        .onTapGesture {
-                            selectedCaptureId = capture.id
-                        }
+        ScrollViewReader { proxy in
+            ScrollView {
+                Color.clear
+                    .frame(height: 0)
+                    .id(topAnchorId)
+                
+                LazyVGrid(columns: columns, spacing: 2) {
+                    ForEach(sortedCaptures) { capture in
+                        LocalCaptureGridItem(capture: capture)
+                            .onTapGesture {
+                                selectedCaptureId = capture.id
+                            }
+                    }
                 }
+                .padding(.top, 2)
+                .padding(.bottom, 8)
             }
-            .padding(.top, 2)
-            .padding(.bottom, 8)
+            .scrollBounceBehavior(.always, axes: .vertical)
+            .onAppear {
+                resetScrollPosition(proxy)
+            }
+            .onChange(of: appState.selectedTab) { _, tab in
+                guard tab == .gallery else { return }
+                resetScrollPosition(proxy)
+            }
         }
-        .scrollBounceBehavior(.always, axes: .vertical)
+    }
+
+    private func resetScrollPosition(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            proxy.scrollTo(topAnchorId, anchor: .top)
+        }
     }
     
     private var header: some View {
@@ -304,6 +325,7 @@ struct LocalCaptureDetailView: View {
                         }
                         
                         metadataRow(for: capture)
+                        locationStatusRow(for: capture)
                         depthInfoRow(for: capture)
                         actionButtons(for: capture)
                     }
@@ -596,6 +618,21 @@ extension LocalCaptureDetailView {
         }
         .font(.caption)
         .foregroundColor(.secondary)
+    }
+    
+    @ViewBuilder
+    func locationStatusRow(for capture: LocalCapture) -> some View {
+        if capture.isLocationPending {
+            Label("Location metadata is still loading.", systemImage: "location")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if capture.didLocationLookupFail {
+            Label("Location unavailable for this capture.", systemImage: "location.slash")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
     
     func statusColor(for capture: LocalCapture) -> Color {

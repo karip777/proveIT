@@ -103,7 +103,12 @@ final class LocalCaptureStore: ObservableObject {
     /// Save a new photo capture locally — returns immediately, file I/O runs in background.
     /// Encodes as HEIF when available, falling back to JPEG.
     @discardableResult
-    func saveCapture(image: UIImage, metadata: CaptureMetadataInfo? = nil) -> LocalCapture {
+    func saveCapture(
+        image: UIImage,
+        metadata: CaptureMetadataInfo? = nil,
+        isLocationPending: Bool = false,
+        didLocationLookupFail: Bool = false
+    ) -> LocalCapture {
         let id = UUID().uuidString
         let useHEIF = LocalCaptureStore.canEncodeHEIF
         let ext = useHEIF ? "heic" : "jpg"
@@ -121,7 +126,9 @@ final class LocalCaptureStore: ObservableObject {
             status: .local,
             createdAt: Date(),
             mediaType: .photo,
-            isWritePending: true
+            isWritePending: true,
+            isLocationPending: isLocationPending,
+            didLocationLookupFail: didLocationLookupFail
         )
         
         captures.insert(capture, at: 0)
@@ -154,7 +161,9 @@ final class LocalCaptureStore: ObservableObject {
         _ fileData: Data,
         thumbnail: UIImage,
         metadata: CaptureMetadataInfo? = nil,
-        isSceneAnalysisPending: Bool = false
+        isSceneAnalysisPending: Bool = false,
+        isLocationPending: Bool = false,
+        didLocationLookupFail: Bool = false
     ) -> LocalCapture {
         let id = UUID().uuidString
         let ext = LocalCaptureStore.detectPhotoExtension(from: fileData)
@@ -179,7 +188,9 @@ final class LocalCaptureStore: ObservableObject {
             moireDetected: metadata?.sceneAnalysis?.moireDetected,
             screenDetected: metadata?.sceneAnalysis?.screenDetected,
             isWritePending: true,
-            isSceneAnalysisPending: isSceneAnalysisPending
+            isSceneAnalysisPending: isSceneAnalysisPending,
+            isLocationPending: isLocationPending,
+            didLocationLookupFail: didLocationLookupFail
         )
         
         // Cache the thumbnail immediately for instant grid display
@@ -205,7 +216,13 @@ final class LocalCaptureStore: ObservableObject {
     
     /// Save a new video capture locally
     @discardableResult
-    func saveVideoCapture(from sourceURL: URL, duration: TimeInterval, metadata: CaptureMetadataInfo? = nil) -> LocalCapture? {
+    func saveVideoCapture(
+        from sourceURL: URL,
+        duration: TimeInterval,
+        metadata: CaptureMetadataInfo? = nil,
+        isLocationPending: Bool = false,
+        didLocationLookupFail: Bool = false
+    ) -> LocalCapture? {
         let id = UUID().uuidString
         let fileName = "\(id).mov"
         let videoPath = capturesDirectory.appendingPathComponent(fileName)
@@ -238,7 +255,9 @@ final class LocalCaptureStore: ObservableObject {
                 flatSurfaceRatio: metadata?.sceneAnalysis?.flatSurfaceRatio,
                 moireScore: metadata?.sceneAnalysis?.moireScore,
                 moireDetected: metadata?.sceneAnalysis?.moireDetected,
-                screenDetected: metadata?.sceneAnalysis?.screenDetected
+                screenDetected: metadata?.sceneAnalysis?.screenDetected,
+                isLocationPending: isLocationPending,
+                didLocationLookupFail: didLocationLookupFail
             )
             
             // Add to array (newest first)
@@ -348,6 +367,16 @@ final class LocalCaptureStore: ObservableObject {
         saveMetadata()
     }
     
+    func updateLocation(id: String, location: CaptureLocation?) {
+        guard let index = captures.firstIndex(where: { $0.id == id }) else { return }
+        
+        captures[index].latitude = location?.latitude
+        captures[index].longitude = location?.longitude
+        captures[index].isLocationPending = false
+        captures[index].didLocationLookupFail = (location == nil)
+        saveMetadata()
+    }
+    
     /// Calculate SHA256 hash of a capture's file data (works for photos and videos)
     func calculateHash(for capture: LocalCapture) -> String? {
         guard let data = getFileData(for: capture) else { return nil }
@@ -436,7 +465,7 @@ final class LocalCaptureStore: ObservableObject {
     /// Wait for file persistence and any deferred scene analysis to complete.
     func waitForCaptureProcessing(captureId: String) async {
         while let capture = captures.first(where: { $0.id == captureId }),
-              capture.isWritePending || capture.isSceneAnalysisPending {
+              capture.isWritePending || capture.isSceneAnalysisPending || capture.isLocationPending {
             try? await Task.sleep(nanoseconds: 50_000_000) // 50ms
         }
     }
@@ -539,6 +568,14 @@ final class LocalCaptureStore: ObservableObject {
         // Reset any stuck "verifying" captures back to local
         for i in loaded.indices where loaded[i].status == .verifying {
             loaded[i].status = .local
+        }
+        
+        // Location finalization is in-memory work started after capture.
+        // If the app was terminated mid-flight, surface a stable unavailable
+        // state instead of leaving the capture pending forever.
+        for i in loaded.indices where loaded[i].isLocationPending {
+            loaded[i].isLocationPending = false
+            loaded[i].didLocationLookupFail = true
         }
         
         captures = loaded
@@ -684,8 +721,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     let fileName: String
     var fileSize: Int
     let capturedAt: Date
-    let latitude: Double?
-    let longitude: Double?
+    var latitude: Double?
+    var longitude: Double?
     var status: CaptureStatus
     let createdAt: Date
     let mediaType: MediaType
@@ -707,9 +744,11 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     var fileHash: String?
     var remoteUrl: String?
     
-    // Transient (not persisted) — true while file is being written to disk
+    // Processing flags for background finalization
     var isWritePending: Bool = false
     var isSceneAnalysisPending: Bool = false
+    var isLocationPending: Bool = false
+    var didLocationLookupFail: Bool = false
     
     /// Full path reconstructed at runtime from the current user's captures directory.
     var localPath: URL {
@@ -726,6 +765,7 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         case createdAt, mediaType, duration
         case depthCapability, depthVariance, flatSurfaceRatio, moireScore, moireDetected, screenDetected
         case verifiedAt, verificationId, fileHash, remoteUrl
+        case isLocationPending, didLocationLookupFail
         // Legacy key for backwards compatibility with existing metadata.json
         case localPath
     }
@@ -748,7 +788,9 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         moireDetected: Bool? = nil,
         screenDetected: Bool? = nil,
         isWritePending: Bool = false,
-        isSceneAnalysisPending: Bool = false
+        isSceneAnalysisPending: Bool = false,
+        isLocationPending: Bool = false,
+        didLocationLookupFail: Bool = false
     ) {
         self.id = id
         self.fileName = fileName
@@ -768,6 +810,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         self.screenDetected = screenDetected
         self.isWritePending = isWritePending
         self.isSceneAnalysisPending = isSceneAnalysisPending
+        self.isLocationPending = isLocationPending
+        self.didLocationLookupFail = didLocationLookupFail
     }
     
     init(from decoder: Decoder) throws {
@@ -791,6 +835,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         verificationId = try container.decodeIfPresent(String.self, forKey: .verificationId)
         fileHash = try container.decodeIfPresent(String.self, forKey: .fileHash)
         remoteUrl = try container.decodeIfPresent(String.self, forKey: .remoteUrl)
+        isLocationPending = try container.decodeIfPresent(Bool.self, forKey: .isLocationPending) ?? false
+        didLocationLookupFail = try container.decodeIfPresent(Bool.self, forKey: .didLocationLookupFail) ?? false
         
         // Migration: read new key first, fall back to extracting filename from legacy absolute URL
         if let name = try container.decodeIfPresent(String.self, forKey: .fileName) {
@@ -824,6 +870,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         try container.encodeIfPresent(verificationId, forKey: .verificationId)
         try container.encodeIfPresent(fileHash, forKey: .fileHash)
         try container.encodeIfPresent(remoteUrl, forKey: .remoteUrl)
+        try container.encode(isLocationPending, forKey: .isLocationPending)
+        try container.encode(didLocationLookupFail, forKey: .didLocationLookupFail)
     }
     
     var isVideo: Bool { mediaType == .video }
