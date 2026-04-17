@@ -1,21 +1,14 @@
 import SwiftUI
-import Combine
 
 /// User profile view
 struct ProfileView: View {
     @EnvironmentObject var authManager: AuthManager
     @EnvironmentObject var appState: AppState
-    @StateObject private var viewModel = ProfileViewModel()
     @State private var showingLogoutAlert = false
     @State private var showingDeleteAccountAlert = false
     @State private var showingUpgradeSheet = false
     @State private var isDeleting = false
     @State private var deletePassword = ""
-
-    private var statsLoadTaskKey: String {
-        guard !authManager.isLoading else { return "auth-loading" }
-        return authManager.accessToken ?? "no-token"
-    }
     
     var body: some View {
         NavigationStack {
@@ -54,7 +47,7 @@ struct ProfileView: View {
             }
             .navigationTitle("Profile")
             .refreshable {
-                await viewModel.loadStats()
+                await authManager.refreshUserProfile(force: true)
             }
             .alert("Log Out", isPresented: $showingLogoutAlert) {
                 Button("Cancel", role: .cancel) {}
@@ -80,16 +73,6 @@ struct ProfileView: View {
             .sheet(isPresented: $showingUpgradeSheet) {
                 UpgradeAccountView()
                     .environmentObject(authManager)
-            }
-        }
-        .task(id: statsLoadTaskKey) {
-            guard !authManager.isLoading, authManager.isAuthenticated else { return }
-            await viewModel.loadStats()
-        }
-        .onChange(of: appState.selectedTab) { _, tab in
-            guard tab == .profile, !authManager.isLoading, authManager.isAuthenticated else { return }
-            Task {
-                await viewModel.loadStats()
             }
         }
     }
@@ -168,28 +151,53 @@ struct ProfileView: View {
     private var statsSection: some View {
         Group {
             LabeledContent("Verified") {
-                if viewModel.isLoading {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                } else {
-                    Text("\(viewModel.verifiedCaptures)")
-                }
+                Text("\(authManager.userStats?.verifiedCaptures ?? 0)")
             }
 
-            LabeledContent("Remaining Photos", value: viewModel.photoQuotaText)
-            LabeledContent("Remaining Videos", value: viewModel.videoQuotaText)
-            LabeledContent("Quota Window", value: viewModel.windowText)
-            LabeledContent("Remaining Video Recording Time", value: viewModel.remainingVideoRecordingTimeText)
-
-            if let nextPhotoResetText = viewModel.nextPhotoResetText {
-                LabeledContent("Next Photo Slot", value: nextPhotoResetText)
-            }
-
-            if let nextVideoResetText = viewModel.nextVideoResetText {
-                LabeledContent("Next Video Slot", value: nextVideoResetText)
-            }
+            LabeledContent("Remaining Photos", value: photoQuotaText)
+            LabeledContent("Remaining Videos", value: videoQuotaText)
+            LabeledContent("Quota Refresh Date", value: nextQuotaRefreshText)
+            LabeledContent("Remaining Video Recording Time", value: remainingVideoRecordingTimeText)
             
             LabeledContent("Member Since", value: memberSince)
+        }
+    }
+
+    private var photoQuotaText: String {
+        guard let quota = authManager.userStats?.quota else { return "--" }
+        return "\(quota.photos.remaining)"
+    }
+
+    private var videoQuotaText: String {
+        guard let quota = authManager.userStats?.quota else { return "--" }
+        return "\(quota.videos.remaining)"
+    }
+
+    private var nextQuotaRefreshText: String {
+        guard let quota = authManager.userStats?.quota else { return "--" }
+        guard let nextRefreshAt = quota.nextQuotaRefreshAt else { return "Available now" }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: nextRefreshAt)
+    }
+
+    private var remainingVideoRecordingTimeText: String {
+        guard let quota = authManager.userStats?.quota else { return "--" }
+        return formatDuration(seconds: quota.remainingVideoDurationSeconds)
+    }
+
+    private func formatDuration(seconds: Int) -> String {
+        let minutes = seconds / 60
+        let remainingSeconds = seconds % 60
+
+        switch (minutes, remainingSeconds) {
+        case (0, _):
+            return "\(remainingSeconds)s"
+        case (_, 0):
+            return "\(minutes)m"
+        default:
+            return "\(minutes)m \(remainingSeconds)s"
         }
     }
     
@@ -319,89 +327,6 @@ struct ProfileView: View {
                     appState.showError("Failed to delete account. Please try again.")
                 }
             }
-        }
-    }
-}
-
-// MARK: - Profile View Model
-
-@MainActor
-final class ProfileViewModel: ObservableObject {
-    @Published private(set) var totalCaptures = 0
-    @Published private(set) var verifiedCaptures = 0
-    @Published private(set) var quota: CaptureQuotaSummary?
-    @Published private(set) var isLoading = false
-    
-    private let apiClient = APIClient.shared
-    
-    func loadStats() async {
-        isLoading = true
-        
-        do {
-            let response = try await apiClient.request(
-                .getProfile,
-                responseType: UserProfileResponse.self
-            )
-            
-            totalCaptures = response.stats?.totalCaptures ?? 0
-            verifiedCaptures = response.stats?.verifiedCaptures ?? 0
-            quota = response.stats?.quota
-        } catch {
-            #if DEBUG
-            print("Failed to load profile stats: \(error)")
-            #endif
-        }
-        
-        isLoading = false
-    }
-
-    var photoQuotaText: String {
-        guard let quota else { return "--" }
-        return "\(quota.photos.remaining) / \(quota.photos.limit)"
-    }
-
-    var videoQuotaText: String {
-        guard let quota else { return "--" }
-        return "\(quota.videos.remaining) / \(quota.videos.limit)"
-    }
-
-    var windowText: String {
-        guard let quota else { return "--" }
-        return "Rolling \(quota.windowDays) days"
-    }
-
-    var remainingVideoRecordingTimeText: String {
-        guard let quota else { return "--" }
-        return formatDuration(seconds: quota.videos.remaining * quota.maxVideoDurationSeconds)
-    }
-
-    var nextPhotoResetText: String? {
-        formattedResetText(for: quota?.photos)
-    }
-
-    var nextVideoResetText: String? {
-        formattedResetText(for: quota?.videos)
-    }
-
-    private func formattedResetText(for snapshot: MediaQuotaSnapshot?) -> String? {
-        guard let snapshot, snapshot.used > 0, let nextResetAt = snapshot.nextResetAt else { return nil }
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter.string(from: nextResetAt)
-    }
-
-    private func formatDuration(seconds: Int) -> String {
-        let minutes = seconds / 60
-        let remainingSeconds = seconds % 60
-
-        switch (minutes, remainingSeconds) {
-        case (0, _):
-            return "\(remainingSeconds)s"
-        case (_, 0):
-            return "\(minutes)m"
-        default:
-            return "\(minutes)m \(remainingSeconds)s"
         }
     }
 }

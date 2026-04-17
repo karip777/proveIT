@@ -1,6 +1,6 @@
 import request from 'supertest';
 import crypto from 'crypto';
-import { prismaMock, mockAuthenticatedUser, mockVerifyToken, mockGetUserProfile } from '../helpers/mocks';
+import { prismaMock, mockAuthenticatedUser, mockVerifyToken, mockGetUserProfile, blockchainServiceMock } from '../helpers/mocks';
 import { createTestApp } from '../helpers/app';
 import { isC2PAEnabled, signAsset } from '../../services/c2pa';
 import { uploadFile, getCaptureFilePath } from '../../lib/storage';
@@ -22,6 +22,7 @@ beforeEach(() => {
   prismaMock.capture.findMany.mockReset();
   prismaMock.capture.count.mockReset();
   prismaMock.capture.count.mockResolvedValue(0);
+  prismaMock.capture.findMany.mockResolvedValue([]);
   prismaMock.capture.create.mockReset();
   prismaMock.capture.delete.mockReset();
   prismaMock.device.findFirst.mockReset();
@@ -458,7 +459,12 @@ describe('POST /api/v1/captures', () => {
   it('rejects uploads when the weekly photo quota is exhausted', async () => {
     mockAuthenticatedUser();
     const jpegBuf = makeJpegBuffer();
-    prismaMock.capture.count.mockResolvedValueOnce(10);
+    prismaMock.capture.findMany.mockResolvedValueOnce(
+      Array.from({ length: 10 }, (_, index) => ({
+        uploadedAt: new Date(`2026-04-${String(index + 1).padStart(2, '0')}T00:00:00.000Z`),
+        durationSeconds: null,
+      })),
+    );
 
     const res = await request(app)
       .post('/api/v1/captures')
@@ -470,6 +476,80 @@ describe('POST /api/v1/captures', () => {
 
     expect(res.status).toBe(429);
     expect(res.body.error).toContain("You've already verified 10 photos in the last 7 days");
+    expect(res.body.error).toContain('You can verify again on');
+    expect(res.body.quota.next_reset_at).toBeTruthy();
+    expect(res.body.quota.retry_after_seconds).toBeGreaterThan(0);
+  });
+
+  it('returns promptly while blockchain registration continues in the background', async () => {
+    const { userId } = mockAuthenticatedUser();
+    const jpegBuf = makeJpegBuffer();
+    const hash = hashBuffer(jpegBuf);
+    const now = new Date();
+    const originalEnabled = config.blockchain.enabled;
+    const originalBatchEnabled = config.blockchain.batchEnabled;
+
+    config.blockchain.enabled = true;
+    config.blockchain.batchEnabled = false;
+
+    try {
+      prismaMock.device.findFirst.mockResolvedValue(null);
+      prismaMock.capture.create.mockResolvedValue({
+        id: 'cap-blockchain-pending',
+        userId,
+        filePath: 'captures/user-1/cap-blockchain-pending.jpg',
+        fileHash: hash,
+        fileSize: jpegBuf.length,
+        mimeType: 'image/jpeg',
+        capturedAt: now,
+        uploadedAt: now,
+        durationSeconds: null,
+        verified: true,
+        verificationStatus: 'VERIFIED',
+        latitude: null,
+        longitude: null,
+        deviceId: null,
+        device: null,
+        blockchainEnabled: true,
+        blockchainStatus: 'PENDING',
+        blockchainTxHash: null,
+        blockchainNetwork: null,
+      });
+      prismaMock.verificationLog.createMany.mockResolvedValue({ count: 1 });
+      prismaMock.capture.update.mockResolvedValue({
+        id: 'cap-blockchain-pending',
+        blockchainStatus: 'SUBMITTED',
+      });
+
+      let resolveRegistration: ((value: { success: boolean; error: string }) => void) | undefined;
+      const registrationPromise = new Promise<{ success: boolean; error: string }>((resolve) => {
+        resolveRegistration = resolve;
+      });
+      blockchainServiceMock.registerCapture.mockReturnValueOnce(registrationPromise);
+
+      const res = await request(app)
+        .post('/api/v1/captures')
+        .set('Authorization', 'Bearer valid-token')
+        .attach('file', jpegBuf, {
+          filename: 'test.jpg',
+          contentType: 'image/jpeg',
+        })
+        .field('metadata', JSON.stringify({ client_hash: hash }));
+
+      expect(res.status).toBe(201);
+      expect(res.body.capture.blockchain_status).toBe('pending');
+
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(blockchainServiceMock.registerCapture).toHaveBeenCalledWith(expect.objectContaining({
+        captureId: expect.any(String),
+        contentHash: hash,
+      }));
+
+      resolveRegistration?.({ success: false, error: 'later' });
+    } finally {
+      config.blockchain.enabled = originalEnabled;
+      config.blockchain.batchEnabled = originalBatchEnabled;
+    }
   });
 
   it('verifies android request integrity against attestation_payload when provided', async () => {

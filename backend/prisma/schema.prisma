@@ -94,6 +94,7 @@ model Capture {
   capturedAt DateTime @map("captured_at")
   uploadedAt DateTime @default(now()) @map("uploaded_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
+  durationSeconds Float? @map("duration_seconds")
 
   // Verification
   signature          String

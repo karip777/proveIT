@@ -60,6 +60,21 @@ struct User: Codable, Identifiable, Equatable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        email = try container.decodeIfPresent(String.self, forKey: .email) ?? ""
+        username = try container.decodeIfPresent(String.self, forKey: .username)
+        displayName = try container.decodeIfPresent(String.self, forKey: .displayName)
+        avatarUrl = try container.decodeIfPresent(String.self, forKey: .avatarUrl)
+        attributionDefault = try container.decodeIfPresent(Bool.self, forKey: .attributionDefault)
+        usernameChangedAt = try container.decodeIfPresent(Date.self, forKey: .usernameChangedAt)
+        displayNameChangedAt = try container.decodeIfPresent(Date.self, forKey: .displayNameChangedAt)
+        emailChangedAt = try container.decodeIfPresent(Date.self, forKey: .emailChangedAt)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+    }
 }
 
 // MARK: - Mock Data

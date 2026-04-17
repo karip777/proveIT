@@ -147,6 +147,81 @@ final class CaptureModelTests: XCTestCase {
         XCTAssertFalse(capture.hasLocation)
     }
 
+    func testUserDecodesAnonymousProfileWithNullEmail() throws {
+        let json = """
+        {
+            "id": "user-123",
+            "email": null,
+            "username": null,
+            "display_name": null,
+            "avatar_url": null,
+            "created_at": "2026-04-15T18:00:00Z",
+            "updated_at": "2026-04-15T18:05:00Z"
+        }
+        """.data(using: .utf8)!
+
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .iso8601
+
+        let user = try decoder.decode(User.self, from: json)
+
+        XCTAssertEqual(user.id, "user-123")
+        XCTAssertEqual(user.email, "")
+        XCTAssertEqual(user.displayNameOrEmail, "")
+    }
+
+    func testUserProfileResponseDecodesQuotaDurationFields() throws {
+        let json = """
+        {
+            "user": {
+                "id": "user-123",
+                "email": null,
+                "username": null,
+                "display_name": null,
+                "avatar_url": null,
+                "created_at": "2026-04-15T18:00:00Z",
+                "updated_at": "2026-04-15T18:05:00Z"
+            },
+            "stats": {
+                "total_captures": 14,
+                "verified_captures": 14,
+                "quota": {
+                    "window_days": 7,
+                    "max_video_duration_seconds": 30,
+                    "video_duration_limit_seconds": 150,
+                    "remaining_video_duration_seconds": 148,
+                    "next_quota_refresh_at": "2026-04-17T17:08:00Z",
+                    "photos": {
+                        "limit": 10,
+                        "used": 10,
+                        "remaining": 0,
+                        "next_reset_at": "2026-04-17T17:08:00Z"
+                    },
+                    "videos": {
+                        "limit": 5,
+                        "used": 1,
+                        "remaining": 4,
+                        "used_duration_seconds": 2,
+                        "remaining_duration_seconds": 148,
+                        "next_reset_at": "2026-04-17T17:08:00Z"
+                    }
+                }
+            }
+        }
+        """.data(using: .utf8)!
+
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .iso8601
+
+        let response = try decoder.decode(UserProfileResponse.self, from: json)
+
+        XCTAssertEqual(response.stats?.quota?.remainingVideoDurationSeconds, 148)
+        XCTAssertEqual(response.stats?.quota?.videos.usedDurationSeconds, 2)
+        XCTAssertEqual(response.stats?.quota?.videos.remainingDurationSeconds, 148)
+    }
+
     // MARK: - Equatable / Hashable
 
     func testCaptureEquality() {

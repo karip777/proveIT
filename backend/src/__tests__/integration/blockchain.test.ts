@@ -7,6 +7,7 @@ const app = createTestApp();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prismaMock.capture.findMany.mockResolvedValue([]);
 });
 
 function makeJpegBuffer(): Buffer {

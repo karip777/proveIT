@@ -31,6 +31,7 @@ import { extractVideoDurationSeconds } from '../lib/videoDuration';
 import {
   CAPTURE_QUOTA_WINDOW_DAYS,
   getUserMediaQuotaSnapshot,
+  getUserVideoQuotaAvailability,
   MAX_VIDEO_DURATION_SECONDS,
 } from '../services/captureQuota';
 
@@ -172,6 +173,7 @@ interface CaptureRecord {
   mimeType: string;
   capturedAt: Date;
   uploadedAt: Date;
+  durationSeconds?: number | null;
   verified: boolean;
   verificationStatus: string;
   latitude: number | null;
@@ -229,6 +231,82 @@ async function formatCapture(capture: CaptureRecord, displayUrl?: string) {
   return formatted;
 }
 
+function formatDurationUntil(target: Date, now: Date): string {
+  const totalSeconds = Math.max(1, Math.ceil((target.getTime() - now.getTime()) / 1000));
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  return `${Math.max(1, minutes)}m`;
+}
+
+function formatQuotaResetDate(date: Date): string {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(date);
+}
+
+function registerCaptureOnChainInBackground(params: {
+  captureId: string;
+  contentHash: string;
+  c2paManifestHash: string | null;
+  capturedAt: Date;
+  devicePlatform: string;
+}): void {
+  setImmediate(async () => {
+    try {
+      await prisma.capture.update({
+        where: { id: params.captureId },
+        data: { blockchainStatus: 'SUBMITTED' },
+      });
+
+      const bcResult = await blockchainService.registerCapture({
+        contentHash: params.contentHash,
+        c2paManifestHash: params.c2paManifestHash || undefined,
+        capturedAt: params.capturedAt,
+        verified: true,
+        captureId: params.captureId,
+        devicePlatform: params.devicePlatform,
+      });
+
+      await prisma.capture.update({
+        where: { id: params.captureId },
+        data: bcResult.success
+          ? {
+              blockchainTxHash: bcResult.transactionHash,
+              blockchainBlockNum: bcResult.blockNumber,
+              blockchainTimestamp: bcResult.blockTimestamp
+                ? new Date(bcResult.blockTimestamp * 1000)
+                : null,
+              blockchainNetwork: config.blockchain.network,
+              blockchainStatus: 'CONFIRMED',
+            }
+          : { blockchainStatus: 'FAILED' },
+      });
+    } catch (error) {
+      console.warn('Blockchain registration failed:', error);
+      try {
+        await prisma.capture.update({
+          where: { id: params.captureId },
+          data: { blockchainStatus: 'FAILED' },
+        });
+      } catch (updateError) {
+        console.warn('Failed to persist blockchain failure state:', updateError);
+      }
+    }
+  });
+}
+
 // ==================== Routes ====================
 
 /**
@@ -276,6 +354,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     let screenDetected: boolean | null = null;
     let playIntegrityToken: string | null = null;
     let reportedDuration: number | null = null;
+    let actualDurationSeconds: number | null = null;
     const metadataRawString = typeof req.body.metadata === 'string' ? req.body.metadata : '';
     const attestationPayloadString = typeof req.body.attestation_payload === 'string'
       ? req.body.attestation_payload
@@ -351,7 +430,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     }
 
     if (isVideo) {
-      const actualDurationSeconds = extractVideoDurationSeconds(req.file.buffer);
+      actualDurationSeconds = extractVideoDurationSeconds(req.file.buffer);
       if (actualDurationSeconds === null) {
         throw new ApiError(400, 'Could not determine uploaded video duration');
       }
@@ -363,13 +442,54 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       }
     }
 
-    const quotaSnapshot = await getUserMediaQuotaSnapshot(userId, isVideo ? 'video' : 'photo');
-    if (quotaSnapshot.remaining <= 0) {
+    const photoQuotaSnapshot = !isVideo
+      ? await getUserMediaQuotaSnapshot(userId, 'photo')
+      : null;
+    const videoQuotaAvailability = isVideo && actualDurationSeconds !== null
+      ? await getUserVideoQuotaAvailability(userId, actualDurationSeconds)
+      : null;
+    const quotaSnapshot = isVideo
+      ? videoQuotaAvailability?.snapshot ?? await getUserMediaQuotaSnapshot(userId, 'video')
+      : photoQuotaSnapshot;
+
+    const videoDurationExceeded = isVideo
+      && videoQuotaAvailability !== null
+      && !videoQuotaAvailability.isAvailable
+      && (quotaSnapshot?.remainingDurationSeconds ?? 0) < Math.ceil(actualDurationSeconds ?? 0);
+
+    if (quotaSnapshot && (quotaSnapshot.remaining <= 0 || videoDurationExceeded)) {
       const mediaLabel = isVideo ? 'video' : 'photo';
-      const limitLabel = quotaSnapshot.limit;
+      const limitLabel = isVideo && videoDurationExceeded
+        ? MAX_VIDEO_DURATION_SECONDS * quotaSnapshot.limit
+        : quotaSnapshot.limit;
+      const nextResetAt = (
+        isVideo
+          ? videoQuotaAvailability?.nextAvailableAt
+          : quotaSnapshot.nextResetAt
+      ) ?? new Date(Date.now() + CAPTURE_QUOTA_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+      const relativeDelay = formatDurationUntil(nextResetAt, new Date());
+      const errorMessage = videoDurationExceeded
+        ? `You've already used ${quotaSnapshot.usedDurationSeconds ?? 0} of ${MAX_VIDEO_DURATION_SECONDS * quotaSnapshot.limit} seconds of verified video time in the last ${CAPTURE_QUOTA_WINDOW_DAYS} days. You can verify another video on ${formatQuotaResetDate(nextResetAt)} (in ${relativeDelay}).`
+        : `You've already verified ${limitLabel} ${mediaLabel}${limitLabel === 1 ? '' : 's'} in the last ${CAPTURE_QUOTA_WINDOW_DAYS} days. You can verify again on ${formatQuotaResetDate(nextResetAt)} (in ${relativeDelay}).`;
       throw new ApiError(
         429,
-        `You've already verified ${limitLabel} ${mediaLabel}${limitLabel === 1 ? '' : 's'} in the last ${CAPTURE_QUOTA_WINDOW_DAYS} days. Try again after one of those verifications falls outside that ${CAPTURE_QUOTA_WINDOW_DAYS}-day window.`,
+        errorMessage,
+        undefined,
+        {
+          code: 'QUOTA_LIMIT_REACHED',
+          quota: {
+            media_type: mediaLabel,
+            limit: limitLabel,
+            limit_kind: videoDurationExceeded ? 'duration' : 'count',
+            duration_limit_seconds: isVideo ? MAX_VIDEO_DURATION_SECONDS * quotaSnapshot.limit : undefined,
+            requested_duration_seconds: isVideo ? Math.ceil(actualDurationSeconds ?? 0) : undefined,
+            remaining_duration_seconds: quotaSnapshot.remainingDurationSeconds,
+            used_duration_seconds: quotaSnapshot.usedDurationSeconds,
+            next_reset_at: nextResetAt.toISOString(),
+            retry_after_seconds: Math.max(1, Math.ceil((nextResetAt.getTime() - Date.now()) / 1000)),
+            window_days: CAPTURE_QUOTA_WINDOW_DAYS,
+          },
+        },
       );
     }
     
@@ -680,6 +800,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         fileSize: req.file.buffer.length,
         mimeType: req.file.mimetype,
         capturedAt,
+        durationSeconds: actualDurationSeconds,
         ...(deviceRecord ? { deviceId: deviceRecord.id } : {}),
         verified,
         verificationStatus,
@@ -704,53 +825,21 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         ...(c2paIngredients !== undefined ? { c2paIngredients } : {}),
         blockchainEnabled: config.blockchain.enabled && verified,
         blockchainStatus: config.blockchain.enabled && verified
-          ? (config.blockchain.batchEnabled ? 'PENDING' : 'SUBMITTED')
+          ? 'PENDING'
           : 'DISABLED',
       },
     });
 
-    // Blockchain on-chain registration (immediate mode, non-blocking for batch mode)
+    // Blockchain on-chain registration always happens asynchronously so uploads
+    // return promptly even when the chain or tunnel is slow.
     if (config.blockchain.enabled && verified && !config.blockchain.batchEnabled) {
-      try {
-        const bcResult = await blockchainService.registerCapture({
-          contentHash: serverHash,
-          c2paManifestHash: c2paManifestHash || undefined,
-          capturedAt,
-          verified: true,
-          captureId,
-          devicePlatform: assetPlatform,
-        });
-
-        await prisma.capture.update({
-          where: { id: captureId },
-          data: bcResult.success
-            ? {
-                blockchainTxHash: bcResult.transactionHash,
-                blockchainBlockNum: bcResult.blockNumber,
-                blockchainTimestamp: bcResult.blockTimestamp
-                  ? new Date(bcResult.blockTimestamp * 1000)
-                  : null,
-                blockchainNetwork: config.blockchain.network,
-                blockchainStatus: 'CONFIRMED',
-              }
-            : { blockchainStatus: 'FAILED' },
-        });
-
-        Object.assign(capture, bcResult.success
-          ? {
-              blockchainStatus: 'CONFIRMED',
-              blockchainTxHash: bcResult.transactionHash,
-              blockchainNetwork: config.blockchain.network,
-            }
-          : { blockchainStatus: 'FAILED' });
-      } catch (bcError) {
-        console.warn('Blockchain registration failed:', bcError);
-        await prisma.capture.update({
-          where: { id: captureId },
-          data: { blockchainStatus: 'FAILED' },
-        });
-        Object.assign(capture, { blockchainStatus: 'FAILED' });
-      }
+      registerCaptureOnChainInBackground({
+        captureId,
+        contentHash: serverHash,
+        c2paManifestHash,
+        capturedAt,
+        devicePlatform: assetPlatform,
+      });
     }
 
     // Write all verification checks to the audit log in a single batch

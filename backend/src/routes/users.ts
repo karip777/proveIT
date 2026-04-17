@@ -116,6 +116,9 @@ usersRouter.get('/me', async (req, res, next) => {
         quota: {
           window_days: quota.windowDays,
           max_video_duration_seconds: quota.maxVideoDurationSeconds,
+          video_duration_limit_seconds: quota.videoDurationLimitSeconds,
+          remaining_video_duration_seconds: quota.remainingVideoDurationSeconds,
+          next_quota_refresh_at: quota.nextRefreshAt?.toISOString() || null,
           photos: {
             limit: quota.photos.limit,
             used: quota.photos.used,
@@ -126,6 +129,8 @@ usersRouter.get('/me', async (req, res, next) => {
             limit: quota.videos.limit,
             used: quota.videos.used,
             remaining: quota.videos.remaining,
+            used_duration_seconds: quota.videos.usedDurationSeconds ?? 0,
+            remaining_duration_seconds: quota.videos.remainingDurationSeconds ?? quota.videoDurationLimitSeconds,
             next_reset_at: quota.videos.nextResetAt?.toISOString() || null,
           },
         },

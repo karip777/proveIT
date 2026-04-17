@@ -205,6 +205,10 @@ final class VerificationService: ObservableObject {
                 fileHash: response.capture.fileHash,
                 remoteUrl: response.capture.fileUrl
             )
+            AuthManager.shared.recordVerifiedCapture(
+                mediaType: capture.mediaType,
+                duration: capture.duration
+            )
             
             // 6. Return result
             return VerifyShareResult(
@@ -216,6 +220,18 @@ final class VerificationService: ObservableObject {
                 c2paWarning: response.c2pa?.warning
             )
             
+        } catch let apiError as APIError {
+            if case .conflict(_, let response) = apiError, let quota = response?.quota {
+                await AuthManager.shared.refreshUserProfile(force: true)
+                captureStore.updateCaptureStatus(id: capture.id, status: .local)
+                throw VerificationError.uploadFailed(formatQuotaLimitMessage(from: quota))
+            }
+
+            logger.error(
+                "verify_failed captureId=\(capture.id, privacy: .public) error=\(String(describing: apiError), privacy: .public)"
+            )
+            captureStore.updateCaptureStatus(id: capture.id, status: .local)
+            throw apiError
         } catch {
             logger.error(
                 "verify_failed captureId=\(capture.id, privacy: .public) error=\(String(describing: error), privacy: .public)"
@@ -394,6 +410,33 @@ final class VerificationService: ObservableObject {
     func getWordCode(for capture: LocalCapture) -> String? {
         guard let hash = capture.fileHash else { return nil }
         return HashWordMapper.threeWordCode(from: hash)
+    }
+
+    private func formatQuotaLimitMessage(from quota: QuotaErrorResponse) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+
+        let hours = quota.retryAfterSeconds / 3_600
+        let minutes = (quota.retryAfterSeconds % 3_600) / 60
+        let relativeDelay: String
+        if quota.retryAfterSeconds >= 86_400 {
+            let days = quota.retryAfterSeconds / 86_400
+            let remainingHours = (quota.retryAfterSeconds % 86_400) / 3_600
+            relativeDelay = remainingHours > 0 ? "\(days)d \(remainingHours)h" : "\(days)d"
+        } else if hours > 0 {
+            relativeDelay = minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+        } else {
+            relativeDelay = "\(max(1, minutes))m"
+        }
+
+        if quota.limitKind == "duration",
+           let usedDurationSeconds = quota.usedDurationSeconds,
+           let durationLimitSeconds = quota.durationLimitSeconds {
+            return "You've already used \(usedDurationSeconds)s of \(durationLimitSeconds)s of verified video time in the last \(quota.windowDays) days. You can verify again on \(formatter.string(from: quota.nextResetAt)) (in \(relativeDelay))."
+        }
+
+        return "You've already verified \(quota.limit) \(quota.mediaType)\(quota.limit == 1 ? "" : "s") in the last \(quota.windowDays) days. You can verify again on \(formatter.string(from: quota.nextResetAt)) (in \(relativeDelay))."
     }
 }
 

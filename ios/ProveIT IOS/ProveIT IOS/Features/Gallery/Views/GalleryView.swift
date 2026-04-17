@@ -1,14 +1,12 @@
 import SwiftUI
 import AVKit
 import AVFAudio
-import Combine
 
 /// Gallery view showing all local captures
 struct GalleryView: View {
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var authManager: AuthManager
-    @StateObject private var quotaViewModel = GalleryQuotaViewModel()
     @State private var selectedCaptureId: String?
     @State private var sortNewestFirst = true
     
@@ -26,9 +24,9 @@ struct GalleryView: View {
             : captureStore.captures.reversed()
     }
 
-    private var quotaLoadTaskKey: String {
-        guard !authManager.isLoading else { return "auth-loading" }
-        return authManager.accessToken ?? "no-token"
+    private var quotaSummary: (photos: Int, videos: Int)? {
+        guard let quota = authManager.userStats?.quota else { return nil }
+        return (photos: quota.photos.remaining, videos: quota.videos.remaining)
     }
     
     var body: some View {
@@ -42,16 +40,6 @@ struct GalleryView: View {
         .background(Color(.systemBackground).ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) {
             header
-        }
-        .task(id: quotaLoadTaskKey) {
-            guard !authManager.isLoading, authManager.isAuthenticated else { return }
-            await quotaViewModel.loadQuota()
-        }
-        .onChange(of: appState.selectedTab) { _, tab in
-            guard tab == .gallery, !authManager.isLoading, authManager.isAuthenticated else { return }
-            Task {
-                await quotaViewModel.loadQuota()
-            }
         }
         .sheet(item: $selectedCaptureId) { captureId in
             LocalCaptureDetailView(
@@ -120,79 +108,112 @@ struct GalleryView: View {
     }
     
     private var header: some View {
-        HStack(alignment: .bottom, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 16) {
                 Text("My Captures")
-                    .font(.system(size: 44, weight: .bold))
+                    .font(.system(size: 42, weight: .bold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let quotaSummary = quotaViewModel.conciseSummary {
-                    Text(quotaSummary)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
+                sortMenuButton
             }
-            
-            Spacer(minLength: 0)
-            
-            Menu {
-                Button {
-                    sortNewestFirst = true
-                } label: {
-                    Label("Newest First", systemImage: sortNewestFirst ? "checkmark" : "")
+
+            if let quotaSummary {
+                HStack(spacing: 10) {
+                    quotaMetric(
+                        systemImage: "photo",
+                        value: quotaSummary.photos,
+                        label: quotaSummary.photos == 1 ? "photo left" : "photos left"
+                    )
+
+                    Capsule()
+                        .fill(Color.primary.opacity(0.12))
+                        .frame(width: 4, height: 4)
+
+                    quotaMetric(
+                        systemImage: "video",
+                        value: quotaSummary.videos,
+                        label: quotaSummary.videos == 1 ? "video left" : "videos left"
+                    )
                 }
-                
-                Button {
-                    sortNewestFirst = false
-                } label: {
-                    Label("Oldest First", systemImage: !sortNewestFirst ? "checkmark" : "")
-                }
-                
-                Divider()
-                
-                Label("\(captureStore.captures.count) photos", systemImage: "photo.stack")
-                Label(captureStore.totalStorageFormatted, systemImage: "internaldrive")
-            } label: {
-                Image(systemName: "arrow.up.arrow.down")
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(width: 52, height: 52)
-                    .background(.ultraThinMaterial, in: Circle())
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                        )
+                )
+                .shadow(color: .black.opacity(0.14), radius: 16, x: 0, y: 8)
             }
-            .foregroundStyle(.primary)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
-        .padding(.bottom, 12)
-        .background(Color(.systemBackground))
-    }
-}
-
-@MainActor
-final class GalleryQuotaViewModel: ObservableObject {
-    @Published private(set) var quota: CaptureQuotaSummary?
-
-    private let apiClient = APIClient.shared
-
-    func loadQuota() async {
-        do {
-            let response = try await apiClient.request(
-                .getProfile,
-                responseType: UserProfileResponse.self
+        .padding(.bottom, 14)
+        .background(
+            LinearGradient(
+                colors: [
+                    Color(.systemBackground),
+                    Color(.systemBackground).opacity(0.94),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
             )
-            quota = response.stats?.quota
-        } catch {
-            #if DEBUG
-            print("Failed to load gallery quota: \(error)")
-            #endif
-        }
+        )
     }
 
-    var conciseSummary: String? {
-        guard let quota else { return nil }
-        return "\(quota.photos.remaining) photos left · \(quota.videos.remaining) videos left"
+    private var sortMenuButton: some View {
+        Menu {
+            Button {
+                sortNewestFirst = true
+            } label: {
+                Label("Newest First", systemImage: sortNewestFirst ? "checkmark" : "")
+            }
+
+            Button {
+                sortNewestFirst = false
+            } label: {
+                Label("Oldest First", systemImage: !sortNewestFirst ? "checkmark" : "")
+            }
+
+            Divider()
+
+            Label("\(captureStore.captures.count) captures", systemImage: "photo.stack")
+            Label(captureStore.totalStorageFormatted, systemImage: "internaldrive")
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.system(size: 18, weight: .semibold))
+                .frame(width: 48, height: 48)
+                .background(
+                    Circle()
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                        )
+                )
+                .shadow(color: .black.opacity(0.14), radius: 14, x: 0, y: 8)
+        }
+        .foregroundStyle(.primary)
+    }
+
+    private func quotaMetric(systemImage: String, value: Int, label: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Colors.brandYellow)
+
+            Text("\(value)")
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+
+            Text(label)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
     }
 }
 
