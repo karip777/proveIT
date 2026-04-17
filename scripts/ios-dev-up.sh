@@ -17,6 +17,14 @@ ANSI_CYAN=$'\033[36m'
 
 TEAM_ID_OVERRIDE=""
 BUNDLE_ID_OVERRIDE=""
+ALLOW_DEGRADED_BACKEND="false"
+
+BACKEND_HEALTH_STATUS=""
+PUBLIC_URL=""
+API_BASE_URL=""
+TUNNEL_PROTOCOL="quic"
+TUNNEL_FALLBACK_USED="false"
+STARTUP_GUIDANCE_PRINTED="false"
 
 TMP_DIR=""
 BACKEND_LOG=""
@@ -28,7 +36,7 @@ TUNNEL_TAIL_PID=""
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/ios-dev-up.sh [--team-id TEAM_ID] [--bundle-id BUNDLE_ID]
+Usage: ./scripts/ios-dev-up.sh [--team-id TEAM_ID] [--bundle-id BUNDLE_ID] [--allow-degraded]
 
 Starts the local HTTPS backend, opens a Cloudflare quick tunnel to it,
 and writes ios/ProveIT IOS/Secrets.xcconfig for iPhone testing.
@@ -36,6 +44,7 @@ and writes ios/ProveIT IOS/Secrets.xcconfig for iPhone testing.
 Options:
   --team-id TEAM_ID       Override PROVEIT_DEVELOPMENT_TEAM in Secrets.xcconfig
   --bundle-id BUNDLE_ID   Override PROVEIT_BUNDLE_IDENTIFIER in Secrets.xcconfig
+  --allow-degraded        Continue when /health returns 503 but the backend is serving
   --help                  Show this help message
 EOF
 }
@@ -129,9 +138,26 @@ EOF
 
 wait_for_backend() {
   local attempts=60
+  local http_code=""
 
   for ((i=1; i<=attempts; i++)); do
-    if curl --silent --show-error --fail --insecure "$HEALTH_URL" >/dev/null 2>&1; then
+    http_code="$(
+      curl \
+        --silent \
+        --show-error \
+        --output /dev/null \
+        --write-out '%{http_code}' \
+        --insecure \
+        "$HEALTH_URL" 2>/dev/null || true
+    )"
+
+    if [[ "$http_code" == "200" ]]; then
+      BACKEND_HEALTH_STATUS="ok"
+      return 0
+    fi
+
+    if [[ "$ALLOW_DEGRADED_BACKEND" == "true" && "$http_code" == "503" ]]; then
+      BACKEND_HEALTH_STATUS="degraded"
       return 0
     fi
 
@@ -146,6 +172,9 @@ wait_for_backend() {
 
   echo >&2
   tail -n 40 "$BACKEND_LOG" >&2 || true
+  if [[ "$ALLOW_DEGRADED_BACKEND" == "true" ]]; then
+    die "Backend readiness check failed. $HEALTH_URL did not return 200 or 503 in time."
+  fi
   die "Backend readiness check failed. $HEALTH_URL did not become ready in time."
 }
 
@@ -161,17 +190,13 @@ wait_for_tunnel_url() {
     fi
 
     if [[ -n "$TUNNEL_PID" ]] && ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
-      echo >&2
-      tail -n 40 "$TUNNEL_LOG" >&2 || true
-      die "Cloudflare tunnel exited before emitting a public URL."
+      return 1
     fi
 
     sleep 1
   done
 
-  echo >&2
-  tail -n 40 "$TUNNEL_LOG" >&2 || true
-  die "Timed out waiting for a Cloudflare quick tunnel URL."
+  return 1
 }
 
 write_secrets_xcconfig() {
@@ -238,6 +263,92 @@ print_cloudflare_box() {
   echo
 }
 
+print_tunnel_failure_log() {
+  echo >&2
+  tail -n 40 "$TUNNEL_LOG" >&2 || true
+}
+
+print_active_tunnel_details() {
+  local public_url="$1"
+  local api_url="$2"
+
+  print_cloudflare_box "$public_url" "$api_url"
+
+  echo
+  echo "Active API URL: $api_url"
+  echo "Wrote local config: $SECRETS_XCCONFIG"
+  if [[ -n "$TEAM_ID" ]]; then
+    echo "Development team: $TEAM_ID"
+    echo "Backend App Attest team: $TEAM_ID"
+  fi
+  if [[ -n "$BUNDLE_ID" ]]; then
+    echo "Bundle identifier: $BUNDLE_ID"
+    echo "Backend App Attest bundle: $BUNDLE_ID"
+  fi
+  echo
+
+  if [[ "$STARTUP_GUIDANCE_PRINTED" != "true" ]]; then
+    echo "Next steps:"
+    echo "  1. Open Xcode:"
+    echo "     open \"$IOS_DIR/ProveIT IOS.xcodeproj\""
+    echo "  2. Run the app on your iPhone."
+    echo "  3. Keep this script running while testing."
+    echo "  4. Press Ctrl-C here when finished."
+    echo
+    STARTUP_GUIDANCE_PRINTED="true"
+  fi
+}
+
+start_tunnel() {
+  local protocol="$1"
+
+  TUNNEL_PROTOCOL="$protocol"
+  : >"$TUNNEL_LOG"
+
+  echo "Starting Cloudflare quick tunnel (protocol: $protocol)..."
+  (
+    cd "$ROOT_DIR" &&
+    cloudflared tunnel \
+      --url "https://localhost:${BACKEND_PORT}" \
+      --no-tls-verify \
+      --no-autoupdate \
+      --protocol "$protocol"
+  ) >"$TUNNEL_LOG" 2>&1 &
+  TUNNEL_PID="$!"
+}
+
+provision_tunnel() {
+  local protocol="$1"
+
+  start_tunnel "$protocol"
+
+  if ! PUBLIC_URL="$(wait_for_tunnel_url)"; then
+    print_tunnel_failure_log
+    return 1
+  fi
+
+  API_BASE_URL="$(normalize_api_url "$PUBLIC_URL")"
+  write_secrets_xcconfig "$API_BASE_URL" "$TEAM_ID" "$BUNDLE_ID"
+  print_active_tunnel_details "$PUBLIC_URL" "$API_BASE_URL"
+  return 0
+}
+
+fallback_to_http2() {
+  echo "Warning: Cloudflare QUIC tunnel became unavailable. Retrying with HTTP/2..."
+
+  if [[ -n "$TUNNEL_PID" ]]; then
+    wait "$TUNNEL_PID" 2>/dev/null || true
+  fi
+
+  if ! provision_tunnel "http2"; then
+    die "Cloudflare tunnel fallback to HTTP/2 failed."
+  fi
+
+  TUNNEL_FALLBACK_USED="true"
+  echo "Warning: tunnel protocol switched to HTTP/2."
+  echo "Warning: quick tunnel URLs change on restart; rerun the app if it was already open."
+}
+
 cleanup() {
   local exit_code=$?
   trap - EXIT INT TERM
@@ -276,6 +387,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || die "--bundle-id requires a value."
       BUNDLE_ID_OVERRIDE="$2"
       shift 2
+      ;;
+    --allow-degraded)
+      ALLOW_DEGRADED_BACKEND="true"
+      shift
       ;;
     --help|-h)
       usage
@@ -325,39 +440,21 @@ echo "Starting backend HTTPS dev server..."
 BACKEND_PID="$!"
 
 wait_for_backend
-echo "Backend ready at $HEALTH_URL"
-
-echo "Starting Cloudflare quick tunnel..."
-(
-  cd "$ROOT_DIR" &&
-  cloudflared tunnel --url "https://localhost:${BACKEND_PORT}" --no-tls-verify --no-autoupdate
-) >"$TUNNEL_LOG" 2>&1 &
-TUNNEL_PID="$!"
-
-PUBLIC_URL="$(wait_for_tunnel_url)"
-API_BASE_URL="$(normalize_api_url "$PUBLIC_URL")"
-write_secrets_xcconfig "$API_BASE_URL" "$TEAM_ID" "$BUNDLE_ID"
-print_cloudflare_box "$PUBLIC_URL" "$API_BASE_URL"
-
-echo
-echo "Active API URL: $API_BASE_URL"
-echo "Wrote local config: $SECRETS_XCCONFIG"
-if [[ -n "$TEAM_ID" ]]; then
-  echo "Development team: $TEAM_ID"
-  echo "Backend App Attest team: $TEAM_ID"
+if [[ "$BACKEND_HEALTH_STATUS" == "degraded" ]]; then
+  echo "Backend responding at $HEALTH_URL (degraded)"
+  echo "Warning: continuing because --allow-degraded was set."
+  echo "Warning: backend routes that depend on Postgres/Supabase may still fail."
+else
+  echo "Backend ready at $HEALTH_URL"
 fi
-if [[ -n "$BUNDLE_ID" ]]; then
-  echo "Bundle identifier: $BUNDLE_ID"
-  echo "Backend App Attest bundle: $BUNDLE_ID"
+
+if ! provision_tunnel "quic"; then
+  echo "Warning: Cloudflare QUIC tunnel startup failed. Falling back to HTTP/2..."
+  if ! provision_tunnel "http2"; then
+    die "Cloudflare tunnel could not be established over QUIC or HTTP/2."
+  fi
+  TUNNEL_FALLBACK_USED="true"
 fi
-echo
-echo "Next steps:"
-echo "  1. Open Xcode:"
-echo "     open \"$IOS_DIR/ProveIT IOS.xcodeproj\""
-echo "  2. Run the app on your iPhone."
-echo "  3. Keep this script running while testing."
-echo "  4. Press Ctrl-C here when finished."
-echo
 
 tail_with_prefix "$BACKEND_LOG" "[backend]" &
 BACKEND_TAIL_PID="$!"
@@ -371,6 +468,11 @@ while true; do
   fi
 
   if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+    if [[ "$TUNNEL_PROTOCOL" == "quic" && "$TUNNEL_FALLBACK_USED" != "true" ]]; then
+      fallback_to_http2
+      continue
+    fi
+
     wait "$TUNNEL_PID" || true
     die "Cloudflare tunnel process exited."
   fi
