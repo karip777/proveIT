@@ -15,8 +15,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.proveit.app.core.models.CaptureQuotaSummary
+import com.proveit.app.core.models.MediaQuotaSnapshot
 import com.proveit.app.BuildConfig
 import com.proveit.app.features.auth.AuthViewModel
+import com.proveit.app.features.profile.ProfileViewModel
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 /**
  * Profile screen showing user info and settings.
@@ -25,9 +30,11 @@ import com.proveit.app.features.auth.AuthViewModel
 @Composable
 fun ProfileScreen(
     authViewModel: AuthViewModel = hiltViewModel(),
+    profileViewModel: ProfileViewModel = hiltViewModel(),
     onLogout: () -> Unit
 ) {
     val authState by authViewModel.authState.collectAsState()
+    val profileState by profileViewModel.state.collectAsState()
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     
@@ -84,6 +91,12 @@ fun ProfileScreen(
                 )
             }
             
+            ProfileUsageCard(
+                verifiedCaptures = profileState.verifiedCaptures,
+                quota = profileState.quota,
+                isLoading = profileState.isLoading,
+            )
+
             HorizontalDivider()
             
             SettingsSection(title = "Account") {
@@ -195,6 +208,84 @@ fun ProfileScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun ProfileUsageCard(
+    verifiedCaptures: Int,
+    quota: CaptureQuotaSummary?,
+    isLoading: Boolean,
+) {
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Usage",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            if (isLoading && quota == null) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+            } else {
+                UsageRow("Verified", verifiedCaptures.toString())
+                quota?.let {
+                    UsageRow("Remaining photos", "${it.photos.remaining} / ${it.photos.limit}")
+                    UsageRow("Remaining videos", "${it.videos.remaining} / ${it.videos.limit}")
+                    UsageRow("Quota window", "Rolling ${it.windowDays} days")
+                    UsageRow(
+                        "Remaining video recording time",
+                        formatRemainingVideoTime(it.videos.remaining, it.maxVideoDurationSeconds)
+                    )
+                    quotaResetText(it.photos)?.let { text -> UsageRow("Next photo slot", text) }
+                    quotaResetText(it.videos)?.let { text -> UsageRow("Next video slot", text) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsageRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+private fun quotaResetText(snapshot: MediaQuotaSnapshot): String? {
+    if (snapshot.used <= 0 || snapshot.nextResetAt == null) return null
+    return SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(snapshot.nextResetAt)
+}
+
+private fun formatRemainingVideoTime(remainingVideos: Int, maxVideoDurationSeconds: Int): String {
+    val totalSeconds = remainingVideos * maxVideoDurationSeconds
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+
+    return when {
+        totalSeconds <= 0 -> "0s"
+        minutes == 0 -> "${seconds}s"
+        seconds == 0 -> "${minutes}m"
+        else -> "${minutes}m ${seconds}s"
     }
 }
 

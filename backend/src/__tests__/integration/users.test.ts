@@ -16,11 +16,15 @@ const app = createTestApp();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prismaMock.capture.findFirst.mockReset();
+  prismaMock.capture.findMany.mockReset();
 });
 
 describe('GET /api/v1/users/me', () => {
   it('returns user profile with stats', async () => {
     const { userId } = mockAuthenticatedUser();
+    const photoReset = new Date('2026-04-14T00:00:00.000Z');
+    const videoReset = new Date('2026-04-15T00:00:00.000Z');
 
     prismaMock.profile.findUnique.mockResolvedValue({
       id: userId,
@@ -36,8 +40,19 @@ describe('GET /api/v1/users/me', () => {
       updatedAt: new Date('2025-06-01'),
     });
     prismaMock.capture.count
-      .mockResolvedValueOnce(10)  // total
-      .mockResolvedValueOnce(7);  // verified
+      .mockResolvedValueOnce(10)
+      .mockResolvedValueOnce(7);
+    prismaMock.capture.findMany
+      .mockResolvedValueOnce([
+        { uploadedAt: new Date(photoReset.getTime() - 7 * 24 * 60 * 60 * 1000), durationSeconds: null },
+        { uploadedAt: new Date('2026-04-08T00:00:00.000Z'), durationSeconds: null },
+        { uploadedAt: new Date('2026-04-09T00:00:00.000Z'), durationSeconds: null },
+        { uploadedAt: new Date('2026-04-10T00:00:00.000Z'), durationSeconds: null },
+      ])
+      .mockResolvedValueOnce([
+        { uploadedAt: new Date(videoReset.getTime() - 7 * 24 * 60 * 60 * 1000), durationSeconds: 2 },
+        { uploadedAt: new Date('2026-04-10T00:00:00.000Z'), durationSeconds: 5 },
+      ]);
 
     const res = await request(app)
       .get('/api/v1/users/me')
@@ -47,6 +62,16 @@ describe('GET /api/v1/users/me', () => {
     expect(res.body.user.username).toBe('testuser');
     expect(res.body.stats.total_captures).toBe(10);
     expect(res.body.stats.verified_captures).toBe(7);
+    expect(res.body.stats.quota.photos.limit).toBe(10);
+    expect(res.body.stats.quota.photos.remaining).toBe(6);
+    expect(res.body.stats.quota.photos.next_reset_at).toBe(photoReset.toISOString());
+    expect(res.body.stats.quota.videos.limit).toBe(5);
+    expect(res.body.stats.quota.videos.remaining).toBe(3);
+    expect(res.body.stats.quota.video_duration_limit_seconds).toBe(150);
+    expect(res.body.stats.quota.videos.used_duration_seconds).toBe(7);
+    expect(res.body.stats.quota.remaining_video_duration_seconds).toBe(143);
+    expect(res.body.stats.quota.videos.next_reset_at).toBe(videoReset.toISOString());
+    expect(res.body.stats.quota.next_quota_refresh_at).toBe(photoReset.toISOString());
   });
 
   it('creates profile on first access if none exists', async () => {
@@ -67,6 +92,7 @@ describe('GET /api/v1/users/me', () => {
       updatedAt: new Date(),
     });
     prismaMock.capture.count.mockResolvedValue(0);
+    prismaMock.capture.findMany.mockResolvedValue([]);
 
     const res = await request(app)
       .get('/api/v1/users/me')

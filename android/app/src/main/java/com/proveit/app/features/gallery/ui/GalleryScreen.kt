@@ -58,7 +58,18 @@ fun GalleryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("My Captures") }
+                title = {
+                    Column {
+                        Text("My Captures")
+                        galleryState.quota?.let { quota ->
+                            Text(
+                                text = "${quota.photos.remaining} photos left · ${quota.videos.remaining} videos left",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             )
         }
     ) { padding ->

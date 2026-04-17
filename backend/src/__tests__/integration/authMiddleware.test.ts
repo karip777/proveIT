@@ -6,6 +6,7 @@ const app = createTestApp();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prismaMock.capture.findMany.mockResolvedValue([]);
 });
 
 describe('authenticate middleware', () => {
@@ -68,6 +69,7 @@ describe('authenticate middleware', () => {
       updatedAt: new Date(),
     });
     prismaMock.capture.count.mockResolvedValue(5);
+    prismaMock.capture.findMany.mockResolvedValue([]);
 
     const res = await request(app)
       .get('/api/v1/users/me')

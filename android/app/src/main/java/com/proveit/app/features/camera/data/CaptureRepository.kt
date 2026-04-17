@@ -7,6 +7,7 @@ import com.proveit.app.core.security.SignedCapture
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,7 +42,13 @@ class CaptureRepository @Inject constructor(
             if (response.isSuccessful && response.body() != null) {
                 Result.success(response.body()!!)
             } else {
-                Result.failure(Exception("Upload failed: ${response.code()}"))
+                val errorBody = response.errorBody()?.string()
+                val errorMessage = errorBody?.let {
+                    runCatching { JSONObject(it).optString("error") }
+                        .getOrNull()
+                        ?.takeIf(String::isNotBlank)
+                } ?: "Upload failed: ${response.code()}"
+                Result.failure(Exception(errorMessage))
             }
         } catch (e: Exception) {
             Result.failure(e)

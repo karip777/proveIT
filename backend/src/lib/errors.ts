@@ -4,15 +4,18 @@
 export class ApiError extends Error {
   public readonly statusCode: number;
   public readonly details?: Record<string, string[]>;
+  public readonly metadata?: Record<string, unknown>;
   
   constructor(
     statusCode: number,
     message: string,
-    details?: Record<string, string[]>
+    details?: Record<string, string[]>,
+    metadata?: Record<string, unknown>
   ) {
     super(message);
     this.statusCode = statusCode;
     this.details = details;
+    this.metadata = metadata;
     this.name = 'ApiError';
     
     // Maintains proper stack trace in V8
@@ -57,4 +60,3 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function isValidUuid(value: string): boolean {
   return UUID_RE.test(value);
 }
-

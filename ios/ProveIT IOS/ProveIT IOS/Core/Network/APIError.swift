@@ -7,7 +7,7 @@ enum APIError: LocalizedError {
     case unauthorized
     case forbidden(String?)
     case notFound
-    case conflict(String)
+    case conflict(String, ErrorResponse? = nil)
     case validationFailed([String: [String]])
     case rateLimited
     case serverError(Int)
@@ -27,7 +27,7 @@ enum APIError: LocalizedError {
             return message ?? "You don't have permission to perform this action"
         case .notFound:
             return "Resource not found"
-        case .conflict(let message):
+        case .conflict(let message, _):
             return message
         case .validationFailed(let errors):
             let messages = errors.flatMap { $0.value }.joined(separator: ", ")
@@ -51,21 +51,35 @@ struct ErrorResponse: Decodable {
     let error: String
     let code: String?
     let reason: String?
+    let quota: QuotaErrorResponse?
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         error = try container.decode(String.self, forKey: .error)
         code = try container.decodeIfPresent(String.self, forKey: .code)
         reason = try container.decodeIfPresent(String.self, forKey: .reason)
+        quota = try container.decodeIfPresent(QuotaErrorResponse.self, forKey: .quota)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case error, code, reason
+        case error, code, reason, quota
     }
+}
+
+struct QuotaErrorResponse: Decodable {
+    let mediaType: String
+    let limit: Int
+    let limitKind: String?
+    let durationLimitSeconds: Int?
+    let requestedDurationSeconds: Int?
+    let remainingDurationSeconds: Int?
+    let usedDurationSeconds: Int?
+    let nextResetAt: Date
+    let retryAfterSeconds: Int
+    let windowDays: Int
 }
 
 /// Validation error response from server
 struct ValidationError: Decodable {
     let errors: [String: [String]]
 }
-

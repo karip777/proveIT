@@ -8,6 +8,7 @@ import { upsertUserProfile, supabaseAdmin } from '../lib/supabase';
 import { ApiError } from '../lib/errors';
 import { deleteFiles } from '../lib/storage';
 import { config } from '../config';
+import { getUserCaptureQuotaSummary } from '../services/captureQuota';
 
 export const usersRouter = Router();
 
@@ -88,9 +89,10 @@ usersRouter.get('/me', async (req, res, next) => {
     }
     
     // Get stats
-    const [captureCount, verifiedCount] = await Promise.all([
+    const [captureCount, verifiedCount, quota] = await Promise.all([
       prisma.capture.count({ where: { userId } }),
       prisma.capture.count({ where: { userId, verificationStatus: 'VERIFIED' } }),
+      getUserCaptureQuotaSummary(userId),
     ]);
     
     res.json({
@@ -111,6 +113,27 @@ usersRouter.get('/me', async (req, res, next) => {
       stats: {
         total_captures: captureCount,
         verified_captures: verifiedCount,
+        quota: {
+          window_days: quota.windowDays,
+          max_video_duration_seconds: quota.maxVideoDurationSeconds,
+          video_duration_limit_seconds: quota.videoDurationLimitSeconds,
+          remaining_video_duration_seconds: quota.remainingVideoDurationSeconds,
+          next_quota_refresh_at: quota.nextRefreshAt?.toISOString() || null,
+          photos: {
+            limit: quota.photos.limit,
+            used: quota.photos.used,
+            remaining: quota.photos.remaining,
+            next_reset_at: quota.photos.nextResetAt?.toISOString() || null,
+          },
+          videos: {
+            limit: quota.videos.limit,
+            used: quota.videos.used,
+            remaining: quota.videos.remaining,
+            used_duration_seconds: quota.videos.usedDurationSeconds ?? 0,
+            remaining_duration_seconds: quota.videos.remainingDurationSeconds ?? quota.videoDurationLimitSeconds,
+            next_reset_at: quota.videos.nextResetAt?.toISOString() || null,
+          },
+        },
       },
     });
   } catch (error) {

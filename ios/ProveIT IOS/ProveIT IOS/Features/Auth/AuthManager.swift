@@ -23,6 +23,7 @@ final class AuthManager: ObservableObject {
     // MARK: - Published Properties
     
     @Published private(set) var currentUser: User?
+    @Published private(set) var userStats: UserStats?
     @Published private(set) var session: Session?
     @Published private(set) var isAuthenticated: Bool = false
     @Published private(set) var isAnonymous: Bool = true
@@ -47,6 +48,8 @@ final class AuthManager: ObservableObject {
     private let apiClient: APIClient
     private var authStateTask: Task<Void, Never>?
     private var postAuthTask: Task<Void, Never>?
+    private var profileRefreshTask: Task<Void, Never>?
+    private var profileRefreshToken = UUID()
     private var foregroundObserver: NSObjectProtocol?
     private var pendingUsername: String?
     private var previouslyAnonymous = true
@@ -336,7 +339,7 @@ final class AuthManager: ObservableObject {
                 pendingCredentials = nil
                 let displayName = session?.user.userMetadata["display_name"]?.stringValue
                 await syncProfileWithBackend(displayName: displayName, isAnonymous: false)
-                await fetchUserProfile()
+                await refreshUserProfile(force: true)
             }
         } else if let creds = pendingCredentials {
             // ── startFreshAccount / signUp path: no session exists ──
@@ -362,7 +365,7 @@ final class AuthManager: ObservableObject {
             let session = try await supabase.auth.session
             self.session = session
             self.isAuthenticated = true
-            await fetchUserProfile()
+            await refreshUserProfile(force: true)
             await registerDevice()
         } catch {
             clearAuthState()
@@ -372,16 +375,35 @@ final class AuthManager: ObservableObject {
     
     // MARK: - Private Methods
     
-    private func fetchUserProfile() async {
+    func refreshUserProfile(force: Bool = false) async {
         guard session?.accessToken != nil else { return }
-        
-        do {
-            let response = try await apiClient.request(.getProfile, responseType: UserProfileResponse.self)
-            currentUser = response.user
-        } catch {
-            if let user = session?.user {
-                currentUser = fallbackUser(from: user)
+
+        if !force, let profileRefreshTask {
+            await profileRefreshTask.value
+            return
+        }
+
+        let refreshToken = UUID()
+        profileRefreshToken = refreshToken
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+
+            do {
+                let response = try await self.apiClient.request(.getProfile, responseType: UserProfileResponse.self)
+                self.currentUser = response.user
+                self.userStats = response.stats
+            } catch {
+                if let user = self.session?.user {
+                    self.currentUser = self.fallbackUser(from: user)
+                }
             }
+        }
+
+        profileRefreshTask = task
+        await task.value
+        if profileRefreshToken == refreshToken {
+            profileRefreshTask = nil
         }
     }
 
@@ -400,22 +422,73 @@ final class AuthManager: ObservableObject {
         case .signedIn, .initialSession, .userUpdated:
             postAuthTask = Task { @MainActor [weak self] in
                 guard let self else { return }
-                await self.syncProfileWithBackend(displayName: displayName, isAnonymous: isAnonymous)
+                async let profileRefresh: Void = self.refreshUserProfile(force: true)
+                async let deviceRegistration: Void = self.registerDevice()
+
+                if self.shouldSyncProfileWithBackend(
+                    event: event,
+                    displayName: displayName,
+                    isAnonymous: isAnonymous,
+                    upgradedFromAnonymous: upgradedFromAnonymous
+                ) {
+                    let syncedProfile = await self.syncProfileWithBackend(
+                        displayName: displayName,
+                        isAnonymous: isAnonymous
+                    )
+                    guard !Task.isCancelled else { return }
+                    self.applyProfileSync(syncedProfile)
+                }
+
+                _ = await profileRefresh
                 guard !Task.isCancelled else { return }
-                await self.fetchUserProfile()
-                guard !Task.isCancelled else { return }
-                await self.registerDevice()
+                _ = await deviceRegistration
             }
         case .tokenRefreshed where upgradedFromAnonymous:
             postAuthTask = Task { @MainActor [weak self] in
                 guard let self else { return }
-                await self.syncProfileWithBackend(displayName: displayName, isAnonymous: false)
+                let syncedProfile = await self.syncProfileWithBackend(displayName: displayName, isAnonymous: false)
                 guard !Task.isCancelled else { return }
-                await self.fetchUserProfile()
+                self.applyProfileSync(syncedProfile)
+                await self.refreshUserProfile(force: true)
             }
         default:
             break
         }
+    }
+
+    func recordVerifiedCapture(mediaType: MediaType, duration: TimeInterval? = nil) {
+        guard var stats = userStats, var quota = stats.quota else { return }
+
+        stats.totalCaptures += 1
+        stats.verifiedCaptures += 1
+
+        switch mediaType {
+        case .photo:
+            quota.photos.used += 1
+            quota.photos.remaining = max(0, quota.photos.limit - quota.photos.used)
+            if quota.photos.nextResetAt == nil {
+                quota.photos.nextResetAt = Date().addingTimeInterval(TimeInterval(quota.windowDays * 24 * 60 * 60))
+            }
+        case .video:
+            quota.videos.used += 1
+            quota.videos.remaining = max(0, quota.videos.limit - quota.videos.used)
+            let durationSeconds = Int(duration?.rounded() ?? 0)
+            quota.videos.usedDurationSeconds += durationSeconds
+            quota.videos.remainingDurationSeconds = max(
+                0,
+                quota.videoDurationLimitSeconds - quota.videos.usedDurationSeconds
+            )
+            quota.remainingVideoDurationSeconds = quota.videos.remainingDurationSeconds
+            if quota.videos.nextResetAt == nil {
+                quota.videos.nextResetAt = Date().addingTimeInterval(TimeInterval(quota.windowDays * 24 * 60 * 60))
+            }
+        }
+
+        quota.nextQuotaRefreshAt = [quota.photos.nextResetAt, quota.videos.nextResetAt]
+            .compactMap { $0 }
+            .min()
+        stats.quota = quota
+        userStats = stats
     }
 
     private func fallbackUser(from user: Supabase.User) -> User {
@@ -428,17 +501,75 @@ final class AuthManager: ObservableObject {
         )
     }
     
-    private func syncProfileWithBackend(displayName: String?, isAnonymous: Bool) async {
+    private func shouldSyncProfileWithBackend(
+        event: AuthChangeEvent,
+        displayName: String?,
+        isAnonymous: Bool,
+        upgradedFromAnonymous: Bool
+    ) -> Bool {
+        if upgradedFromAnonymous || pendingUsername != nil {
+            return true
+        }
+
+        if isAnonymous {
+            return false
+        }
+
+        switch event {
+        case .signedIn:
+            return displayName != nil
+        case .userUpdated:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func syncProfileWithBackend(displayName: String?, isAnonymous: Bool) async -> ProfileData? {
         let username = pendingUsername
         pendingUsername = nil
         do {
-            _ = try await apiClient.request(
+            let response = try await apiClient.request(
                 .syncProfile(displayName: displayName, isAnonymous: isAnonymous, username: username),
                 responseType: ProfileSyncResponse.self
             )
+            return response.profile
         } catch {
             // Best-effort; registerDevice() also creates a profile as a fallback.
+            return nil
         }
+    }
+
+    private func applyProfileSync(_ profile: ProfileData?) {
+        guard let profile else { return }
+
+        if let existingUser = currentUser {
+            currentUser = User(
+                id: existingUser.id,
+                email: existingUser.email,
+                username: profile.username ?? existingUser.username,
+                displayName: profile.displayName ?? existingUser.displayName,
+                avatarUrl: profile.avatarUrl ?? existingUser.avatarUrl,
+                attributionDefault: existingUser.attributionDefault,
+                usernameChangedAt: existingUser.usernameChangedAt,
+                displayNameChangedAt: existingUser.displayNameChangedAt,
+                emailChangedAt: existingUser.emailChangedAt,
+                createdAt: existingUser.createdAt,
+                updatedAt: existingUser.updatedAt
+            )
+            return
+        }
+
+        currentUser = User(
+            id: profile.id,
+            email: "",
+            username: profile.username,
+            displayName: profile.displayName,
+            avatarUrl: profile.avatarUrl,
+            attributionDefault: true,
+            createdAt: profile.createdAt,
+            updatedAt: nil
+        )
     }
     
     private func registerDevice() async {
@@ -473,7 +604,12 @@ final class AuthManager: ObservableObject {
     }
     
     private func clearAuthState() {
+        postAuthTask?.cancel()
+        profileRefreshTask?.cancel()
+        postAuthTask = nil
+        profileRefreshTask = nil
         currentUser = nil
+        userStats = nil
         session = nil
         isAuthenticated = false
         isAnonymous = true
@@ -521,8 +657,51 @@ struct UserProfileResponse: Codable {
 }
 
 struct UserStats: Codable {
-    let totalCaptures: Int
-    let verifiedCaptures: Int
+    var totalCaptures: Int
+    var verifiedCaptures: Int
+    var quota: CaptureQuotaSummary?
+}
+
+struct CaptureQuotaSummary: Codable {
+    var windowDays: Int
+    var maxVideoDurationSeconds: Int
+    var videoDurationLimitSeconds: Int
+    var remainingVideoDurationSeconds: Int
+    var nextQuotaRefreshAt: Date?
+    var photos: MediaQuotaSnapshot
+    var videos: MediaQuotaSnapshot
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        windowDays = try container.decode(Int.self, forKey: .windowDays)
+        maxVideoDurationSeconds = try container.decode(Int.self, forKey: .maxVideoDurationSeconds)
+        nextQuotaRefreshAt = try container.decodeIfPresent(Date.self, forKey: .nextQuotaRefreshAt)
+        photos = try container.decode(MediaQuotaSnapshot.self, forKey: .photos)
+        videos = try container.decode(MediaQuotaSnapshot.self, forKey: .videos)
+        videoDurationLimitSeconds = try container.decodeIfPresent(Int.self, forKey: .videoDurationLimitSeconds)
+            ?? (videos.limit * maxVideoDurationSeconds)
+        remainingVideoDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .remainingVideoDurationSeconds)
+            ?? max(videos.remainingDurationSeconds, videos.remaining * maxVideoDurationSeconds)
+    }
+}
+
+struct MediaQuotaSnapshot: Codable {
+    var limit: Int
+    var used: Int
+    var remaining: Int
+    var usedDurationSeconds: Int
+    var remainingDurationSeconds: Int
+    var nextResetAt: Date?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        limit = try container.decode(Int.self, forKey: .limit)
+        used = try container.decode(Int.self, forKey: .used)
+        remaining = try container.decode(Int.self, forKey: .remaining)
+        usedDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .usedDurationSeconds) ?? 0
+        remainingDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .remainingDurationSeconds) ?? 0
+        nextResetAt = try container.decodeIfPresent(Date.self, forKey: .nextResetAt)
+    }
 }
 
 struct ProfileSyncResponse: Codable {
@@ -533,7 +712,9 @@ struct ProfileData: Codable {
     let id: String
     let displayName: String?
     let avatarUrl: String?
-    let createdAt: String
+    let username: String?
+    let isAnonymous: Bool?
+    let createdAt: Date
 }
 
 // MARK: - JSON Value Extension

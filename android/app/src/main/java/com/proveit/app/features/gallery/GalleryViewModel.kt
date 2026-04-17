@@ -2,9 +2,12 @@ package com.proveit.app.features.gallery
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.proveit.app.core.data.UserProfileRepository
 import com.proveit.app.core.models.Capture
+import com.proveit.app.core.models.CaptureQuotaSummary
 import com.proveit.app.features.camera.data.CaptureRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +20,8 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
-    private val captureRepository: CaptureRepository
+    private val captureRepository: CaptureRepository,
+    private val userProfileRepository: UserProfileRepository,
 ) : ViewModel() {
     
     private val _galleryState = MutableStateFlow(GalleryState())
@@ -33,9 +37,10 @@ class GalleryViewModel @Inject constructor(
             _galleryState.update { it.copy(isLoading = true) }
             
             currentPage = 1
-            val result = captureRepository.getCaptures(currentPage, pageSize)
+            val capturesResult = async { captureRepository.getCaptures(currentPage, pageSize) }
+            val profileResult = async { userProfileRepository.getProfile() }
             
-            result.fold(
+            capturesResult.await().fold(
                 onSuccess = { captures ->
                     _galleryState.update {
                         it.copy(
@@ -54,6 +59,12 @@ class GalleryViewModel @Inject constructor(
                     }
                 }
             )
+
+            profileResult.await().onSuccess { response ->
+                _galleryState.update {
+                    it.copy(quota = response.stats.quota)
+                }
+            }
         }
     }
     
@@ -88,9 +99,10 @@ class GalleryViewModel @Inject constructor(
     fun refresh() {
         viewModelScope.launch {
             currentPage = 1
-            val result = captureRepository.getCaptures(currentPage, pageSize)
+            val capturesResult = async { captureRepository.getCaptures(currentPage, pageSize) }
+            val profileResult = async { userProfileRepository.getProfile() }
             
-            result.fold(
+            capturesResult.await().fold(
                 onSuccess = { captures ->
                     _galleryState.update {
                         it.copy(
@@ -101,6 +113,12 @@ class GalleryViewModel @Inject constructor(
                 },
                 onFailure = { }
             )
+
+            profileResult.await().onSuccess { response ->
+                _galleryState.update {
+                    it.copy(quota = response.stats.quota)
+                }
+            }
         }
     }
 }
@@ -112,6 +130,6 @@ data class GalleryState(
     val isLoading: Boolean = false,
     val captures: List<Capture> = emptyList(),
     val hasMore: Boolean = true,
-    val error: String? = null
+    val error: String? = null,
+    val quota: CaptureQuotaSummary? = null,
 )
-

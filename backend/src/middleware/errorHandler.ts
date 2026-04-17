@@ -21,6 +21,7 @@ export function errorHandler(
     res.status(error.statusCode).json({
       error: error.message,
       ...(error.details && { errors: error.details }),
+      ...(error.metadata ?? {}),
     });
     return;
   }
@@ -77,4 +78,3 @@ export function errorHandler(
       : 'Internal server error',
   });
 }
-

@@ -219,7 +219,7 @@ final class APIClient: Sendable {
             throw APIError.validationFailed([:])
         case 429:
             if let body = try? decoder.decode(ErrorResponse.self, from: data) {
-                throw APIError.conflict(body.error)
+                throw APIError.conflict(body.error, body)
             }
             throw APIError.rateLimited
         case 500...599:
