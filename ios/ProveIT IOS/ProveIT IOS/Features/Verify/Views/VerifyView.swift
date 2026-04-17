@@ -18,6 +18,7 @@ struct VerifyView: View {
     private let hintColor = Color(red: 82.0 / 255.0, green: 82.0 / 255.0, blue: 82.0 / 255.0)
     private let buttonTextColor = Color(red: 4.0 / 255.0, green: 19.0 / 255.0, blue: 5.0 / 255.0)
     private let blueColor = Color(red: 59.0 / 255.0, green: 130.0 / 255.0, blue: 246.0 / 255.0)
+    private let warningColor = Color(red: 234.0 / 255.0, green: 179.0 / 255.0, blue: 8.0 / 255.0)
 
     var body: some View {
         Group {
@@ -176,7 +177,9 @@ struct VerifyView: View {
                             .padding(.top, 4)
 
                         VStack(spacing: 10) {
-                            if let capturedBy = verification.capturedBy {
+                            if let capturedBy = verification.capturedBy, let authorURL = verification.authorURL {
+                                detailLinkRow("Captured by", capturedBy, authorURL, tint: accentColor)
+                            } else if let capturedBy = verification.capturedBy {
                                 detailRow("Captured by", capturedBy)
                             }
                             detailRow("Captured", formattedDate(verification.capturedAt))
@@ -188,11 +191,21 @@ struct VerifyView: View {
                             }
                         }
                         .padding(.top, 16)
-                        .padding(.top, 16)
                         .overlay(alignment: .top) {
                             Rectangle()
                                 .fill(cardBorderColor)
                                 .frame(height: 1)
+                        }
+
+                        if let title = verification.mediaWarningTitle,
+                           let note = verification.mediaWarningNote {
+                            screenWarningSection(title: title, note: note)
+                                .padding(.top, 16)
+                        }
+
+                        if let sceneDepthLabel = verification.naturalSceneDepthLabel {
+                            detailBadgeRow("Scene depth", sceneDepthLabel)
+                                .padding(.top, 8)
                         }
 
                         VStack(alignment: .leading, spacing: 6) {
@@ -217,6 +230,11 @@ struct VerifyView: View {
 
                         blockchainSection(verification)
                             .padding(.top, 16)
+
+                        if let downloadURL = verification.downloadURL {
+                            downloadSection(for: verification, url: downloadURL)
+                                .padding(.top, 20)
+                        }
 
                         Button {
                             reportTargetId = verification.id
@@ -440,6 +458,49 @@ struct VerifyView: View {
         }
     }
 
+    private func detailBadgeRow(_ label: String, _ badgeText: String) -> some View {
+        HStack(alignment: .top) {
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundStyle(mutedColor)
+
+            Spacer(minLength: 12)
+
+            Text("✓ \(badgeText)")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(subtitleColor)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(cardBorderColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+    }
+
+    private func screenWarningSection(title: String, note: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("⚠")
+                .font(.system(size: 18))
+                .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(warningColor)
+                    .lineSpacing(4)
+
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(subtitleColor)
+                    .lineSpacing(3)
+            }
+        }
+        .padding(14)
+        .background(Color(red: 26.0 / 255.0, green: 23.0 / 255.0, blue: 8.0 / 255.0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(warningColor.opacity(0.31), lineWidth: 1)
+        )
+    }
+
     private func c2paSection(_ verification: PublicVerification) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -483,13 +544,17 @@ struct VerifyView: View {
                 }
 
                 if let explorerUrl = verification.blockchain.explorerUrl, let url = URL(string: explorerUrl) {
-                    detailLinkRow("Transaction", "\(txHash.prefix(10))...\(txHash.suffix(8))", url, tint: blueColor)
+                    detailLinkRow("Transaction", "\(txHash.prefix(10))...\(txHash.suffix(8))", url, tint: blueColor, monospace: true)
                 } else {
                     detailRow("Transaction", "\(txHash.prefix(10))...\(txHash.suffix(8))")
                 }
 
                 if let blockNumber = verification.blockchain.blockNumber {
-                    detailRow("Block", "#\(blockNumber.formatted())")
+                    if let blockUrl = verification.blockchain.blockExplorerURL {
+                        detailLinkRow("Block", "#\(blockNumber.formatted())", blockUrl, tint: blueColor, monospace: false)
+                    } else {
+                        detailRow("Block", "#\(blockNumber.formatted())")
+                    }
                 }
 
                 detailRow("Network", verification.blockchain.networkLabel)
@@ -533,7 +598,46 @@ struct VerifyView: View {
         }
     }
 
-    private func detailLinkRow(_ label: String, _ value: String, _ url: URL, tint: Color) -> some View {
+    private func downloadSection(for verification: PublicVerification, url: URL) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                openURL(url)
+            } label: {
+                HStack(spacing: 8) {
+                    Text("⬇")
+                        .font(.system(size: 16))
+
+                    Text("Download Original \(verification.isVideo ? "Video" : "Photo")")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(Color(red: 229.0 / 255.0, green: 229.0 / 255.0, blue: 229.0 / 255.0))
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(fieldColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(borderColor, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+
+            Text("Download the original, uncompressed file to independently verify its SHA-256 hash.")
+                .font(.system(size: 11))
+                .foregroundStyle(hintColor)
+                .lineSpacing(3)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.top, 16)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(cardBorderColor)
+                .frame(height: 1)
+        }
+    }
+
+    private func detailLinkRow(_ label: String, _ value: String, _ url: URL, tint: Color, monospace: Bool = false) -> some View {
         HStack(alignment: .top) {
             Text(label)
                 .font(.system(size: 13))
@@ -545,10 +649,11 @@ struct VerifyView: View {
                 openURL(url)
             } label: {
                 Text(value)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .font(.system(size: 13, weight: .medium, design: monospace ? .monospaced : .default))
                     .foregroundStyle(tint)
                     .multilineTextAlignment(.trailing)
             }
+            .buttonStyle(.plain)
         }
     }
 
