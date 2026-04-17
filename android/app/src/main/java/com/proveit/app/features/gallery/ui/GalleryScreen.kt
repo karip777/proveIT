@@ -12,12 +12,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayCircleFilled
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,11 +41,21 @@ import com.proveit.app.features.gallery.GalleryViewModel
 @Composable
 fun GalleryScreen(
     viewModel: GalleryViewModel = hiltViewModel(),
+    onOpenCamera: () -> Unit,
     onCaptureClick: (String) -> Unit
 ) {
     val galleryState by viewModel.galleryState.collectAsState()
     val pullRefreshState = rememberPullToRefreshState()
-    
+    var newestFirst by rememberSaveable { mutableStateOf(true) }
+    val captures = remember(galleryState.captures, newestFirst) {
+        if (newestFirst) {
+            galleryState.captures.sortedByDescending { it.capturedAt }
+        } else {
+            galleryState.captures.sortedBy { it.capturedAt }
+        }
+    }
+    val totalSizeBytes = remember(captures) { captures.sumOf { it.fileSize.toLong() } }
+
     LaunchedEffect(Unit) {
         viewModel.loadCaptures()
     }
@@ -83,12 +96,12 @@ fun GalleryScreen(
                 galleryState.isLoading && galleryState.captures.isEmpty() -> {
                     LoadingContent()
                 }
-                galleryState.captures.isEmpty() -> {
-                    EmptyContent()
+                captures.isEmpty() -> {
+                    EmptyContent(onOpenCamera = onOpenCamera)
                 }
                 else -> {
                     CapturesGrid(
-                        captures = galleryState.captures,
+                        captures = captures,
                         onCaptureClick = onCaptureClick,
                         onLoadMore = { viewModel.loadMore() },
                         hasMore = galleryState.hasMore
@@ -115,7 +128,9 @@ private fun LoadingContent() {
 }
 
 @Composable
-private fun EmptyContent() {
+private fun EmptyContent(
+    onOpenCamera: () -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -133,6 +148,15 @@ private fun EmptyContent() {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(onClick = onOpenCamera) {
+            Icon(
+                imageVector = Icons.Default.PhotoCamera,
+                contentDescription = null
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Open Camera")
+        }
     }
 }
 
@@ -171,6 +195,15 @@ private fun CapturesGrid(
                 }
             }
         }
+    }
+}
+
+private fun formatFileSize(bytes: Long): String {
+    return when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
+        bytes < 1024 * 1024 * 1024 -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+        else -> String.format("%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
     }
 }
 

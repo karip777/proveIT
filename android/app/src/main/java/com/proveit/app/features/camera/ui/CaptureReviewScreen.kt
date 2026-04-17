@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -117,6 +118,14 @@ fun CaptureReviewScreen(
                             }
                         }
 
+                        if (state.canShowAttribution) {
+                            AttributionToggleRow(
+                                checked = state.showAttribution,
+                                enabled = !state.isVerifying,
+                                onCheckedChange = viewModel::setShowAttribution
+                            )
+                        }
+
                         Button(
                             onClick = { viewModel.verifyAndPrepareShare() },
                             enabled = !state.isVerifying,
@@ -164,6 +173,39 @@ fun CaptureReviewScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AttributionToggleRow(
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = "Show my name on verification page",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = "You can hide attribution for this capture before sharing it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
     }
 }
 

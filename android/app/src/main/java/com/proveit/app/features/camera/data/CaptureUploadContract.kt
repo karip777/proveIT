@@ -1,7 +1,7 @@
 package com.proveit.app.features.camera.data
 
+import com.google.gson.JsonParser
 import com.proveit.app.core.security.SignedCapture
-import org.json.JSONObject
 
 data class CaptureUploadRequestParts(
     val filePartName: String,
@@ -10,21 +10,32 @@ data class CaptureUploadRequestParts(
     val attestationPayload: String
 )
 
-fun buildCaptureUploadRequestParts(signedCapture: SignedCapture): CaptureUploadRequestParts {
-    return buildCaptureUploadRequestParts(signedCapture, playIntegrityToken = null)
+fun buildCaptureUploadRequestParts(
+    signedCapture: SignedCapture,
+    showAttribution: Boolean? = null
+): CaptureUploadRequestParts {
+    return buildCaptureUploadRequestParts(
+        signedCapture = signedCapture,
+        playIntegrityToken = null,
+        showAttribution = showAttribution
+    )
 }
 
 fun buildCaptureUploadRequestParts(
     signedCapture: SignedCapture,
-    playIntegrityToken: String?
+    playIntegrityToken: String?,
+    showAttribution: Boolean? = null
 ): CaptureUploadRequestParts {
-    val metadataJson = if (playIntegrityToken.isNullOrBlank()) {
-        signedCapture.metadataJson
-    } else {
-        JSONObject(signedCapture.metadataJson)
-            .put("play_integrity_token", playIntegrityToken)
-            .toString()
+    val metadata = JsonParser.parseString(signedCapture.metadataJson).asJsonObject
+
+    if (!playIntegrityToken.isNullOrBlank()) {
+        metadata.addProperty("play_integrity_token", playIntegrityToken)
     }
+    if (showAttribution != null) {
+        metadata.addProperty("show_attribution", showAttribution)
+    }
+
+    val metadataJson = metadata.toString()
 
     return CaptureUploadRequestParts(
         filePartName = "file",

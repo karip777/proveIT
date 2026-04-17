@@ -40,7 +40,8 @@ class CaptureDetailViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             capture = capture,
-                            canDelete = capture.verificationStatus != VerificationStatus.VERIFIED
+                            canDelete = capture.verificationStatus != VerificationStatus.VERIFIED &&
+                                capture.verificationStatus != VerificationStatus.PENDING
                         )
                     }
                 },

@@ -7,6 +7,7 @@ import com.proveit.app.core.models.VerificationStatus
 import com.proveit.app.core.security.CaptureSigningService
 import com.proveit.app.core.share.SharePayload
 import com.proveit.app.core.share.buildVerifyUrl
+import com.proveit.app.features.auth.data.AuthRepository
 import com.proveit.app.features.camera.data.CaptureRepository
 import com.proveit.app.features.camera.data.DraftCapture
 import com.proveit.app.features.camera.data.DraftCaptureStore
@@ -28,7 +29,8 @@ import javax.inject.Inject
 class CaptureReviewViewModel @Inject constructor(
     private val draftCaptureStore: DraftCaptureStore,
     private val captureSigningService: CaptureSigningService,
-    private val captureRepository: CaptureRepository
+    private val captureRepository: CaptureRepository,
+    private val authRepository: AuthRepository
 ) : ViewModel() {
     private val _state = MutableStateFlow(CaptureReviewState())
     val state: StateFlow<CaptureReviewState> = _state.asStateFlow()
@@ -46,10 +48,26 @@ class CaptureReviewViewModel @Inject constructor(
                 error = null
             )
         }
+
+        viewModelScope.launch {
+            authRepository.checkAuthState().onSuccess { user ->
+                _state.update {
+                    it.copy(
+                        canShowAttribution = !user.isAnonymous,
+                        showAttribution = !user.isAnonymous && user.attributionDefault
+                    )
+                }
+            }
+        }
+    }
+
+    fun setShowAttribution(showAttribution: Boolean) {
+        _state.update { it.copy(showAttribution = showAttribution) }
     }
 
     fun verifyAndPrepareShare() {
         val draft = _state.value.draft ?: return
+        val showAttribution = _state.value.showAttribution.takeIf { _state.value.canShowAttribution }
 
         viewModelScope.launch {
             _state.update { it.copy(isVerifying = true, error = null) }
@@ -70,7 +88,10 @@ class CaptureReviewViewModel @Inject constructor(
                 )
 
                 requestVerificationHint(VerificationHintStage.UploadingSecurely)
-                val result = captureRepository.uploadCapture(signedCapture)
+                val result = captureRepository.uploadCapture(
+                    signedCapture = signedCapture,
+                    showAttribution = showAttribution,
+                )
                 result.fold(
                     onSuccess = { response ->
                         if (response.capture.verificationStatus != VerificationStatus.VERIFIED) {
@@ -240,5 +261,7 @@ data class CaptureReviewState(
     val isVerifying: Boolean = false,
     val verificationHint: String? = null,
     val error: String? = null,
-    val pendingShare: SharePayload? = null
+    val pendingShare: SharePayload? = null,
+    val canShowAttribution: Boolean = false,
+    val showAttribution: Boolean = false,
 )

@@ -26,7 +26,10 @@ class CaptureRepository @Inject constructor(
     /**
      * Uploads a signed capture to the server.
      */
-    suspend fun uploadCapture(signedCapture: SignedCapture): Result<CaptureUploadResponse> {
+    suspend fun uploadCapture(
+        signedCapture: SignedCapture,
+        showAttribution: Boolean? = null
+    ): Result<CaptureUploadResponse> {
         return try {
             try {
                 authRepository.ensureDeviceEnrollment()
@@ -43,6 +46,7 @@ class CaptureRepository @Inject constructor(
             val requestParts = buildCaptureUploadRequestParts(
                 signedCapture = signedCapture,
                 playIntegrityToken = playIntegrityToken,
+                showAttribution = showAttribution,
             )
             val imagePart = MultipartBody.Part.createFormData(
                 requestParts.filePartName,

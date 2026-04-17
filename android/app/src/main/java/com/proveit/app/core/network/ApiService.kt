@@ -42,7 +42,12 @@ interface ApiService {
     suspend fun updateProfile(
         @Body request: UpdateProfileRequest
     ): Response<UserEnvelope>
-    
+
+    @POST("report")
+    suspend fun reportContent(
+        @Body request: ReportRequest
+    ): Response<ReportResponse>
+
     @DELETE("users/me")
     suspend fun deleteAccount(): Response<Unit>
     
@@ -97,7 +102,49 @@ data class UpdateProfileRequest(
     @SerializedName("display_name")
     val displayName: String?,
     @SerializedName("avatar_url")
-    val avatarUrl: String?
+    val avatarUrl: String?,
+    val username: String? = null,
+    @SerializedName("attribution_default")
+    val attributionDefault: Boolean? = null
+)
+
+enum class ReportTargetType {
+    @SerializedName("CAPTURE")
+    CAPTURE,
+
+    @SerializedName("PROFILE")
+    PROFILE
+}
+
+enum class ReportReason(val displayName: String) {
+    @SerializedName("INAPPROPRIATE")
+    INAPPROPRIATE("Inappropriate Content"),
+
+    @SerializedName("SPAM")
+    SPAM("Spam"),
+
+    @SerializedName("IMPERSONATION")
+    IMPERSONATION("Impersonation"),
+
+    @SerializedName("COPYRIGHT")
+    COPYRIGHT("Copyright Violation"),
+
+    @SerializedName("OTHER")
+    OTHER("Other"),
+}
+
+data class ReportRequest(
+    @SerializedName("target_type")
+    val targetType: ReportTargetType,
+    @SerializedName("target_id")
+    val targetId: String,
+    val reason: ReportReason,
+    val details: String? = null
+)
+
+data class ReportResponse(
+    val id: String,
+    val status: String
 )
 
 data class UsernameAvailabilityResponse(

@@ -13,6 +13,8 @@ import com.proveit.app.core.models.UserStats
 import com.proveit.app.core.network.ApiService
 import com.proveit.app.core.network.DeviceRegistrationResponse
 import com.proveit.app.core.network.RegisteredDevice
+import com.proveit.app.core.network.ReportRequest
+import com.proveit.app.core.network.ReportResponse
 import com.proveit.app.core.network.SyncProfileRequest
 import com.proveit.app.core.network.SyncProfileResponse
 import com.proveit.app.core.network.SyncedProfile
@@ -276,6 +278,10 @@ private class FakeApiService : ApiService {
 
     override suspend fun updateProfile(request: UpdateProfileRequest): Response<UserEnvelope> {
         return Response.success(UserEnvelope(user))
+    }
+
+    override suspend fun reportContent(request: ReportRequest): Response<ReportResponse> {
+        return Response.success(ReportResponse(id = "report-1", status = "OPEN"))
     }
 
     override suspend fun deleteAccount(): Response<Unit> = Response.success(Unit)

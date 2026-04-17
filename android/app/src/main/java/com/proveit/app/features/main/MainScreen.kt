@@ -42,16 +42,16 @@ fun MainScreen(
     
     val tabs = listOf(
         BottomNavItem(
-            route = Screen.Gallery.route,
-            label = "Gallery",
-            selectedIcon = Icons.Filled.PhotoLibrary,
-            unselectedIcon = Icons.Outlined.PhotoLibrary
-        ),
-        BottomNavItem(
             route = Screen.Camera.route,
             label = "Capture",
             selectedIcon = Icons.Filled.Camera,
             unselectedIcon = Icons.Outlined.Camera
+        ),
+        BottomNavItem(
+            route = Screen.Gallery.route,
+            label = "Gallery",
+            selectedIcon = Icons.Filled.PhotoLibrary,
+            unselectedIcon = Icons.Outlined.PhotoLibrary
         ),
         BottomNavItem(
             route = Screen.Verify.route,
@@ -108,6 +108,11 @@ fun MainScreen(
         ) {
             composable(Screen.Gallery.route) {
                 GalleryScreen(
+                    onOpenCamera = {
+                        navController.navigate(Screen.Camera.route) {
+                            launchSingleTop = true
+                        }
+                    },
                     onCaptureClick = { captureId ->
                         navController.navigate(Screen.CaptureDetail.createRoute(captureId))
                     }

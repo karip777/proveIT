@@ -3,6 +3,9 @@ package com.proveit.app.features.verify
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.proveit.app.core.network.ApiService
+import com.proveit.app.core.network.ReportReason
+import com.proveit.app.core.network.ReportRequest
+import com.proveit.app.core.network.ReportTargetType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +29,74 @@ class VerifyViewModel @Inject constructor(
 
     fun resetToLookup() {
         _state.update { it.copy(screen = VerifyScreenState.Lookup) }
+    }
+
+    fun openReportDialog() {
+        val verification = (_state.value.screen as? VerifyScreenState.Detail)?.verification ?: return
+        _state.update {
+            it.copy(
+                reportDialog = ReportDialogState(
+                    isVisible = true,
+                    targetId = verification.id
+                )
+            )
+        }
+    }
+
+    fun dismissReportDialog() {
+        _state.update { it.copy(reportDialog = ReportDialogState()) }
+    }
+
+    fun updateReportReason(reason: ReportReason) {
+        _state.update {
+            it.copy(reportDialog = it.reportDialog.copy(reason = reason))
+        }
+    }
+
+    fun updateReportDetails(details: String) {
+        _state.update {
+            it.copy(reportDialog = it.reportDialog.copy(details = details))
+        }
+    }
+
+    fun submitReport() {
+        val dialog = _state.value.reportDialog
+        if (!dialog.isVisible || dialog.targetId.isBlank() || dialog.isSubmitting) return
+
+        viewModelScope.launch {
+            _state.update {
+                it.copy(reportDialog = it.reportDialog.copy(isSubmitting = true, error = null))
+            }
+
+            val response = try {
+                apiService.reportContent(
+                    ReportRequest(
+                        targetType = ReportTargetType.CAPTURE,
+                        targetId = dialog.targetId,
+                        reason = dialog.reason,
+                        details = dialog.details.trim().ifBlank { null }
+                    )
+                )
+            } catch (_: Exception) {
+                null
+            }
+
+            _state.update {
+                it.copy(
+                    reportDialog = when {
+                        response?.isSuccessful == true -> {
+                            it.reportDialog.copy(isSubmitting = false, isSubmitted = true, error = null)
+                        }
+                        else -> {
+                            it.reportDialog.copy(
+                                isSubmitting = false,
+                                error = "We couldn't submit your report. Please try again."
+                            )
+                        }
+                    }
+                )
+            }
+        }
     }
 
     fun submit() {
@@ -107,7 +178,18 @@ class VerifyViewModel @Inject constructor(
 data class VerifyUiState(
     val query: String = "",
     val isLoading: Boolean = false,
-    val screen: VerifyScreenState = VerifyScreenState.Lookup
+    val screen: VerifyScreenState = VerifyScreenState.Lookup,
+    val reportDialog: ReportDialogState = ReportDialogState()
+)
+
+data class ReportDialogState(
+    val isVisible: Boolean = false,
+    val targetId: String = "",
+    val reason: ReportReason = ReportReason.INAPPROPRIATE,
+    val details: String = "",
+    val isSubmitting: Boolean = false,
+    val isSubmitted: Boolean = false,
+    val error: String? = null
 )
 
 sealed interface VerifyScreenState {

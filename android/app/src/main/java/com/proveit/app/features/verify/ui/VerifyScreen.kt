@@ -16,11 +16,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,12 +30,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,7 +67,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import com.proveit.app.core.network.ReportReason
 import com.proveit.app.features.verify.PublicVerification
+import com.proveit.app.features.verify.ReportDialogState
 import com.proveit.app.features.verify.VerifyScreenState
 import com.proveit.app.features.verify.VerifyViewModel
 import java.text.DecimalFormat
@@ -112,9 +121,20 @@ fun VerifyScreen(
                 onBack = viewModel::resetToLookup,
                 onOpenUrl = { url ->
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                }
+                },
+                onReport = viewModel::openReportDialog
             )
         }
+    }
+
+    if (state.reportDialog.isVisible) {
+        ReportCaptureDialog(
+            state = state.reportDialog,
+            onDismiss = viewModel::dismissReportDialog,
+            onReasonChange = viewModel::updateReportReason,
+            onDetailsChange = viewModel::updateReportDetails,
+            onSubmit = viewModel::submitReport
+        )
     }
 }
 
@@ -180,9 +200,9 @@ private fun VerifyLookupPage(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(20.dp))
-            Row(
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                horizontalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 VerifyTrustLabel("HARDWARE-SIGNED")
@@ -265,7 +285,8 @@ private fun VerifyNotFoundPage(
 private fun VerifyDetailPage(
     verification: PublicVerification,
     onBack: () -> Unit,
-    onOpenUrl: (String) -> Unit
+    onOpenUrl: (String) -> Unit,
+    onReport: () -> Unit
 ) {
     val backInteractionSource = remember { MutableInteractionSource() }
 
@@ -440,9 +461,124 @@ private fun VerifyDetailPage(
                         )
                     }
                 }
+
+                TextButton(
+                    onClick = onReport,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text(
+                        text = "\uD83D\uDEA9 Report this content",
+                        color = VerifyHint,
+                        fontSize = 12.sp
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun ReportCaptureDialog(
+    state: ReportDialogState,
+    onDismiss: () -> Unit,
+    onReasonChange: (ReportReason) -> Unit,
+    onDetailsChange: (String) -> Unit,
+    onSubmit: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = {
+            if (!state.isSubmitting) {
+                onDismiss()
+            }
+        },
+        title = {
+            Text(if (state.isSubmitted) "Report Submitted" else "Report Capture")
+        },
+        text = {
+            if (state.isSubmitted) {
+                Text("Thank you. We'll review this report and take appropriate action.")
+            } else {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ReportReason.entries.forEach { reason ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = state.reason == reason,
+                                    onClick = { onReasonChange(reason) }
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = reason.displayName,
+                                color = Color.White,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = if (state.reason == reason) "Selected" else "",
+                                color = VerifyAccent,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    TextField(
+                        value = state.details,
+                        onValueChange = onDetailsChange,
+                        minLines = 3,
+                        maxLines = 5,
+                        label = { Text("Details (optional)") },
+                        placeholder = { Text("Describe the issue...") }
+                    )
+
+                    state.error?.let {
+                        Text(
+                            text = it,
+                            color = Color(0xFFEF4444),
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (state.isSubmitted) {
+                TextButton(onClick = onDismiss) {
+                    Text("Done")
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onSubmit,
+                    enabled = !state.isSubmitting
+                ) {
+                    if (state.isSubmitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("Submit Report")
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (!state.isSubmitted) {
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = !state.isSubmitting
+                ) {
+                    Text("Cancel")
+                }
+            }
+        }
+    )
 }
 
 @Composable
