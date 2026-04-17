@@ -19,6 +19,8 @@ Notes:
 - Keep `ios-dev-up.sh` running while testing.
 - The script starts the HTTPS backend, opens the Cloudflare tunnel, and writes `ios/ProveIT IOS/Secrets.xcconfig`.
 - The script uses backend port `3000` and prints the Cloudflare public/API URLs in a boxed highlight for easier scanning.
+- The Cloudflare tunnel tries QUIC first and automatically falls back to HTTP/2 if the network makes QUIC unstable or unreachable. If the script reports a tunnel fallback after the app is already running, rerun the app so it picks up the new quick-tunnel URL.
+- If the backend is serving but `/health` stays degraded because Postgres or Supabase is unreachable, `./scripts/ios-dev-up.sh --allow-degraded` will still open the tunnel and write the debug API override. Use it only for flows that do not depend on live backend database/Supabase access.
 - The iOS app only honors the generated `API_BASE_URL` override in Debug builds; Release/App Store builds use the production API.
 - Shared verify links still resolve at `https://proveit-app.com/verify/{id}`.
 - Real App Attest validation requires a physical iPhone.

@@ -95,6 +95,12 @@ Optional signing overrides:
 ./scripts/ios-dev-up.sh --team-id YOURTEAMID --bundle-id com.yourname.proveit.dev
 ```
 
+If the backend can start locally but `/health` stays degraded because Postgres or Supabase is unreachable, you can force the tunnel/config portion of the flow to continue:
+
+```bash
+./scripts/ios-dev-up.sh --allow-degraded
+```
+
 By default the iOS app target uses the shared bundle identifier `ltd.proveitapp.ios`, defined in `ios/ProveIT IOS/Config.xcconfig`, for both Debug and Release. If your local signing setup needs a personal development bundle ID, create `ios/ProveIT IOS/Secrets.xcconfig` from `Secrets.xcconfig.example` and set `PROVEIT_BUNDLE_IDENTIFIER` and, if needed, `PROVEIT_DEVELOPMENT_TEAM` there. `Secrets.xcconfig` is git-ignored; leave it unset for archives you intend to distribute with the shared App Store bundle ID.
 
 The repo also owns the App Attest entitlement defaults so local device testing does not require extra Xcode capability churn:
@@ -128,6 +134,8 @@ What the wrapper does:
 6. Keeps the backend and tunnel running until you press `Ctrl-C`
 
 This flow hard-fails on insecure URLs because physical-device iOS development requires an HTTPS backend path. The script will not write an insecure `API_BASE_URL`.
+The tunnel tries QUIC first and automatically falls back to HTTP/2 if the current network makes QUIC unstable or unreachable. Because Cloudflare quick tunnels get a new public URL after a restart, rerun the app if the script reports a tunnel protocol fallback after you already launched it.
+With `--allow-degraded`, the script also accepts a `503` health response so you can keep testing flows that do not depend on live backend database/Supabase access. Use that mode only when the backend is serving but unhealthy.
 The iOS app only honors the generated `API_BASE_URL` override in Debug builds; Release/App Store builds use the production API at [proveit-app.com](https://proveit-app.com).
 Shared verify links still resolve at [proveit-app.com](https://proveit-app.com), even while the app talks to the temporary tunnel-backed API.
 
