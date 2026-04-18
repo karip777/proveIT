@@ -327,6 +327,10 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       author_username: authorUsername,
       latitude: lat,
       longitude: lng,
+      depth_capability: capture.depthCapability ?? null,
+      screen_detected: capture.screenDetected ?? null,
+      moire_score: capture.moireScore ?? null,
+      moire_detected: capture.moireDetected ?? null,
       c2pa: capture.c2paEnabled ? {
         enabled: true,
         claim_generator: capture.c2paClaimGenerator,
@@ -418,6 +422,7 @@ function renderVerificationPage(data: VerificationPageData): string {
     ? `Cryptographically verified ${mediaType.toLowerCase()}`
     : `${mediaType} failed verification checks`;
   const mediaAltText = data.isVerified ? 'Verified capture' : 'Capture that did not pass verification';
+  const proofWatermarkCode = data.wordCode.replace(/·/g, '.');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -458,6 +463,51 @@ function renderVerificationPage(data: VerificationPageData): string {
       display: block;
       max-height: 400px;
       object-fit: contain;
+    }
+    .proof-watermark {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      max-width: calc(100% - 24px);
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+    }
+    .proof-watermark-icon {
+      width: 28px;
+      height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .proof-watermark-icon svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .proof-watermark-copy {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .proof-watermark-code {
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.2;
+      word-break: break-word;
+    }
+    .proof-watermark-url {
+      color: rgba(255, 255, 255, 0.72);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
     }
     .status-badge {
       display: inline-flex;
@@ -682,6 +732,22 @@ function renderVerificationPage(data: VerificationPageData): string {
           ? `<video controls><source src="${escapeHtml(data.fileUrl)}" type="video/quicktime"><source src="${escapeHtml(data.fileUrl)}" type="video/mp4">Your browser does not support video.</video>`
           : `<img src="${escapeHtml(data.fileUrl)}" alt="${escapeHtml(mediaAltText)}" />`
         }
+        ${data.isVerified ? `
+        <div class="proof-watermark">
+          <span class="proof-watermark-icon" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="32" height="32" rx="7" fill="#F7BA24"/>
+              <path d="M11 7.5H23.5" stroke="#050505" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M9.5 11.3H22.7" stroke="#050505" stroke-width="2.8" stroke-linecap="round"/>
+              <rect x="7.2" y="11.8" width="17.2" height="13.4" rx="2.8" stroke="#050505" stroke-width="2.8"/>
+              <path d="M12.2 18.1L15.1 21L20.6 15.2" stroke="#050505" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="proof-watermark-copy">
+            <span class="proof-watermark-code">${escapeHtml(proofWatermarkCode)}</span>
+            <span class="proof-watermark-url">proveit-app.com</span>
+          </span>
+        </div>` : ''}
       </div>
 
       <div class="info">

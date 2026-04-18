@@ -43,6 +43,14 @@ data class PublicVerification(
     val authorUsername: String?,
     val latitude: Double?,
     val longitude: Double?,
+    @SerializedName("depth_capability")
+    val depthCapability: String? = null,
+    @SerializedName("screen_detected")
+    val screenDetected: Boolean? = null,
+    @SerializedName("moire_score")
+    val moireScore: Double? = null,
+    @SerializedName("moire_detected")
+    val moireDetected: Boolean? = null,
     val c2pa: PublicC2paInfo,
     val blockchain: PublicBlockchainInfo,
     @SerializedName("verification_checks")
@@ -61,6 +69,31 @@ data class PublicVerification(
         } else {
             "$mediaTypeLabel failed verification checks"
         }
+
+    val mediaWarningTitle: String?
+        get() = when {
+            screenDetected == true -> "Screen detected - this may be a ${if (isVideo) "recording" else "photo"} of a display"
+            moireDetected == true -> "Moire pattern detected - this may be a ${if (isVideo) "recording" else "photo"} of a screen"
+            else -> null
+        }
+
+    val mediaWarningNote: String?
+        get() = when {
+            screenDetected == true && !depthCapability.isNullOrBlank() && depthCapability != "none" ->
+                "Depth analysis indicates a flat surface at uniform distance, consistent with a screen or monitor."
+            screenDetected == true && moireDetected == true ->
+                "Frequency analysis found repeating interference patterns consistent with capturing a display."
+            screenDetected == true ->
+                "Analysis indicates this may have been captured from a screen or monitor."
+            moireDetected == true ->
+                "Frequency analysis found repeating interference patterns consistent with capturing a display."
+            else -> null
+        }
+
+    val naturalSceneDepthLabel: String?
+        get() = depthCapability
+            ?.takeIf { it.isNotBlank() && it != "none" && screenDetected != true }
+            ?.let { "Natural scene ($it)" }
 }
 
 data class PublicC2paInfo(

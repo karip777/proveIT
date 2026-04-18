@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -40,7 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -339,6 +343,18 @@ private fun VerifyDetailPage(
                     }
                 }
 
+                verification.mediaWarningTitle?.let { title ->
+                    verification.mediaWarningNote?.let { note ->
+                        Spacer(modifier = Modifier.height(16.dp))
+                        VerifyWarningCard(title = title, note = note)
+                    }
+                }
+
+                verification.naturalSceneDepthLabel?.let { depthLabel ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    VerifyBadgeRow("Scene depth", depthLabel)
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "SHA-256: ${verification.fileHash}",
@@ -612,11 +628,12 @@ private fun VerifyTrustLabel(label: String) {
 
 @Composable
 private fun VerifyMedia(verification: PublicVerification) {
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color.Black)
     ) {
+        val mediaWidthDp = maxWidth
         if (verification.isVideo) {
             AndroidView(
                 factory = { context ->
@@ -640,6 +657,16 @@ private fun VerifyMedia(verification: PublicVerification) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(320.dp)
+            )
+        }
+
+        if (verification.displayVerified) {
+            VerifyProofWatermark(
+                wordCode = verification.wordCode,
+                mediaWidthDp = mediaWidthDp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding((mediaWidthDp * 0.02f).coerceAtLeast(8.dp))
             )
         }
     }
@@ -686,6 +713,152 @@ private fun VerifyDetailRow(label: String, value: String) {
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.End
+        )
+    }
+}
+
+@Composable
+private fun VerifyBadgeRow(label: String, badgeText: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(text = label, color = VerifySoftMuted, fontSize = 13.sp)
+        Text(
+            text = "✅ $badgeText",
+            color = VerifyMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .background(VerifyCardBorder, RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+private fun VerifyWarningCard(title: String, note: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF1A1708), RoundedCornerShape(10.dp))
+            .border(1.dp, Color(0x4FEAB308), RoundedCornerShape(10.dp))
+            .padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(text = "⚠", fontSize = 18.sp)
+        Column {
+            Text(
+                text = title,
+                color = Color(0xFFEAB308),
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = note,
+                color = VerifyMuted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerifyProofWatermark(wordCode: String, mediaWidthDp: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    val baseFontSp = (mediaWidthDp.value * 0.028f).coerceAtLeast(9f)
+    val badgePadHDp = mediaWidthDp * 0.0168f
+    val badgePadVDp = mediaWidthDp * 0.0126f
+    val lineGapDp = mediaWidthDp * 0.0042f
+    val iconSizeDp = mediaWidthDp * 0.056f
+    val iconSpaceDp = mediaWidthDp * 0.0672f
+    val badgeRadiusDp = (mediaWidthDp.value / 50f).coerceAtLeast(8f).dp
+    val proofCode = wordCode.replace('·', '.')
+
+    Row(
+        modifier = modifier
+            .background(Color(0x8C000000), RoundedCornerShape(badgeRadiusDp))
+            .padding(horizontal = badgePadHDp, vertical = badgePadVDp),
+        horizontalArrangement = Arrangement.spacedBy((iconSpaceDp - iconSizeDp).coerceAtLeast(3.dp)),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        VerifyProofIcon(
+            modifier = Modifier
+                .size(iconSizeDp)
+        )
+
+        Column {
+            Text(
+                text = proofCode,
+                color = Color.White,
+                fontSize = baseFontSp.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(lineGapDp))
+            Text(
+                text = "proveit-app.com",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = (baseFontSp * 0.75f).sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerifyProofIcon(modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        drawRoundRect(
+            color = VerifyAccent,
+            cornerRadius = CornerRadius(size.minDimension * 0.22f, size.minDimension * 0.22f)
+        )
+
+        val stroke = size.minDimension * 0.11f
+        val black = Color(0xFF050505)
+        val pad = size.minDimension * 0.17f
+        val left = pad
+        val top = size.minDimension * 0.34f
+        val right = size.width - pad
+        val bottom = size.height - pad
+        val radius = size.minDimension * 0.12f
+
+        repeat(2) { index ->
+            val y = size.minDimension * (0.12f + index * 0.11f)
+            drawLine(
+                color = black,
+                start = Offset(size.minDimension * 0.34f, y),
+                end = Offset(size.width - size.minDimension * 0.14f, y),
+                strokeWidth = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        }
+
+        drawRoundRect(
+            color = black,
+            topLeft = Offset(left, top),
+            size = androidx.compose.ui.geometry.Size(right - left, bottom - top),
+            cornerRadius = CornerRadius(radius, radius),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+        )
+
+        val checkPath = Path().apply {
+            val checkScale = size.minDimension * 0.16f
+            val cx = size.width * 0.53f
+            val cy = size.height * 0.58f
+            moveTo(cx - checkScale * 1.2f, cy)
+            lineTo(cx - checkScale * 0.3f, cy + checkScale)
+            lineTo(cx + checkScale * 1.2f, cy - checkScale * 0.85f)
+        }
+        drawPath(
+            path = checkPath,
+            color = black,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
         )
     }
 }

@@ -26,6 +26,10 @@ function mockCapture(overrides: Record<string, unknown> = {}) {
     hiddenAt: null,
     latitude: 40.71,
     longitude: -74.00,
+    depthCapability: null,
+    screenDetected: null,
+    moireScore: null,
+    moireDetected: null,
     c2paEnabled: false,
     c2paManifestHash: null,
     c2paClaimGenerator: null,
@@ -177,6 +181,25 @@ describe('GET /api/v1/verify/:id', () => {
     expect(res.body.verification_checks[0].passed).toBe(true);
   });
 
+  it('exposes scene analysis fields for public verification clients', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        depthCapability: 'lidar',
+        screenDetected: false,
+        moireScore: 0.12,
+        moireDetected: false,
+      })
+    );
+
+    const res = await request(app).get(`/api/v1/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.depth_capability).toBe('lidar');
+    expect(res.body.screen_detected).toBe(false);
+    expect(res.body.moire_score).toBe(0.12);
+    expect(res.body.moire_detected).toBe(false);
+  });
+
   it('derives trust tier from verification checks', async () => {
     prismaMock.capture.findUnique.mockResolvedValue(
       mockCapture({
@@ -227,6 +250,16 @@ describe('GET /verify/:id', () => {
     expect(res.text).toContain('Content Credentials (C2PA)');
     expect(res.text).toContain('This video contains an embedded C2PA manifest');
     expect(res.text).toContain('<video controls>');
+  });
+
+  it('renders a public proof watermark overlay for verified captures', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(mockCapture());
+
+    const res = await request(publicApp).get(`/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('proof-watermark');
+    expect(res.text).toContain('proveit-app.com');
   });
 
   it('renders failed captures with not-verified metadata and copy', async () => {

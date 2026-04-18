@@ -57,13 +57,6 @@ struct PublicVerification: Codable, Equatable {
             .appendingPathComponent(authorUsername)
     }
 
-    var downloadURL: URL? {
-        guard verified else { return nil }
-        return URL(string: AppConfiguration.appBaseURL)?
-            .appendingPathComponent("download")
-            .appendingPathComponent(id)
-    }
-
     var mediaWarningTitle: String? {
         if screenDetected == true {
             return "Screen detected - this may be a \(isVideo ? "recording" : "photo") of a display"
