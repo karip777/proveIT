@@ -97,13 +97,19 @@ export function sharedStyles(): string {
       box-shadow: 0 4px 14px var(--brand-shadow);
     }
     .nav-logo span:not(.nav-mark) { color: var(--brand); }
-    .nav-links { display: flex; gap: 20px; align-items: center; }
+    .nav-links {
+      display: flex;
+      gap: 20px;
+      align-items: center;
+      flex: 0 0 auto;
+    }
     .nav-links a {
       font-size: 13px;
       color: #a3a3a3;
       font-weight: 500;
       text-decoration: none;
       transition: color 0.15s;
+      white-space: nowrap;
     }
     .nav-links a:hover { color: #fff; text-decoration: none; }
     .nav-links .nav-cta {
@@ -115,6 +121,47 @@ export function sharedStyles(): string {
       font-size: 13px;
     }
     .nav-links .nav-cta:hover { background: var(--brand-hover); }
+
+    @media (max-width: 520px) {
+      .nav {
+        padding: 0 12px;
+      }
+      .nav-inner {
+        gap: 10px;
+        height: 58px;
+      }
+      .nav-logo {
+        gap: 6px;
+        font-size: 15px;
+        letter-spacing: -0.25px;
+        flex: 0 1 auto;
+        min-width: 0;
+      }
+      .nav-mark {
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+        font-size: 13px;
+        flex-shrink: 0;
+      }
+      .nav-links {
+        gap: 8px;
+        justify-content: flex-end;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      .nav-links a {
+        font-size: 10px;
+        letter-spacing: -0.1px;
+        flex: 0 0 auto;
+        line-height: 1;
+      }
+      .nav-links .nav-cta {
+        padding: 5px 10px;
+        font-size: 11px;
+        border-radius: 9px;
+      }
+    }
 
     /* Footer */
     .site-footer {

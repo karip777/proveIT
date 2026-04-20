@@ -88,6 +88,25 @@ export async function getDisplayUrls(paths: string[], expiresIn = 7200): Promise
 }
 
 /**
+ * Download a private file into memory.
+ */
+export async function downloadFile(path: string): Promise<{ buffer: Buffer; contentType?: string }> {
+  const { data, error } = await supabaseAdmin.storage
+    .from(BUCKET)
+    .download(path);
+
+  if (error || !data) {
+    throw new Error(`Failed to download file: ${error?.message ?? 'missing blob'}`);
+  }
+
+  const arrayBuffer = await data.arrayBuffer();
+  return {
+    buffer: Buffer.from(arrayBuffer),
+    contentType: data.type || undefined,
+  };
+}
+
+/**
  * Generate a signed URL for private file access.
  * Pass `download` to set Content-Disposition: attachment (string = custom filename).
  */

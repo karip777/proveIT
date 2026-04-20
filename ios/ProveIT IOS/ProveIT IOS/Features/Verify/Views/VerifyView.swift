@@ -12,12 +12,16 @@ struct VerifyView: View {
     private let fieldColor = Color(red: 23.0 / 255.0, green: 23.0 / 255.0, blue: 23.0 / 255.0)
     private let borderColor = Color(red: 51.0 / 255.0, green: 51.0 / 255.0, blue: 51.0 / 255.0)
     private let cardBorderColor = Color(red: 38.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0)
-    private let accentColor = Color(red: 34.0 / 255.0, green: 197.0 / 255.0, blue: 94.0 / 255.0)
+    private let accentColor = Color(red: 247.0 / 255.0, green: 186.0 / 255.0, blue: 36.0 / 255.0)
+    private let accentHoverColor = Color(red: 229.0 / 255.0, green: 168.0 / 255.0, blue: 15.0 / 255.0)
+    private let accentSoftColor = Color(red: 247.0 / 255.0, green: 186.0 / 255.0, blue: 36.0 / 255.0, opacity: 0.14)
+    private let accentBorderColor = Color(red: 247.0 / 255.0, green: 186.0 / 255.0, blue: 36.0 / 255.0, opacity: 0.32)
     private let subtitleColor = Color(red: 163.0 / 255.0, green: 163.0 / 255.0, blue: 163.0 / 255.0)
     private let mutedColor = Color(red: 115.0 / 255.0, green: 115.0 / 255.0, blue: 115.0 / 255.0)
     private let hintColor = Color(red: 82.0 / 255.0, green: 82.0 / 255.0, blue: 82.0 / 255.0)
-    private let buttonTextColor = Color(red: 4.0 / 255.0, green: 19.0 / 255.0, blue: 5.0 / 255.0)
+    private let buttonTextColor = Color(red: 5.0 / 255.0, green: 5.0 / 255.0, blue: 5.0 / 255.0)
     private let blueColor = Color(red: 59.0 / 255.0, green: 130.0 / 255.0, blue: 246.0 / 255.0)
+    private let warningColor = Color(red: 234.0 / 255.0, green: 179.0 / 255.0, blue: 8.0 / 255.0)
 
     var body: some View {
         Group {
@@ -33,6 +37,11 @@ struct VerifyView: View {
         .background(backgroundColor.ignoresSafeArea())
         .onAppear {
             scheduleSearchFocusIfNeeded()
+        }
+        .task {
+            #if DEBUG
+            await viewModel.applyDebugLaunchArgumentsIfNeeded()
+            #endif
         }
         .onChange(of: appState.selectedTab) { _, tab in
             if tab == .verify {
@@ -71,7 +80,7 @@ struct VerifyView: View {
                 Spacer(minLength: 20)
                 heroSubtitle
                 Spacer(minLength: 28)
-                verifyForm()
+                verifyForm(placeholder: "Enter word code, hash, or verification link...")
                 Spacer(minLength: 12)
                 hintText
                 Spacer(minLength: 20)
@@ -130,7 +139,7 @@ struct VerifyView: View {
 
                 Spacer(minLength: 24)
 
-                verifyForm()
+                verifyForm(placeholder: "Enter word code, hash, or verification link...")
 
                 Spacer(minLength: 40)
             }
@@ -147,17 +156,6 @@ struct VerifyView: View {
     private func verificationDetailPage(_ verification: PublicVerification) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Button {
-                    viewModel.resetToLookup()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
-                    }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
-                }
-
                 VStack(spacing: 0) {
                     mediaView(for: verification)
 
@@ -176,7 +174,9 @@ struct VerifyView: View {
                             .padding(.top, 4)
 
                         VStack(spacing: 10) {
-                            if let capturedBy = verification.capturedBy {
+                            if let capturedBy = verification.capturedBy, let authorURL = verification.authorURL {
+                                detailLinkRow("Captured by", capturedBy, authorURL, tint: accentColor)
+                            } else if let capturedBy = verification.capturedBy {
                                 detailRow("Captured by", capturedBy)
                             }
                             detailRow("Captured", formattedDate(verification.capturedAt))
@@ -188,22 +188,35 @@ struct VerifyView: View {
                             }
                         }
                         .padding(.top, 16)
-                        .padding(.top, 16)
                         .overlay(alignment: .top) {
                             Rectangle()
                                 .fill(cardBorderColor)
                                 .frame(height: 1)
                         }
 
+                        if let title = verification.mediaWarningTitle,
+                           let note = verification.mediaWarningNote {
+                            screenWarningSection(title: title, note: note)
+                                .padding(.top, 16)
+                        }
+
+                        if let sceneDepthLabel = verification.naturalSceneDepthLabel {
+                            detailBadgeRow("Scene depth", sceneDepthLabel)
+                                .padding(.top, 8)
+                                .padding(.bottom, 8)
+                        }
+
                         VStack(alignment: .leading, spacing: 6) {
                             Text("SHA-256: \(verification.fileHash)")
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(size: 10, design: .monospaced))
                                 .foregroundStyle(subtitleColor)
+                                .lineSpacing(1)
                                 .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.top, 12)
+                        .padding(.top, 10)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 6)
                         .background(backgroundColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -240,6 +253,20 @@ struct VerifyView: View {
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
+        .overlay(alignment: .topLeading) {
+            Button {
+                viewModel.resetToLookup()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left")
+                    Text("Back")
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+            }
+            .padding(.leading, 24)
+            .padding(.top, 8)
+        }
     }
 
     private var shieldIcon: some View {
@@ -248,8 +275,8 @@ struct VerifyView: View {
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color(red: 34.0 / 255.0, green: 197.0 / 255.0, blue: 94.0 / 255.0),
-                            Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0),
+                            accentColor,
+                            accentHoverColor,
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -257,8 +284,9 @@ struct VerifyView: View {
                 )
                 .frame(width: 72, height: 72)
 
-            Text("🛡")
-                .font(.system(size: 34))
+            Image(systemName: "checkmark")
+                .font(.system(size: 30, weight: .black))
+                .foregroundStyle(buttonTextColor)
         }
     }
 
@@ -292,20 +320,26 @@ struct VerifyView: View {
     }
 
     private var trustBar: some View {
-        HStack(spacing: 18) {
-            trustLabel("HARDWARE-SIGNED")
-            trustLabel("SERVER-VERIFIED")
-            trustLabel("BLOCKCHAIN-SEALED")
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 140), spacing: 12)],
+            alignment: .center,
+            spacing: 10
+        ) {
+            trustLabel("Hardware-signed")
+            trustLabel("Server-verified")
+            trustLabel("Blockchain-sealed")
         }
-        .frame(maxWidth: .infinity)
-        .minimumScaleFactor(0.85)
-        .lineLimit(1)
+        .frame(maxWidth: 520)
     }
 
-    private func verifyForm() -> some View {
+    private func verifyForm(placeholder: String) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: 0) {
-                TextField("", text: $viewModel.query)
+                TextField(
+                    "",
+                    text: $viewModel.query,
+                    prompt: Text(placeholder).foregroundStyle(hintColor)
+                )
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
                     .foregroundStyle(.white)
@@ -379,7 +413,10 @@ struct VerifyView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .tracking(1.2)
                 .foregroundStyle(hintColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.95)
         }
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     @ViewBuilder
@@ -392,11 +429,29 @@ struct VerifyView: View {
                 VideoPlayer(player: AVPlayer(url: url))
                     .frame(maxWidth: .infinity)
                     .frame(height: 320)
+                    .overlay(alignment: .bottomTrailing) {
+                        if verification.displayVerified {
+                            GeometryReader { proxy in
+                                proofWatermark(for: verification, mediaWidth: proxy.size.width)
+                                    .padding(proxy.size.width * 0.02)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                            }
+                        }
+                    }
             } else {
                 CachedAsyncImage(url: URL(string: verification.fileUrl)) { image in
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fit)
+                        .overlay(alignment: .bottomTrailing) {
+                            if verification.displayVerified {
+                                GeometryReader { proxy in
+                                    proofWatermark(for: verification, mediaWidth: proxy.size.width)
+                                        .padding(proxy.size.width * 0.02)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                                }
+                            }
+                        }
                 } placeholder: {
                     ProgressView().tint(.white)
                 }
@@ -440,6 +495,83 @@ struct VerifyView: View {
         }
     }
 
+    private func detailBadgeRow(_ label: String, _ badgeText: String) -> some View {
+        HStack(alignment: .top) {
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundStyle(mutedColor)
+
+            Spacer(minLength: 12)
+
+            Text("✅ \(badgeText)")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(subtitleColor)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(cardBorderColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+    }
+
+    private func proofWatermark(for verification: PublicVerification, mediaWidth: CGFloat) -> some View {
+        let baseFontSize = mediaWidth * 0.028
+        let badgePadH = baseFontSize * 0.6
+        let badgePadV = baseFontSize * 0.45
+        let lineGap = baseFontSize * 0.15
+        let iconSize = baseFontSize * 2.0
+        let iconSpace = baseFontSize * 2.4
+        let cornerRadius = 8 * (mediaWidth / 400)
+        let proofCode = verification.wordCode.replacingOccurrences(of: "·", with: ".")
+
+        return HStack(spacing: max(iconSpace - iconSize, baseFontSize * 0.35)) {
+            Image("AppIconImage")
+                .resizable()
+                .interpolation(.high)
+                .frame(width: iconSize, height: iconSize)
+                .clipShape(RoundedRectangle(cornerRadius: iconSize * 0.22, style: .continuous))
+
+            VStack(alignment: .leading, spacing: lineGap) {
+                Text(proofCode)
+                    .font(.system(size: baseFontSize, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+
+                Text("proveit-app.com")
+                    .font(.system(size: baseFontSize * 0.75, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, badgePadH)
+        .padding(.vertical, badgePadV)
+        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+
+    private func screenWarningSection(title: String, note: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("⚠")
+                .font(.system(size: 18))
+                .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(warningColor)
+                    .lineSpacing(4)
+
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(subtitleColor)
+                    .lineSpacing(3)
+            }
+        }
+        .padding(14)
+        .background(Color(red: 26.0 / 255.0, green: 23.0 / 255.0, blue: 8.0 / 255.0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(warningColor.opacity(0.31), lineWidth: 1)
+        )
+    }
+
     private func c2paSection(_ verification: PublicVerification) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -463,10 +595,10 @@ struct VerifyView: View {
                 .lineSpacing(3)
         }
         .padding(14)
-        .background(Color(red: 12.0 / 255.0, green: 26.0 / 255.0, blue: 18.0 / 255.0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(accentSoftColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(accentColor.opacity(0.18), lineWidth: 1)
+                .stroke(accentBorderColor, lineWidth: 1)
         )
     }
 
@@ -483,13 +615,17 @@ struct VerifyView: View {
                 }
 
                 if let explorerUrl = verification.blockchain.explorerUrl, let url = URL(string: explorerUrl) {
-                    detailLinkRow("Transaction", "\(txHash.prefix(10))...\(txHash.suffix(8))", url, tint: blueColor)
+                    detailLinkRow("Transaction", "\(txHash.prefix(10))...\(txHash.suffix(8))", url, tint: blueColor, monospace: true)
                 } else {
                     detailRow("Transaction", "\(txHash.prefix(10))...\(txHash.suffix(8))")
                 }
 
                 if let blockNumber = verification.blockchain.blockNumber {
-                    detailRow("Block", "#\(blockNumber.formatted())")
+                    if let blockUrl = verification.blockchain.blockExplorerURL {
+                        detailLinkRow("Block", "#\(blockNumber.formatted())", blockUrl, tint: blueColor, monospace: false)
+                    } else {
+                        detailRow("Block", "#\(blockNumber.formatted())")
+                    }
                 }
 
                 detailRow("Network", verification.blockchain.networkLabel)
@@ -533,7 +669,7 @@ struct VerifyView: View {
         }
     }
 
-    private func detailLinkRow(_ label: String, _ value: String, _ url: URL, tint: Color) -> some View {
+    private func detailLinkRow(_ label: String, _ value: String, _ url: URL, tint: Color, monospace: Bool = false) -> some View {
         HStack(alignment: .top) {
             Text(label)
                 .font(.system(size: 13))
@@ -545,10 +681,11 @@ struct VerifyView: View {
                 openURL(url)
             } label: {
                 Text(value)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .font(.system(size: 13, weight: .medium, design: monospace ? .monospaced : .default))
                     .foregroundStyle(tint)
                     .multilineTextAlignment(.trailing)
             }
+            .buttonStyle(.plain)
         }
     }
 

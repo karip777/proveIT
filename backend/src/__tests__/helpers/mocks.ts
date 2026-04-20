@@ -117,6 +117,10 @@ export { mockVerifyToken, mockGetUserProfile, mockUpsertUserProfile };
 
 // ── Storage mock ─────────────────────────────────────────────────
 jest.mock('../../lib/storage', () => ({
+  downloadFile: jest.fn().mockResolvedValue({
+    buffer: Buffer.from('test-image'),
+    contentType: 'image/heic',
+  }),
   getDisplayUrl: jest.fn().mockResolvedValue('https://cdn.example.com/test.jpg'),
   getDisplayUrls: jest.fn().mockResolvedValue([]),
   getSignedUrl: jest.fn().mockResolvedValue('https://cdn.example.com/signed/test.jpg'),

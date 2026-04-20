@@ -14,6 +14,9 @@ final class VerifyViewModel: ObservableObject {
     @Published private(set) var screenState: ScreenState = .lookup
 
     private let apiClient = APIClient.shared
+    #if DEBUG
+    private var didApplyDebugLaunchArguments = false
+    #endif
 
     func submit() async {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -50,4 +53,31 @@ final class VerifyViewModel: ObservableObject {
     func resetToLookup() {
         screenState = .lookup
     }
+
+    #if DEBUG
+    func applyDebugLaunchArgumentsIfNeeded() async {
+        guard !didApplyDebugLaunchArguments else { return }
+        didApplyDebugLaunchArguments = true
+
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flagIndex = arguments.firstIndex(of: "-proveitVerifyQuery"),
+              let rawQuery = arguments[safe: flagIndex + 1] else {
+            return
+        }
+
+        query = rawQuery
+
+        if arguments.contains("-proveitVerifyAutoSubmit") {
+            await submit()
+        }
+    }
+    #endif
 }
+
+#if DEBUG
+private extension Array {
+    subscript(safe index: Index) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}
+#endif
