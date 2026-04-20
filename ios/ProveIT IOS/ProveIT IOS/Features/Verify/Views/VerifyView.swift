@@ -38,6 +38,11 @@ struct VerifyView: View {
         .onAppear {
             scheduleSearchFocusIfNeeded()
         }
+        .task {
+            #if DEBUG
+            await viewModel.applyDebugLaunchArgumentsIfNeeded()
+            #endif
+        }
         .onChange(of: appState.selectedTab) { _, tab in
             if tab == .verify {
                 scheduleSearchFocusIfNeeded()
@@ -151,17 +156,6 @@ struct VerifyView: View {
     private func verificationDetailPage(_ verification: PublicVerification) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Button {
-                    viewModel.resetToLookup()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
-                    }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
-                }
-
                 VStack(spacing: 0) {
                     mediaView(for: verification)
 
@@ -209,17 +203,20 @@ struct VerifyView: View {
                         if let sceneDepthLabel = verification.naturalSceneDepthLabel {
                             detailBadgeRow("Scene depth", sceneDepthLabel)
                                 .padding(.top, 8)
+                                .padding(.bottom, 8)
                         }
 
                         VStack(alignment: .leading, spacing: 6) {
                             Text("SHA-256: \(verification.fileHash)")
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(size: 10, design: .monospaced))
                                 .foregroundStyle(subtitleColor)
+                                .lineSpacing(1)
                                 .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.top, 12)
+                        .padding(.top, 10)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 6)
                         .background(backgroundColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -255,6 +252,20 @@ struct VerifyView: View {
             .padding(.horizontal, 16)
             .padding(.top, 16)
             .padding(.bottom, 32)
+        }
+        .overlay(alignment: .topLeading) {
+            Button {
+                viewModel.resetToLookup()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left")
+                    Text("Back")
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+            }
+            .padding(.leading, 24)
+            .padding(.top, 8)
         }
     }
 
@@ -422,7 +433,7 @@ struct VerifyView: View {
                         if verification.displayVerified {
                             GeometryReader { proxy in
                                 proofWatermark(for: verification, mediaWidth: proxy.size.width)
-                                    .padding(max(proxy.size.width * 0.02, 8))
+                                    .padding(proxy.size.width * 0.02)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             }
                         }
@@ -436,7 +447,7 @@ struct VerifyView: View {
                             if verification.displayVerified {
                                 GeometryReader { proxy in
                                     proofWatermark(for: verification, mediaWidth: proxy.size.width)
-                                        .padding(max(proxy.size.width * 0.02, 8))
+                                        .padding(proxy.size.width * 0.02)
                                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                                 }
                             }
@@ -502,13 +513,13 @@ struct VerifyView: View {
     }
 
     private func proofWatermark(for verification: PublicVerification, mediaWidth: CGFloat) -> some View {
-        let baseFontSize = max(mediaWidth * 0.028, 9)
+        let baseFontSize = mediaWidth * 0.028
         let badgePadH = baseFontSize * 0.6
         let badgePadV = baseFontSize * 0.45
         let lineGap = baseFontSize * 0.15
         let iconSize = baseFontSize * 2.0
         let iconSpace = baseFontSize * 2.4
-        let cornerRadius = max(8 * (mediaWidth / 400), 8)
+        let cornerRadius = 8 * (mediaWidth / 400)
         let proofCode = verification.wordCode.replacingOccurrences(of: "·", with: ".")
 
         return HStack(spacing: max(iconSpace - iconSize, baseFontSize * 0.35)) {
@@ -526,7 +537,7 @@ struct VerifyView: View {
 
                 Text("proveit-app.com")
                     .font(.system(size: baseFontSize * 0.75, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white)
                     .lineLimit(1)
             }
         }

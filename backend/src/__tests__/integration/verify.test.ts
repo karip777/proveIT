@@ -258,8 +258,23 @@ describe('GET /verify/:id', () => {
     const res = await request(publicApp).get(`/verify/${VALID_UUID}`);
 
     expect(res.status).toBe(200);
+    expect(res.text).toContain('class="media-frame"');
     expect(res.text).toContain('proof-watermark');
     expect(res.text).toContain('proveit-app.com');
+  });
+
+  it('uses the verify media route for HEIC captures so browsers receive a renderable image', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        filePath: 'captures/test.heic',
+        mimeType: 'image/heic',
+      })
+    );
+
+    const res = await request(publicApp).get(`/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(`<img src="/verify/${VALID_UUID}/media"`);
   });
 
   it('renders failed captures with not-verified metadata and copy', async () => {

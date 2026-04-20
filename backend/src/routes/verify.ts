@@ -1,7 +1,13 @@
 import { Router } from 'express';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
-import { getDisplayUrl, getSignedUrl, getOriginalFilePath, fileExists } from '../lib/storage';
+import { downloadFile, getDisplayUrl, getSignedUrl, getOriginalFilePath, fileExists } from '../lib/storage';
 import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
 import { isValidUuid } from '../lib/errors';
@@ -20,6 +26,26 @@ export const verifyPageRouter = Router();
 // Uses signed URL redirect to avoid loading files into server memory.
 
 export const downloadRouter = Router();
+const execFileAsync = promisify(execFile);
+
+function loadProofWatermarkIconPath(): string | null {
+  const candidates = [
+    path.resolve(process.cwd(), '../ios/ProveIT IOS/ProveIT IOS/Assets.xcassets/AppIconImage.imageset/AppIcon.png'),
+    path.resolve(process.cwd(), 'ios/ProveIT IOS/ProveIT IOS/Assets.xcassets/AppIconImage.imageset/AppIcon.png'),
+  ];
+
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+
+  return null;
+}
+
+const proofWatermarkIconPath = loadProofWatermarkIconPath();
+
+function isHeifLikeMimeType(mimeType: string): boolean {
+  return mimeType === 'image/heic' || mimeType === 'image/heif';
+}
 
 downloadRouter.get('/:id', async (req, res) => {
   if (!isValidUuid(req.params.id)) {
@@ -78,6 +104,73 @@ downloadRouter.get('/:id', async (req, res) => {
     console.error('Download error:', error);
     res.status(500).send('Failed to generate download link');
   }
+});
+
+verifyPageRouter.get('/:id/media', async (req, res) => {
+  if (!isValidUuid(req.params.id)) {
+    res.status(404).send('Not found');
+    return;
+  }
+
+  try {
+    const capture = await prisma.capture.findUnique({
+      where: { id: req.params.id },
+      select: {
+        filePath: true,
+        mimeType: true,
+        hiddenAt: true,
+        profile: {
+          select: {
+            suspendedAt: true,
+          },
+        },
+      },
+    });
+
+    if (!capture) {
+      res.status(404).send('Not found');
+      return;
+    }
+
+    if (capture.hiddenAt || capture.profile?.suspendedAt) {
+      res.status(410).send('This content has been removed');
+      return;
+    }
+
+    if (!isHeifLikeMimeType(capture.mimeType)) {
+      res.redirect(302, await getDisplayUrl(capture.filePath));
+      return;
+    }
+
+    const { buffer } = await downloadFile(capture.filePath);
+    const workdir = await mkdtemp(path.join(os.tmpdir(), 'proveit-verify-media-'));
+    const sourcePath = path.join(workdir, 'source.heic');
+    const outputPath = path.join(workdir, 'render.png');
+
+    try {
+      await writeFile(sourcePath, buffer);
+      await execFileAsync('sips', ['-s', 'format', 'png', sourcePath, '--out', outputPath]);
+      const png = await readFile(outputPath);
+
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.send(png);
+    } finally {
+      await rm(workdir, { recursive: true, force: true });
+    }
+  } catch (error) {
+    console.error('Verify media error:', error);
+    res.status(500).send('Failed to load media');
+  }
+});
+
+verifyPageRouter.get('/_/watermark-icon.png', (_req, res) => {
+  if (!proofWatermarkIconPath) {
+    res.status(404).send('Not found');
+    return;
+  }
+
+  res.sendFile(proofWatermarkIconPath);
 });
 
 verifyPageRouter.get('/:id', async (req, res) => {
@@ -148,7 +241,9 @@ verifyPageRouter.get('/:id', async (req, res) => {
     }
 
     const wordCode = threeWordCode(capture.fileHash);
-    const fileUrl = await getDisplayUrl(capture.filePath);
+    const fileUrl = isHeifLikeMimeType(capture.mimeType)
+      ? `/verify/${capture.id}/media`
+      : await getDisplayUrl(capture.filePath);
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED';
     const capturedBy = capture.showAttribution && capture.profile
@@ -423,6 +518,7 @@ function renderVerificationPage(data: VerificationPageData): string {
     : `${mediaType} failed verification checks`;
   const mediaAltText = data.isVerified ? 'Verified capture' : 'Capture that did not pass verification';
   const proofWatermarkCode = data.wordCode.replace(/·/g, '.');
+  const cspNonceAttr = data.cspNonce ? ` nonce="${escapeHtml(data.cspNonce)}"` : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -454,60 +550,78 @@ function renderVerificationPage(data: VerificationPageData): string {
       border: 1px solid #262626;
     }
     .media-container {
-      position: relative;
       width: 100%;
       background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
     }
-    .media-container img, .media-container video {
-      width: 100%;
+    .media-frame {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+      line-height: 0;
+    }
+    .media-frame img, .media-frame video {
       display: block;
+      max-width: 100%;
       max-height: 400px;
+      width: auto;
+      height: auto;
       object-fit: contain;
+      margin: 0 auto;
     }
     .proof-watermark {
       position: absolute;
-      right: 12px;
-      bottom: 12px;
+      right: var(--wm-offset, 8px);
+      bottom: var(--wm-offset, 8px);
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      max-width: calc(100% - 24px);
-      padding: 8px 10px;
-      border-radius: 10px;
+      gap: var(--wm-gap, 4px);
+      max-width: calc(100% - (var(--wm-offset, 8px) * 2));
+      padding: var(--wm-pad-v, 4px) var(--wm-pad-h, 6px);
+      border-radius: var(--wm-radius, 8px);
       background: rgba(0, 0, 0, 0.55);
       pointer-events: none;
+      z-index: 1;
     }
     .proof-watermark-icon {
-      width: 28px;
-      height: 28px;
+      width: var(--wm-icon-size, 18px);
+      height: var(--wm-icon-size, 18px);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
     }
+    .proof-watermark-icon img,
     .proof-watermark-icon svg {
       width: 100%;
       height: 100%;
       display: block;
+      border-radius: calc(var(--wm-icon-size, 18px) * 0.22);
     }
     .proof-watermark-copy {
       min-width: 0;
       display: flex;
       flex-direction: column;
-      gap: 1px;
+      gap: var(--wm-line-gap, 1px);
     }
     .proof-watermark-code {
       color: #fff;
-      font-size: 13px;
+      font-size: var(--wm-base-size, 9px);
       font-weight: 700;
-      line-height: 1.2;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1;
+      white-space: nowrap;
       word-break: break-word;
     }
     .proof-watermark-url {
-      color: rgba(255, 255, 255, 0.72);
-      font-size: 10px;
+      color: #fff;
+      font-size: var(--wm-url-size, 7px);
       font-weight: 600;
-      letter-spacing: 0.2px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1;
+      white-space: nowrap;
     }
     .status-badge {
       display: inline-flex;
@@ -728,26 +842,31 @@ function renderVerificationPage(data: VerificationPageData): string {
   <div class="verify-container">
     <div class="card">
       <div class="media-container">
-        ${data.isVideo
-          ? `<video controls><source src="${escapeHtml(data.fileUrl)}" type="video/quicktime"><source src="${escapeHtml(data.fileUrl)}" type="video/mp4">Your browser does not support video.</video>`
-          : `<img src="${escapeHtml(data.fileUrl)}" alt="${escapeHtml(mediaAltText)}" />`
-        }
-        ${data.isVerified ? `
-        <div class="proof-watermark">
-          <span class="proof-watermark-icon" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect width="32" height="32" rx="7" fill="#F7BA24"/>
-              <path d="M11 7.5H23.5" stroke="#050505" stroke-width="2.8" stroke-linecap="round"/>
-              <path d="M9.5 11.3H22.7" stroke="#050505" stroke-width="2.8" stroke-linecap="round"/>
-              <rect x="7.2" y="11.8" width="17.2" height="13.4" rx="2.8" stroke="#050505" stroke-width="2.8"/>
-              <path d="M12.2 18.1L15.1 21L20.6 15.2" stroke="#050505" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </span>
-          <span class="proof-watermark-copy">
-            <span class="proof-watermark-code">${escapeHtml(proofWatermarkCode)}</span>
-            <span class="proof-watermark-url">proveit-app.com</span>
-          </span>
-        </div>` : ''}
+        <div class="media-frame">
+          ${data.isVideo
+            ? `<video controls><source src="${escapeHtml(data.fileUrl)}" type="video/quicktime"><source src="${escapeHtml(data.fileUrl)}" type="video/mp4">Your browser does not support video.</video>`
+            : `<img src="${escapeHtml(data.fileUrl)}" alt="${escapeHtml(mediaAltText)}" />`
+          }
+          ${data.isVerified ? `
+          <div class="proof-watermark">
+            <span class="proof-watermark-icon" aria-hidden="true">
+              ${proofWatermarkIconPath
+                ? `<img src="/verify/_/watermark-icon.png" alt="" />`
+                : `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <rect width="32" height="32" rx="7" fill="#F7BA24"/>
+                    <path d="M11 7.5H23.5" stroke="#050505" stroke-width="2.8" stroke-linecap="round"/>
+                    <path d="M9.5 11.3H22.7" stroke="#050505" stroke-width="2.8" stroke-linecap="round"/>
+                    <rect x="7.2" y="11.8" width="17.2" height="13.4" rx="2.8" stroke="#050505" stroke-width="2.8"/>
+                    <path d="M12.2 18.1L15.1 21L20.6 15.2" stroke="#050505" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>`
+              }
+            </span>
+            <span class="proof-watermark-copy">
+              <span class="proof-watermark-code">${escapeHtml(proofWatermarkCode)}</span>
+              <span class="proof-watermark-url">proveit-app.com</span>
+            </span>
+          </div>` : ''}
+        </div>
       </div>
 
       <div class="info">
@@ -901,7 +1020,39 @@ function renderVerificationPage(data: VerificationPageData): string {
       </div>
     </div>
   </div>
+  <script${cspNonceAttr}>
+    (function () {
+      const frame = document.querySelector('.media-frame');
+      const watermark = document.querySelector('.proof-watermark');
+      const media = frame && frame.querySelector('img, video');
+      if (!frame || !watermark || !media) return;
 
+      const applyWatermarkSizing = function () {
+        const mediaWidth = media.clientWidth || frame.clientWidth || 320;
+        const base = mediaWidth * 0.028;
+        const offset = mediaWidth * 0.02;
+        const radius = 8 * (mediaWidth / 400);
+
+        watermark.style.setProperty('--wm-base-size', base + 'px');
+        watermark.style.setProperty('--wm-url-size', (base * 0.75) + 'px');
+        watermark.style.setProperty('--wm-pad-h', (base * 0.6) + 'px');
+        watermark.style.setProperty('--wm-pad-v', (base * 0.45) + 'px');
+        watermark.style.setProperty('--wm-line-gap', (base * 0.15) + 'px');
+        watermark.style.setProperty('--wm-icon-size', (base * 2.0) + 'px');
+        watermark.style.setProperty('--wm-gap', Math.max(base * 0.4, base * 0.35) + 'px');
+        watermark.style.setProperty('--wm-radius', radius + 'px');
+        watermark.style.setProperty('--wm-offset', offset + 'px');
+      };
+
+      if (media.tagName === 'IMG' && !media.complete) {
+        media.addEventListener('load', applyWatermarkSizing, { once: true });
+      } else {
+        applyWatermarkSizing();
+      }
+
+      window.addEventListener('resize', applyWatermarkSizing);
+    })();
+  </script>
   ${renderFooter()}
 </body>
 </html>`;
