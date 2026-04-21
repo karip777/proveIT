@@ -1,10 +1,7 @@
 import { Router } from 'express';
-import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import heicConvert from 'heic-convert';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { downloadFile, getDisplayUrl, getSignedUrl, getOriginalFilePath, fileExists } from '../lib/storage';
@@ -26,7 +23,6 @@ export const verifyPageRouter = Router();
 // Uses signed URL redirect to avoid loading files into server memory.
 
 export const downloadRouter = Router();
-const execFileAsync = promisify(execFile);
 
 function loadProofWatermarkIconPath(): string | null {
   const candidates = [
@@ -45,6 +41,15 @@ const proofWatermarkIconPath = loadProofWatermarkIconPath();
 
 function isHeifLikeMimeType(mimeType: string): boolean {
   return mimeType === 'image/heic' || mimeType === 'image/heif';
+}
+
+async function renderHeifForBrowser(buffer: Buffer): Promise<Buffer> {
+  const converted = await heicConvert({
+    buffer,
+    format: 'PNG',
+  });
+
+  return Buffer.from(converted);
 }
 
 downloadRouter.get('/:id', async (req, res) => {
@@ -143,21 +148,11 @@ verifyPageRouter.get('/:id/media', async (req, res) => {
     }
 
     const { buffer } = await downloadFile(capture.filePath);
-    const workdir = await mkdtemp(path.join(os.tmpdir(), 'proveit-verify-media-'));
-    const sourcePath = path.join(workdir, 'source.heic');
-    const outputPath = path.join(workdir, 'render.png');
+    const png = await renderHeifForBrowser(buffer);
 
-    try {
-      await writeFile(sourcePath, buffer);
-      await execFileAsync('sips', ['-s', 'format', 'png', sourcePath, '--out', outputPath]);
-      const png = await readFile(outputPath);
-
-      res.setHeader('Content-Type', 'image/png');
-      res.setHeader('Cache-Control', 'private, max-age=300');
-      res.send(png);
-    } finally {
-      await rm(workdir, { recursive: true, force: true });
-    }
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(png);
   } catch (error) {
     console.error('Verify media error:', error);
     res.status(500).send('Failed to load media');
