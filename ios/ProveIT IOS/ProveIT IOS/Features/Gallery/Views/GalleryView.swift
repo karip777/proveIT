@@ -350,7 +350,7 @@ struct LocalCaptureDetailView: View {
     @State private var currentCaptureId: String
     @State private var showingDeleteConfirm = false
     @State private var showingShareSheet = false
-    @State private var shareItems: [Any] = []
+    @State private var shareContent: ShareContent?
     @State private var isPreparingShare = false
     @State private var verificationError: String?
     @State private var showingError = false
@@ -430,7 +430,9 @@ struct LocalCaptureDetailView: View {
                 Text(verificationError ?? "Unknown error")
             }
             .sheet(isPresented: $showingShareSheet) {
-                ShareSheet(items: shareItems)
+                if let shareContent {
+                    ShareSheet(content: shareContent)
+                }
             }
             .overlay(alignment: .top) {
                 if showSuccessToast {
@@ -847,26 +849,13 @@ extension LocalCaptureDetailView {
                 return
             }
             
-            var items: [Any] = []
-            if let videoURL = content.videoURL {
-                items.append(videoURL)
-            }
-            if let image = content.image {
-                items.append(image)
-            }
-            if let url = content.url {
-                items.append(url)
-            } else if let text = content.text {
-                items.append(text)
-            }
-            
-            guard !items.isEmpty else {
+            if content.videoURL == nil && content.image == nil && content.url == nil && content.text == nil {
                 verificationError = "No content available to share."
                 showingError = true
                 return
             }
             
-            shareItems = items
+            shareContent = content
             showingShareSheet = true
         }
     }

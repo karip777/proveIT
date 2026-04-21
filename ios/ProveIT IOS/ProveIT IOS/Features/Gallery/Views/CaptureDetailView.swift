@@ -1,5 +1,8 @@
 import SwiftUI
 import MapKit
+import AVFoundation
+import LinkPresentation
+import UniformTypeIdentifiers
 
 /// Detailed view of a single capture
 struct CaptureDetailView: View {
@@ -259,13 +262,214 @@ struct CaptureDetailView: View {
 // MARK: - Share Sheet
 
 struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
+    private let items: [Any]
+    private let temporaryFiles: [URL]
+    
+    init(items: [Any]) {
+        self.items = items
+        self.temporaryFiles = []
+    }
+    
+    init(content: ShareContent) {
+        let payload = SharePayloadBuilder.makeActivityPayload(from: content)
+        self.items = payload.items
+        self.temporaryFiles = payload.temporaryFiles
+    }
     
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in
+            SharePayloadBuilder.cleanupTemporaryFiles(self.temporaryFiles)
+        }
+        return controller
     }
     
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+enum ShareActivityRouting {
+    static func suppressesCaption(for activityType: UIActivity.ActivityType?) -> Bool {
+        guard let rawValue = activityType?.rawValue.lowercased() else { return false }
+        return rawValue.contains("instagram")
+    }
+}
+
+private enum SharePayloadBuilder {
+    struct Payload {
+        let items: [Any]
+        let temporaryFiles: [URL]
+    }
+    
+    static func makeActivityPayload(from content: ShareContent) -> Payload {
+        var items: [Any] = []
+        var temporaryFiles: [URL] = []
+        
+        let previewImage = content.image ?? previewImage(for: content.videoURL)
+        let mediaResult = mediaItem(for: content)
+        if let mediaItem = mediaResult.item {
+            items.append(
+                ProveITShareMediaItemSource(
+                    item: mediaItem,
+                    previewImage: previewImage,
+                    title: content.title,
+                    url: content.url
+                )
+            )
+        }
+        temporaryFiles.append(contentsOf: mediaResult.temporaryFiles)
+        
+        if let caption = captionText(for: content) {
+            items.append(ProveITShareCaptionItemSource(caption: caption))
+        }
+        
+        if items.isEmpty {
+            if let url = content.url {
+                items.append(url.absoluteString)
+            } else if let text = content.text {
+                items.append(text)
+            }
+        }
+        
+        return Payload(items: items, temporaryFiles: temporaryFiles)
+    }
+    
+    static func cleanupTemporaryFiles(_ files: [URL]) {
+        for file in files {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+    
+    private static func mediaItem(for content: ShareContent) -> (item: Any?, temporaryFiles: [URL]) {
+        if let videoURL = content.videoURL {
+            return (videoURL, [])
+        }
+        
+        if let image = content.image, let imageURL = writeWatermarkedImage(image) {
+            return (imageURL, [imageURL])
+        }
+        
+        if let image = content.image {
+            return (image, [])
+        }
+        
+        return (nil, [])
+    }
+    
+    private static func captionText(for content: ShareContent) -> String? {
+        if let url = content.url {
+            return url.absoluteString
+        }
+        return content.text
+    }
+    
+    private static func writeWatermarkedImage(_ image: UIImage) -> URL? {
+        guard let jpegData = image.jpegData(compressionQuality: 0.92) else { return nil }
+        
+        let filename = "proveit_share_\(UUID().uuidString).jpg"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+        do {
+            try jpegData.write(to: url, options: .atomic)
+            return url
+        } catch {
+            #if DEBUG
+            print("Failed to write share image: \(error.localizedDescription)")
+            #endif
+            return nil
+        }
+    }
+    
+    private static func previewImage(for videoURL: URL?) -> UIImage? {
+        guard let videoURL else { return nil }
+        
+        let asset = AVAsset(url: videoURL)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        
+        do {
+            let imageRef = try generator.copyCGImage(at: .zero, actualTime: nil)
+            return UIImage(cgImage: imageRef)
+        } catch {
+            return nil
+        }
+    }
+}
+
+private final class ProveITShareMediaItemSource: NSObject, UIActivityItemSource {
+    private let item: Any
+    private let previewImage: UIImage?
+    private let title: String?
+    private let url: URL?
+    
+    init(item: Any, previewImage: UIImage?, title: String?, url: URL?) {
+        self.item = item
+        self.previewImage = previewImage
+        self.title = title
+        self.url = url
+    }
+    
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        item
+    }
+    
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+        item
+    }
+    
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        dataTypeIdentifierForActivityType activityType: UIActivity.ActivityType?
+    ) -> String {
+        if let url = item as? URL {
+            if let type = UTType(filenameExtension: url.pathExtension)?.identifier {
+                return type
+            }
+            return url.pathExtension.lowercased() == "mp4" ? UTType.mpeg4Movie.identifier : UTType.jpeg.identifier
+        }
+        
+        if item is UIImage {
+            return UTType.jpeg.identifier
+        }
+        
+        return UTType.data.identifier
+    }
+    
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = title ?? "Verified by ProveIT"
+        metadata.originalURL = url
+        metadata.url = url
+        
+        if let previewImage {
+            metadata.imageProvider = NSItemProvider(object: previewImage)
+        }
+        
+        return metadata
+    }
+}
+
+private final class ProveITShareCaptionItemSource: NSObject, UIActivityItemSource {
+    private let caption: String
+    
+    init(caption: String) {
+        self.caption = caption
+    }
+    
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        ""
+    }
+    
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+        if ShareActivityRouting.suppressesCaption(for: activityType) {
+            return nil
+        }
+        return caption
+    }
 }
 
 // MARK: - Metadata Row
@@ -295,4 +499,3 @@ struct MetadataRow: View {
 #Preview {
     CaptureDetailView(capture: .mock)
 }
-
