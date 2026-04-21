@@ -384,6 +384,8 @@ final class VerificationService: ObservableObject {
               let hash = capture.fileHash else { return nil }
 
         let verifyURL = getShareableLink(for: capture)
+        let wordCode = HashWordMapper.threeWordCode(from: hash)
+        let shareTitle = "\(wordCode) — Verified by ProveIT"
 
         if capture.isVideo {
             guard let videoURL = captureStore.getVideoURL(for: capture) else { return nil }
@@ -392,17 +394,17 @@ final class VerificationService: ObservableObject {
                     sourceURL: videoURL,
                     hash: hash
                 )
-                return ShareContent(text: "Verified by ProveIT", url: verifyURL, videoURL: watermarkedURL)
+                return ShareContent(title: shareTitle, text: "Verified by ProveIT", url: verifyURL, videoURL: watermarkedURL)
             } catch {
                 #if DEBUG
                 print("Video watermarking failed: \(error.localizedDescription). Sharing original.")
                 #endif
-                return ShareContent(text: "Verified by ProveIT", url: verifyURL, videoURL: videoURL)
+                return ShareContent(title: shareTitle, text: "Verified by ProveIT", url: verifyURL, videoURL: videoURL)
             }
         } else {
             guard let originalImage = captureStore.getImage(for: capture) else { return nil }
             let watermarkedImage = WatermarkRenderer.watermark(image: originalImage, hash: hash)
-            return ShareContent(text: "Verified by ProveIT", url: verifyURL, image: watermarkedImage)
+            return ShareContent(title: shareTitle, text: "Verified by ProveIT", url: verifyURL, image: watermarkedImage)
         }
     }
     
@@ -474,12 +476,14 @@ struct VerifyShareResult {
 }
 
 struct ShareContent {
+    let title: String?
     let text: String?
     let url: URL?
     let image: UIImage?
     let videoURL: URL?
     
-    init(text: String? = nil, url: URL? = nil, image: UIImage? = nil, videoURL: URL? = nil) {
+    init(title: String? = nil, text: String? = nil, url: URL? = nil, image: UIImage? = nil, videoURL: URL? = nil) {
+        self.title = title
         self.text = text
         self.url = url
         self.image = image
