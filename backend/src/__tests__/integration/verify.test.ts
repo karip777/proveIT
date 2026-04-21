@@ -2,12 +2,20 @@ import request from 'supertest';
 import { prismaMock } from '../helpers/mocks';
 import { createPublicTestApp, createTestApp } from '../helpers/app';
 
+const mockHeicConvert = jest.fn();
+
+jest.mock('heic-convert', () => ({
+  __esModule: true,
+  default: (...args: unknown[]) => mockHeicConvert(...args),
+}));
+
 const app = createTestApp();
 const publicApp = createPublicTestApp();
 
 beforeEach(() => {
   jest.clearAllMocks();
   prismaMock.capture.findUnique.mockReset();
+  mockHeicConvert.mockResolvedValue(Buffer.from('png-data'));
 });
 
 const VALID_UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -300,5 +308,36 @@ describe('GET /verify/:id', () => {
     expect(res.text).toContain('Capture that did not pass verification');
     expect(res.text).not.toContain('Cryptographically verified photo');
     expect(res.text).not.toContain('alt="Verified capture"');
+  });
+});
+
+describe('GET /verify/:id/media', () => {
+  it('converts HEIC captures to PNG for browser rendering', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        filePath: 'captures/test.heic',
+        mimeType: 'image/heic',
+      })
+    );
+
+    const res = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('image/png');
+    expect(res.body).toEqual(Buffer.from('png-data'));
+    expect(mockHeicConvert).toHaveBeenCalledWith({
+      buffer: expect.any(Buffer),
+      format: 'PNG',
+    });
+  });
+
+  it('redirects browser-native image formats to the display URL', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(mockCapture());
+
+    const res = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('https://cdn.example.com/test.jpg');
+    expect(mockHeicConvert).not.toHaveBeenCalled();
   });
 });
