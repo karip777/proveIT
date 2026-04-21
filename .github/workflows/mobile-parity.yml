@@ -1,0 +1,35 @@
+name: Mobile Parity
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'ios/**'
+      - 'mobile-parity/**'
+      - 'scripts/check-mobile-parity.mjs'
+      - '.github/workflows/mobile-parity.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'ios/**'
+      - 'mobile-parity/**'
+      - 'scripts/check-mobile-parity.mjs'
+      - '.github/workflows/mobile-parity.yml'
+
+jobs:
+  parity:
+    name: Verify iOS and Android feature parity contract
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check mobile parity manifest
+        run: node ./scripts/check-mobile-parity.mjs

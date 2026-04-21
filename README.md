@@ -221,6 +221,20 @@ The Android wrapper intentionally uses port `3001` so it can run alongside `./sc
 ./scripts/android-test.sh
 ```
 
+Run the cross-platform parity contract check when iOS or Android feature ownership changes:
+
+```bash
+node ./scripts/check-mobile-parity.mjs
+```
+
+The parity check reads [mobile-parity/features.json](/Users/bencohen/Desktop/prove-it/mobile-parity/features.json) and fails when:
+
+1. A source file under the tracked iOS or Android feature trees is not assigned to a parity feature
+2. A shared feature does not declare source ownership and test coverage on both platforms
+3. A platform-only exemption is missing its rationale
+
+Use the `exemptions` list only for intentionally platform-specific behavior.
+
 Use this wrapper instead of calling `./gradlew` directly. It bootstraps `JAVA_HOME` from the Homebrew `openjdk@17` install when needed and verifies that `android/local.properties` exists before running Gradle.
 
 Optional flags:
