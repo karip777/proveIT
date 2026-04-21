@@ -33,15 +33,15 @@ class ApiParsingTest {
                   "window_days": 7,
                   "max_video_duration_seconds": 30,
                   "photos": {
-                    "limit": 10,
+                    "limit": 50,
                     "used": 3,
-                    "remaining": 7,
+                    "remaining": 47,
                     "next_reset_at": "2026-04-11T12:00:00.000Z"
                   },
                   "videos": {
-                    "limit": 5,
+                    "limit": 20,
                     "used": 1,
-                    "remaining": 4,
+                    "remaining": 19,
                     "next_reset_at": null
                   }
                 }
@@ -55,7 +55,7 @@ class ApiParsingTest {
         assertEquals("test_user", parsed.user.username)
         assertEquals(7, parsed.stats.totalCaptures)
         assertEquals(6, parsed.stats.verifiedCaptures)
-        assertEquals(7, parsed.stats.quota?.photos?.remaining)
+        assertEquals(47, parsed.stats.quota?.photos?.remaining)
         assertEquals(30, parsed.stats.quota?.maxVideoDurationSeconds)
     }
 

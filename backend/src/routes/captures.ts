@@ -33,6 +33,7 @@ import {
   getUserMediaQuotaSnapshot,
   getUserVideoQuotaAvailability,
   MAX_VIDEO_DURATION_SECONDS,
+  WEEKLY_VIDEO_DURATION_LIMIT_SECONDS,
 } from '../services/captureQuota';
 
 export const capturesRouter = Router();
@@ -460,7 +461,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     if (quotaSnapshot && (quotaSnapshot.remaining <= 0 || videoDurationExceeded)) {
       const mediaLabel = isVideo ? 'video' : 'photo';
       const limitLabel = isVideo && videoDurationExceeded
-        ? MAX_VIDEO_DURATION_SECONDS * quotaSnapshot.limit
+        ? WEEKLY_VIDEO_DURATION_LIMIT_SECONDS
         : quotaSnapshot.limit;
       const nextResetAt = (
         isVideo
@@ -469,7 +470,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       ) ?? new Date(Date.now() + CAPTURE_QUOTA_WINDOW_DAYS * 24 * 60 * 60 * 1000);
       const relativeDelay = formatDurationUntil(nextResetAt, new Date());
       const errorMessage = videoDurationExceeded
-        ? `You've already used ${quotaSnapshot.usedDurationSeconds ?? 0} of ${MAX_VIDEO_DURATION_SECONDS * quotaSnapshot.limit} seconds of verified video time in the last ${CAPTURE_QUOTA_WINDOW_DAYS} days. You can verify another video on ${formatQuotaResetDate(nextResetAt)} (in ${relativeDelay}).`
+        ? `You've already used ${quotaSnapshot.usedDurationSeconds ?? 0} of ${WEEKLY_VIDEO_DURATION_LIMIT_SECONDS} seconds of verified video time in the last ${CAPTURE_QUOTA_WINDOW_DAYS} days. You can verify another video on ${formatQuotaResetDate(nextResetAt)} (in ${relativeDelay}).`
         : `You've already verified ${limitLabel} ${mediaLabel}${limitLabel === 1 ? '' : 's'} in the last ${CAPTURE_QUOTA_WINDOW_DAYS} days. You can verify again on ${formatQuotaResetDate(nextResetAt)} (in ${relativeDelay}).`;
       throw new ApiError(
         429,
@@ -481,7 +482,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
             media_type: mediaLabel,
             limit: limitLabel,
             limit_kind: videoDurationExceeded ? 'duration' : 'count',
-            duration_limit_seconds: isVideo ? MAX_VIDEO_DURATION_SECONDS * quotaSnapshot.limit : undefined,
+            duration_limit_seconds: isVideo ? WEEKLY_VIDEO_DURATION_LIMIT_SECONDS : undefined,
             requested_duration_seconds: isVideo ? Math.ceil(actualDurationSeconds ?? 0) : undefined,
             remaining_duration_seconds: quotaSnapshot.remainingDurationSeconds,
             used_duration_seconds: quotaSnapshot.usedDurationSeconds,
