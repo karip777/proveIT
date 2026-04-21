@@ -1,9 +1,10 @@
 import { prisma } from '../lib/prisma';
 
-export const WEEKLY_PHOTO_VERIFICATION_LIMIT = 10;
-export const WEEKLY_VIDEO_VERIFICATION_LIMIT = 5;
+export const WEEKLY_PHOTO_VERIFICATION_LIMIT = 50;
+export const WEEKLY_VIDEO_VERIFICATION_LIMIT = 20;
 export const CAPTURE_QUOTA_WINDOW_DAYS = 7;
 export const MAX_VIDEO_DURATION_SECONDS = 30;
+export const WEEKLY_VIDEO_DURATION_LIMIT_SECONDS = 5 * 60;
 
 const CAPTURE_QUOTA_WINDOW_MS = CAPTURE_QUOTA_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
@@ -58,7 +59,7 @@ function getLimitForMediaType(mediaType: CaptureQuotaMediaType): number {
 }
 
 function getVideoDurationLimitSeconds(): number {
-  return WEEKLY_VIDEO_VERIFICATION_LIMIT * MAX_VIDEO_DURATION_SECONDS;
+  return WEEKLY_VIDEO_DURATION_LIMIT_SECONDS;
 }
 
 function getMimePrefix(mediaType: CaptureQuotaMediaType): string {
