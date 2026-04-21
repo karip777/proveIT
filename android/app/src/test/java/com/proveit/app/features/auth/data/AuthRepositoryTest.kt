@@ -158,6 +158,7 @@ private class FakeSupabaseAuthClient(
     override suspend fun signUp(email: String, password: String, displayName: String?) = session
     override suspend fun signIn(email: String, password: String) = session
     override suspend fun signInAnonymously() = session
+    override suspend fun updateAnonymousUser(email: String, password: String, displayName: String?) = session
     override suspend fun refreshSession(refreshToken: String) = session
     override suspend fun signOut() = Unit
 }
@@ -217,8 +218,12 @@ private class FakeTokenStore(
 
 private class FakeDraftCaptureManager : DraftCaptureManager {
     var didReset = false
+    var didClearCurrentUserCaptures = false
     override fun reset() {
         didReset = true
+    }
+    override fun clearCurrentUserCaptures() {
+        didClearCurrentUserCaptures = true
     }
 }
 

@@ -31,11 +31,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -63,6 +65,7 @@ import com.proveit.app.BuildConfig
 import com.proveit.app.core.storage.ThemePreference
 import com.proveit.app.features.auth.AuthViewModel
 import com.proveit.app.features.profile.ProfileViewModel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -75,9 +78,12 @@ fun ProfileScreen(
 ) {
     val authState by authViewModel.authState.collectAsState()
     val profileState by profileViewModel.state.collectAsState()
+    val uriHandler = LocalUriHandler.current
+    val coroutineScope = rememberCoroutineScope()
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showUpgradeDialog by remember { mutableStateOf(false) }
     var isDeletingAccount by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
     var attributionDefault by rememberSaveable { mutableStateOf(false) }
@@ -152,32 +158,12 @@ fun ProfileScreen(
                 isLoading = profileState.isLoading,
             )
 
-            HorizontalDivider()
-            
-            SettingsSection(title = "Account") {
-                SettingsItem(
-                    icon = Icons.Default.RestartAlt,
-                    title = "Reset App",
-                    titleColor = MaterialTheme.colorScheme.error,
-                    onClick = { showResetDialog = true }
-                )
-                SettingsItem(
-                    icon = Icons.AutoMirrored.Filled.Logout,
-                    title = "Log Out",
-                    titleColor = MaterialTheme.colorScheme.error,
-                    onClick = { showLogoutDialog = true }
-                )
-            }
-
             if (authState.user?.isAnonymous == true) {
                 PromoCard(
                     title = "Link captures to your account",
                     body = "Create an account to link your captures to your identity and show your name on verification pages.",
-                    buttonLabel = "Log Out To Create Account",
-                    onClick = {
-                        authViewModel.logout()
-                        onLogout()
-                    }
+                    buttonLabel = "Create Account",
+                    onClick = { showUpgradeDialog = true }
                 )
             }
 
@@ -362,6 +348,30 @@ fun ProfileScreen(
             }
         )
     }
+
+    if (showUpgradeDialog) {
+        AnonymousUpgradeDialog(
+            isLoading = authState.isLoading,
+            error = authState.error,
+            onDismiss = {
+                showUpgradeDialog = false
+                authViewModel.clearError()
+            },
+            onLinkCaptures = { email, password, displayName ->
+                authViewModel.linkAnonymousAccount(email, password, displayName)
+            },
+            onStartFresh = { email, password, displayName ->
+                authViewModel.startFreshAccount(email, password, displayName)
+            }
+        )
+
+        LaunchedEffect(authState.user?.isAnonymous, authState.isLoading) {
+            if (!authState.isLoading && authState.user?.isAnonymous == false) {
+                showUpgradeDialog = false
+                authViewModel.clearError()
+            }
+        }
+    }
 }
 
 @Composable
@@ -450,35 +460,17 @@ private fun SettingsSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(80.dp)
-                .background(MaterialTheme.colorScheme.primary, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = initials,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onPrimary,
-                fontWeight = FontWeight.SemiBold
-            )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), content = content)
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = displayName,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = email,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -520,6 +512,98 @@ private fun PromoCard(
             }
         }
     }
+}
+
+@Composable
+private fun AnonymousUpgradeDialog(
+    isLoading: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onLinkCaptures: (String, String, String?) -> Unit,
+    onStartFresh: (String, String, String?) -> Unit,
+) {
+    var displayName by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var confirmPassword by rememberSaveable { mutableStateOf("") }
+
+    val isValid = email.contains("@") && password.length >= 8 && password == confirmPassword
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!isLoading) onDismiss()
+        },
+        title = { Text("Create Account") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Choose whether to link your existing local captures to this account or start fresh and clear them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = { displayName = it },
+                    enabled = !isLoading,
+                    label = { Text("Display Name (optional)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    enabled = !isLoading,
+                    label = { Text("Email") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    enabled = !isLoading,
+                    label = { Text("Password") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it },
+                    enabled = !isLoading,
+                    label = { Text("Confirm Password") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!error.isNullOrBlank()) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = { onStartFresh(email.trim(), password, displayName.trim().ifBlank { null }) },
+                    enabled = isValid && !isLoading
+                ) {
+                    Text("Start Fresh")
+                }
+                Button(
+                    onClick = { onLinkCaptures(email.trim(), password, displayName.trim().ifBlank { null }) },
+                    enabled = isValid && !isLoading
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("Link Captures")
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isLoading) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable

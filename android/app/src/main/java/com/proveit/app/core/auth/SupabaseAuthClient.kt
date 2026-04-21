@@ -10,6 +10,7 @@ interface SupabaseAuthClient {
     suspend fun signUp(email: String, password: String, displayName: String?): SupabaseSessionData
     suspend fun signIn(email: String, password: String): SupabaseSessionData
     suspend fun signInAnonymously(): SupabaseSessionData
+    suspend fun updateAnonymousUser(email: String, password: String, displayName: String?): SupabaseSessionData
     suspend fun refreshSession(refreshToken: String): SupabaseSessionData
     suspend fun signOut()
 }

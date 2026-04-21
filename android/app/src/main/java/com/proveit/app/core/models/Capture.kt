@@ -82,6 +82,8 @@ data class Capture(
  * Verification status enum.
  */
 enum class VerificationStatus {
+    LOCAL,
+
     @SerializedName("pending")
     PENDING,
     
@@ -96,6 +98,7 @@ enum class VerificationStatus {
     
     val displayName: String
         get() = when (this) {
+            LOCAL -> "Local"
             PENDING -> "Pending"
             VERIFIED -> "Verified"
             FAILED -> "Failed"

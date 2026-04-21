@@ -2,6 +2,7 @@ package com.proveit.app.core.data
 
 import com.proveit.app.core.models.UserProfileResponse
 import com.proveit.app.core.network.ApiService
+import com.proveit.app.core.network.UpdateProfileRequest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -16,6 +17,38 @@ class UserProfileRepository @Inject constructor(
                 Result.success(response.body()!!)
             } else {
                 Result.failure(Exception("Failed to load profile"))
+            }
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    suspend fun updateAttributionDefault(enabled: Boolean): Result<Unit> {
+        return try {
+            val response = apiService.updateProfile(
+                UpdateProfileRequest(
+                    displayName = null,
+                    avatarUrl = null,
+                    attributionDefault = enabled,
+                )
+            )
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception("Failed to update profile"))
+            }
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    suspend fun deleteAccount(): Result<Unit> {
+        return try {
+            val response = apiService.deleteAccount()
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception("Failed to delete account"))
             }
         } catch (error: Exception) {
             Result.failure(error)

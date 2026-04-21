@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,7 +36,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import com.proveit.app.features.camera.data.DraftCapture
+import com.proveit.app.features.camera.data.DraftCaptureStatus
 import java.io.File
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,6 +116,9 @@ fun CaptureReviewScreen(
                             .padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        DraftStatusCard(state.draft!!)
+                        DraftLocationRow(state.draft!!)
+
                         state.error?.let { error ->
                             Snackbar {
                                 Text(error)
@@ -128,10 +135,10 @@ fun CaptureReviewScreen(
 
                         Button(
                             onClick = { viewModel.verifyAndPrepareShare() },
-                            enabled = !state.isVerifying,
+                            enabled = !state.isVerifying && state.draft!!.status != DraftCaptureStatus.VERIFYING,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            if (state.isVerifying) {
+                            if (state.isVerifying || state.draft!!.status == DraftCaptureStatus.VERIFYING) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.Center,
@@ -146,7 +153,14 @@ fun CaptureReviewScreen(
                                     Text("Verifying...")
                                 }
                             } else {
-                                Text("Verify & Share")
+                                Text(
+                                    when (state.draft!!.status) {
+                                        DraftCaptureStatus.VERIFIED -> "Share Proof"
+                                        DraftCaptureStatus.LOCAL,
+                                        DraftCaptureStatus.FAILED -> "Verify & Share"
+                                        DraftCaptureStatus.VERIFYING -> "Verifying..."
+                                    }
+                                )
                             }
                         }
 
@@ -164,16 +178,74 @@ fun CaptureReviewScreen(
                                 viewModel.deleteDraft()
                                 onDelete()
                             },
-                            enabled = !state.isVerifying,
+                            enabled = !state.isVerifying && state.draft!!.status != DraftCaptureStatus.VERIFIED,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Delete")
+                            Text(
+                                if (state.draft!!.status == DraftCaptureStatus.VERIFIED) {
+                                    "Verified captures are locked"
+                                } else {
+                                    "Delete"
+                                }
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun DraftStatusCard(draft: DraftCapture) {
+    val (title, description) = when (draft.status) {
+        DraftCaptureStatus.LOCAL -> "Saved Locally" to "This capture is stored on device and has not been verified yet."
+        DraftCaptureStatus.VERIFYING -> "Verifying" to "Verification is in progress."
+        DraftCaptureStatus.VERIFIED -> "Verified" to "This capture has been cryptographically verified and is ready to share."
+        DraftCaptureStatus.FAILED -> "Verification Failed" to (draft.failureReason ?: "This capture could not be verified.")
+    }
+
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun DraftLocationRow(draft: DraftCapture) {
+    val text = when {
+        draft.latitude != null && draft.longitude != null ->
+            String.format(Locale.US, "Location: %.4f, %.4f", draft.latitude, draft.longitude)
+        draft.isLocationPending ->
+            "Location metadata is still loading."
+        draft.didLocationLookupFail ->
+            "Location unavailable for this capture."
+        else ->
+            "Location not included."
+    }
+
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable

@@ -1,7 +1,9 @@
 package com.proveit.app.features.camera.data
 
+import com.proveit.app.BuildConfig
 import com.proveit.app.core.models.Capture
 import com.proveit.app.core.models.CaptureUploadResponse
+import com.proveit.app.core.network.productionApiBaseUrl
 import com.proveit.app.core.network.ApiService
 import com.proveit.app.core.security.DeviceAttestationService
 import com.proveit.app.core.security.SignedCapture
@@ -40,7 +42,11 @@ class CaptureRepository @Inject constructor(
             val playIntegrityToken = try {
                 deviceAttestationService.getUploadIntegrityToken(signedCapture.metadataJson)
             } catch (_: Exception) {
-                return Result.failure(Exception("Verification unsuccessful. Device attestation failed."))
+                if (allowLocalDevelopmentAttestationBypass()) {
+                    null
+                } else {
+                    return Result.failure(Exception("Verification unsuccessful. Device attestation failed."))
+                }
             }
 
             val requestParts = buildCaptureUploadRequestParts(
@@ -130,5 +136,11 @@ class CaptureRepository @Inject constructor(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun allowLocalDevelopmentAttestationBypass(): Boolean {
+        return BuildConfig.DEBUG &&
+            BuildConfig.PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER.isBlank() &&
+            BuildConfig.API_BASE_URL != productionApiBaseUrl
     }
 }

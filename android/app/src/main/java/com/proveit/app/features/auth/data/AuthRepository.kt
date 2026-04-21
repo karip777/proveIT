@@ -7,6 +7,7 @@ import com.proveit.app.core.models.DeviceInfo
 import com.proveit.app.core.models.User
 import com.proveit.app.core.network.ApiService
 import com.proveit.app.core.network.SyncProfileRequest
+import com.proveit.app.core.network.productionApiBaseUrl
 import com.proveit.app.core.security.DeviceAttestationService
 import com.proveit.app.core.security.SigningKeyProvider
 import com.proveit.app.core.storage.TokenStore
@@ -96,6 +97,45 @@ class AuthRepository @Inject constructor(
             Result.failure(e)
         }
     }
+
+    suspend fun linkAnonymousAccount(
+        email: String,
+        password: String,
+        displayName: String?,
+    ): Result<User> {
+        return try {
+            val session = supabaseAuthClient.updateAnonymousUser(email, password, displayName)
+            saveTokens(session.accessToken, session.refreshToken, session.userId)
+            syncProfile(displayName = displayName, isAnonymous = false)
+            registerDevice(strict = false)
+            fetchProfileResult()
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun startFreshAccount(
+        email: String,
+        password: String,
+        displayName: String?,
+    ): Result<User> {
+        return try {
+            try {
+                supabaseAuthClient.signOut()
+            } catch (_: Exception) {
+                // Ignore sign-out failures before starting fresh.
+            }
+            draftCaptureStore.clearCurrentUserCaptures()
+            tokenStorage.clearAll()
+            val session = supabaseAuthClient.signUp(email, password, displayName)
+            saveTokens(session.accessToken, session.refreshToken, session.userId)
+            syncProfile(displayName = displayName, isAnonymous = false)
+            registerDevice(strict = false)
+            fetchProfileResult()
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
     
     /**
      * Logs out the current user.
@@ -173,10 +213,18 @@ class AuthRepository @Inject constructor(
             val deviceId = tokenStorage.getOrCreateDeviceId()
             val publicKey = signingKeyProvider.getPublicKey()
                 ?: throw IllegalStateException("Device registration failed.")
-            val playIntegrityToken = deviceAttestationService.getRegistrationIntegrityToken(
-                deviceId = deviceId,
-                publicKey = publicKey,
-            )
+            val playIntegrityToken = try {
+                deviceAttestationService.getRegistrationIntegrityToken(
+                    deviceId = deviceId,
+                    publicKey = publicKey,
+                )
+            } catch (error: Exception) {
+                if (allowLocalDevelopmentAttestationBypass()) {
+                    null
+                } else {
+                    throw error
+                }
+            }
             val deviceInfo = DeviceInfo(
                 deviceId = deviceId,
                 platform = "android",
@@ -197,5 +245,11 @@ class AuthRepository @Inject constructor(
                 throw error
             }
         }
+    }
+
+    private fun allowLocalDevelopmentAttestationBypass(): Boolean {
+        return BuildConfig.DEBUG &&
+            BuildConfig.PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER.isBlank() &&
+            BuildConfig.API_BASE_URL != productionApiBaseUrl
     }
 }

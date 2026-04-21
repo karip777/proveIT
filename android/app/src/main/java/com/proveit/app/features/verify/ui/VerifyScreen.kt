@@ -770,7 +770,31 @@ private fun VerifyMedia(verification: PublicVerification) {
             .background(Color.Black)
     ) {
         val mediaWidthDp = maxWidth
-        if (verification.isVideo) {
+        if (!verification.mediaAvailable) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(320.dp)
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Media unavailable in local development",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Verification metadata loaded, but the storage object was not found for this local environment.",
+                    color = VerifyMuted,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else if (verification.isVideo) {
             AndroidView(
                 factory = { context ->
                     VideoView(context).apply {

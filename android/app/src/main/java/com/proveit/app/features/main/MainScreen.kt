@@ -113,8 +113,12 @@ fun MainScreen(
                             launchSingleTop = true
                         }
                     },
-                    onCaptureClick = { captureId ->
-                        navController.navigate(Screen.CaptureDetail.createRoute(captureId))
+                    onCaptureClick = { capture ->
+                        if (capture.isLocal) {
+                            navController.navigate(Screen.CaptureReview.createRoute(capture.id))
+                        } else {
+                            navController.navigate(Screen.CaptureDetail.createRoute(capture.id))
+                        }
                     }
                 )
             }

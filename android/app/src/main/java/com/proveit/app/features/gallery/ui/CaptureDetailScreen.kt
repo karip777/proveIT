@@ -149,6 +149,7 @@ fun CaptureDetailScreen(
 @Composable
 private fun VerificationStatusCard(capture: Capture) {
     val statusColor = when (capture.verificationStatus) {
+        VerificationStatus.LOCAL -> Color(0xFF2563EB)
         VerificationStatus.VERIFIED -> Color(0xFF16A34A)
         VerificationStatus.PENDING -> Color(0xFFF59E0B)
         VerificationStatus.FAILED -> Color(0xFFDC2626)
@@ -156,6 +157,7 @@ private fun VerificationStatusCard(capture: Capture) {
     }
 
     val description = when (capture.verificationStatus) {
+        VerificationStatus.LOCAL -> "This capture is saved on device and has not been verified yet."
         VerificationStatus.VERIFIED -> "This capture has been cryptographically verified as authentic."
         VerificationStatus.PENDING -> "Verification is still processing."
         VerificationStatus.FAILED -> capture.failureReason ?: "This capture could not be verified."

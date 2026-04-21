@@ -30,9 +30,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
-import com.proveit.app.core.models.Capture
 import com.proveit.app.core.models.VerificationStatus
+import com.proveit.app.features.gallery.GalleryCaptureItem
 import com.proveit.app.features.gallery.GalleryViewModel
+import java.io.File
 
 /**
  * Gallery screen showing user's captures.
@@ -42,7 +43,7 @@ import com.proveit.app.features.gallery.GalleryViewModel
 fun GalleryScreen(
     viewModel: GalleryViewModel = hiltViewModel(),
     onOpenCamera: () -> Unit,
-    onCaptureClick: (String) -> Unit
+    onCaptureClick: (GalleryCaptureItem) -> Unit
 ) {
     val galleryState by viewModel.galleryState.collectAsState()
     val pullRefreshState = rememberPullToRefreshState()
@@ -54,8 +55,6 @@ fun GalleryScreen(
             galleryState.captures.sortedBy { it.capturedAt }
         }
     }
-    val totalSizeBytes = remember(captures) { captures.sumOf { it.fileSize.toLong() } }
-
     LaunchedEffect(Unit) {
         viewModel.loadCaptures()
     }
@@ -162,8 +161,8 @@ private fun EmptyContent(
 
 @Composable
 private fun CapturesGrid(
-    captures: List<Capture>,
-    onCaptureClick: (String) -> Unit,
+    captures: List<GalleryCaptureItem>,
+    onCaptureClick: (GalleryCaptureItem) -> Unit,
     onLoadMore: () -> Unit,
     hasMore: Boolean
 ) {
@@ -176,7 +175,7 @@ private fun CapturesGrid(
         items(captures, key = { it.id }) { capture ->
             CaptureGridItem(
                 capture = capture,
-                onClick = { onCaptureClick(capture.id) }
+                onClick = { onCaptureClick(capture) }
             )
         }
         
@@ -198,18 +197,9 @@ private fun CapturesGrid(
     }
 }
 
-private fun formatFileSize(bytes: Long): String {
-    return when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
-        bytes < 1024 * 1024 * 1024 -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
-        else -> String.format("%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-    }
-}
-
 @Composable
 private fun CaptureGridItem(
-    capture: Capture,
+    capture: GalleryCaptureItem,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -224,7 +214,7 @@ private fun CaptureGridItem(
                 onClick = onClick
             )
     ) {
-        if (capture.isVideo) {
+        if (capture.mimeType.startsWith("video/")) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -240,7 +230,7 @@ private fun CaptureGridItem(
             }
         } else {
             AsyncImage(
-                model = capture.fileUrl,
+                model = if (capture.isLocal) File(capture.previewPath) else capture.previewPath,
                 contentDescription = "Capture",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -261,6 +251,7 @@ private fun CaptureGridItem(
         ) {
             Icon(
                 imageVector = when (capture.verificationStatus) {
+                    VerificationStatus.LOCAL -> Icons.Default.PhotoCamera
                     VerificationStatus.VERIFIED -> Icons.Default.CheckCircle
                     VerificationStatus.PENDING -> Icons.Default.Schedule
                     VerificationStatus.FAILED -> Icons.Default.Error
@@ -268,6 +259,7 @@ private fun CaptureGridItem(
                 },
                 contentDescription = capture.verificationStatus.displayName,
                 tint = when (capture.verificationStatus) {
+                    VerificationStatus.LOCAL -> Color.White
                     VerificationStatus.VERIFIED -> Color.Green
                     VerificationStatus.PENDING -> Color.Yellow
                     VerificationStatus.FAILED -> Color.Red
