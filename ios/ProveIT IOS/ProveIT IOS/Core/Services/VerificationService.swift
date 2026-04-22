@@ -16,6 +16,7 @@ final class VerificationService: ObservableObject {
     
     @Published private(set) var isVerifying = false
     @Published private(set) var currentVerificationId: String?
+    @Published private(set) var verificationHint: String?
     
     // MARK: - Properties
     
@@ -25,6 +26,11 @@ final class VerificationService: ObservableObject {
     private let deviceService = DeviceService.shared
     private var didRetryFreshAppAttestEnrollment = false
     private var didRetryFreshUploadAssertion = false
+    private var verificationHintSequence: [VerificationHintStage] = []
+    private var currentVerificationHintIndex = 0
+    private var pendingVerificationHintIndex: Int?
+    private var verificationHintShownAt = Date()
+    private var verificationHintTask: Task<Void, Never>?
     private let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "ltd.proveitapp.ios",
         category: "verification"
@@ -54,12 +60,14 @@ final class VerificationService: ObservableObject {
         
         isVerifying = true
         currentVerificationId = capture.id
+        beginVerificationHints()
         
         defer {
             isVerifying = false
             currentVerificationId = nil
             didRetryFreshAppAttestEnrollment = false
             didRetryFreshUploadAssertion = false
+            finishVerificationHints()
         }
         
         // 1. Update local status to verifying
@@ -69,6 +77,7 @@ final class VerificationService: ObservableObject {
             logger.info(
                 "verify_start captureId=\(capture.id, privacy: .public) mediaType=\(capture.mediaType.rawValue, privacy: .public) fileSize=\(capture.fileSize, privacy: .public) bundleId=\(AppConfiguration.bundleIdentifier, privacy: .public) appVersion=\(AppConfiguration.appVersion, privacy: .public) build=\(AppConfiguration.buildNumber, privacy: .public)"
             )
+            requestVerificationHint(.authenticatingDevice)
             let deviceInfo = try await ensureDeviceEnrollment()
             logger.info(
                 "verify_device_ready captureId=\(capture.id, privacy: .public) deviceId=\(deviceInfo.deviceId, privacy: .public) attestKeyPresent=\(AppAttestService.shared.keyId != nil, privacy: .public) localIsAttested=\(AppAttestService.shared.isAttested, privacy: .public)"
@@ -78,6 +87,7 @@ final class VerificationService: ObservableObject {
             let localHash = captureStore.calculateHash(for: capture)
             
             // 3. Sign the capture (ECDSA P-256 over metadata)
+            requestVerificationHint(.signingCapture)
             var location: CaptureLocation?
             if let lat = capture.latitude, let lng = capture.longitude {
                 location = CaptureLocation(latitude: lat, longitude: lng)
@@ -168,6 +178,7 @@ final class VerificationService: ObservableObject {
             logger.info(
                 "verify_upload_start captureId=\(capture.id, privacy: .public) fileName=\(fileName, privacy: .public) mimeType=\(mimeType, privacy: .public) additionalFields=\(additionalFieldKeys, privacy: .public)"
             )
+            requestVerificationHint(.uploadingSecurely)
             
             #if DEBUG
             print("📤 Uploading \(capture.mediaType.rawValue) for verification (\(fileData.count / 1024 / 1024)MB)...")
@@ -440,6 +451,137 @@ final class VerificationService: ObservableObject {
 
         return "You've already verified \(quota.limit) \(quota.mediaType)\(quota.limit == 1 ? "" : "s") in the last \(quota.windowDays) days. You can verify again on \(formatter.string(from: quota.nextResetAt)) (in \(relativeDelay))."
     }
+
+    private func beginVerificationHints() {
+        verificationHintSequence = VerificationHintStage.allCases
+        currentVerificationHintIndex = 0
+        pendingVerificationHintIndex = nil
+        setVerificationHint(at: 0)
+    }
+
+    private func finishVerificationHints() {
+        verificationHintTask?.cancel()
+        verificationHintTask = nil
+        verificationHintSequence = []
+        pendingVerificationHintIndex = nil
+        verificationHint = nil
+    }
+
+    private func requestVerificationHint(_ stage: VerificationHintStage) {
+        guard let targetIndex = verificationHintSequence.firstIndex(of: stage) else { return }
+        pendingVerificationHintIndex = max(pendingVerificationHintIndex ?? currentVerificationHintIndex, targetIndex)
+        scheduleVerificationHintAdvance()
+    }
+
+    private func setVerificationHint(at index: Int) {
+        guard verificationHintSequence.indices.contains(index) else { return }
+        currentVerificationHintIndex = index
+        verificationHint = verificationHintSequence[index].message
+        verificationHintShownAt = Date()
+        if verificationHintSequence[index].allowsAutomaticAdvance {
+            scheduleAutomaticVerificationHintAdvance()
+        } else {
+            verificationHintTask?.cancel()
+            verificationHintTask = nil
+        }
+    }
+
+    private func scheduleVerificationHintAdvance() {
+        verificationHintTask?.cancel()
+
+        let elapsed = Date().timeIntervalSince(verificationHintShownAt)
+        let remainingDelay = max(0, VerificationHintTiming.minimumDisplaySeconds - elapsed)
+
+        verificationHintTask = Task { [weak self] in
+            if remainingDelay > 0 {
+                try? await Task.sleep(nanoseconds: Self.nanoseconds(for: remainingDelay))
+            }
+
+            await MainActor.run {
+                guard let self else { return }
+                let targetIndex = self.pendingVerificationHintIndex
+                self.pendingVerificationHintIndex = nil
+
+                if let targetIndex, targetIndex > self.currentVerificationHintIndex {
+                    self.setVerificationHint(at: targetIndex)
+                } else {
+                    self.scheduleAutomaticVerificationHintAdvance()
+                }
+            }
+        }
+    }
+
+    private func scheduleAutomaticVerificationHintAdvance() {
+        verificationHintTask?.cancel()
+
+        let scheduledIndex = currentVerificationHintIndex
+        verificationHintTask = Task { [weak self] in
+            try? await Task.sleep(
+                nanoseconds: Self.nanoseconds(for: VerificationHintTiming.maximumDisplaySeconds)
+            )
+
+            await MainActor.run {
+                guard let self else { return }
+                guard self.pendingVerificationHintIndex == nil else { return }
+                guard self.currentVerificationHintIndex == scheduledIndex else { return }
+
+                let nextIndex = min(
+                    scheduledIndex + 1,
+                    self.verificationHintSequence.count - 1
+                )
+                guard nextIndex != scheduledIndex else { return }
+
+                self.setVerificationHint(at: nextIndex)
+            }
+        }
+    }
+
+    private static func nanoseconds(for seconds: TimeInterval) -> UInt64 {
+        UInt64(max(0, seconds) * 1_000_000_000)
+    }
+}
+
+private enum VerificationHintStage: CaseIterable {
+    case preparingCapture
+    case authenticatingDevice
+    case signingCapture
+    case uploadingSecurely
+    case runningVerificationChecks
+    case signingProvenance
+    case finalizingProofRecord
+
+    var message: String {
+        switch self {
+        case .preparingCapture:
+            return "Preparing capture"
+        case .authenticatingDevice:
+            return "Authenticating device"
+        case .signingCapture:
+            return "Signing capture"
+        case .uploadingSecurely:
+            return "Uploading securely"
+        case .runningVerificationChecks:
+            return "Running verification checks"
+        case .signingProvenance:
+            return "Signing provenance"
+        case .finalizingProofRecord:
+            return "Finalizing proof record"
+        }
+    }
+
+    var allowsAutomaticAdvance: Bool {
+        switch self {
+        case .preparingCapture, .authenticatingDevice, .signingCapture:
+            return false
+        case .uploadingSecurely, .runningVerificationChecks, .signingProvenance, .finalizingProofRecord:
+            return true
+        }
+    }
+}
+
+private enum VerificationHintTiming {
+    static let minimumDisplaySeconds: TimeInterval = 1.6
+    static let maximumDisplaySeconds: TimeInterval = 4.5
 }
 
 // MARK: - Response Models

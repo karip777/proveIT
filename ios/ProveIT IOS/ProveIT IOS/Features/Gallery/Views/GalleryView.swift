@@ -780,11 +780,21 @@ extension LocalCaptureDetailView {
                 .buttonStyle(.borderedProminent)
                 
             case .verifying:
-                HStack {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                    Text("Verifying...")
-                        .font(.subheadline)
+                VStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .scaleEffect(0.8)
+                        Text("Verifying...")
+                            .font(.subheadline)
+                    }
+
+                    if verificationService.currentVerificationId == capture.id,
+                       let hint = verificationService.verificationHint {
+                        Text(hint)
+                            .font(.caption)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .foregroundColor(.orange)
                 .frame(maxWidth: .infinity)
