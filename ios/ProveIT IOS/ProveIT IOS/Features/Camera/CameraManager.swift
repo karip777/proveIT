@@ -110,6 +110,12 @@ final class CameraManager: NSObject, ObservableObject {
             self?.configureSession()
         }
     }
+
+    func updateCaptureOrientation(_ interfaceOrientation: UIInterfaceOrientation) {
+        sessionQueue.async { [weak self] in
+            self?.applyCaptureOrientation(interfaceOrientation)
+        }
+    }
     
     private func configureSession() {
         Task { @MainActor in self.error = nil }
@@ -233,6 +239,8 @@ final class CameraManager: NSObject, ObservableObject {
                 self.updateZoomCapabilities(for: device)
             }
         }
+
+        applyCaptureOrientation(.portrait)
     }
     
     // MARK: - Device Selection
@@ -299,6 +307,22 @@ final class CameraManager: NSObject, ObservableObject {
             queue: .main
         ) { [weak self] _ in
             self?.resetFocusAndExposure()
+        }
+    }
+
+    private func applyCaptureOrientation(_ interfaceOrientation: UIInterfaceOrientation) {
+        guard let orientation = AVCaptureVideoOrientation(interfaceOrientation: interfaceOrientation) else {
+            return
+        }
+
+        if let photoConnection = photoOutput.connection(with: .video),
+           photoConnection.isVideoOrientationSupported {
+            photoConnection.videoOrientation = orientation
+        }
+
+        if let movieConnection = movieOutput.connection(with: .video),
+           movieConnection.isVideoOrientationSupported {
+            movieConnection.videoOrientation = orientation
         }
     }
     
@@ -782,7 +806,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         ]
         
         guard let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return UIImage(cgImage: cgThumb)
+        return UIImage(cgImage: cgThumb).normalizedForDisplay()
     }
     
     /// Mirror photo data horizontally for front camera captures so the saved photo

@@ -7,16 +7,33 @@ struct GalleryView: View {
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var authManager: AuthManager
+    @Environment(\.screenLayout) private var screenLayout
     @State private var selectedCaptureId: String?
     @State private var sortNewestFirst = true
     
     private let topAnchorId = "gallery-top-anchor"
-    
-    private let columns = [
-        GridItem(.flexible(), spacing: 2),
-        GridItem(.flexible(), spacing: 2),
-        GridItem(.flexible(), spacing: 2)
-    ]
+
+    private var galleryColumnCount: Int {
+        let width = screenLayout.availableWidth
+
+        if screenLayout.isLandscape && screenLayout.isCompactHeight {
+            return width >= 900 ? 3 : 2
+        }
+        if width >= 1000 { return 5 }
+        if width >= 720 { return 4 }
+        return 3
+    }
+
+    private var columns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: 2),
+            count: galleryColumnCount
+        )
+    }
+
+    private var gridItemAspectRatio: CGFloat {
+        screenLayout.isLandscape && screenLayout.isCompactHeight ? (4.0 / 3.0) : 1
+    }
     
     private var sortedCaptures: [LocalCapture] {
         sortNewestFirst 
@@ -81,7 +98,10 @@ struct GalleryView: View {
                 
                 LazyVGrid(columns: columns, spacing: 2) {
                     ForEach(sortedCaptures) { capture in
-                        LocalCaptureGridItem(capture: capture)
+                        LocalCaptureGridItem(
+                            capture: capture,
+                            aspectRatio: gridItemAspectRatio
+                        )
                             .onTapGesture {
                                 selectedCaptureId = capture.id
                             }
@@ -111,7 +131,13 @@ struct GalleryView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 16) {
                 Text("My Captures")
-                    .font(.system(size: 42, weight: .bold, design: .rounded))
+                    .font(
+                        .system(
+                            size: screenLayout.isCompactHeight ? 34 : 42,
+                            weight: .bold,
+                            design: .rounded
+                        )
+                    )
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,9 +176,9 @@ struct GalleryView: View {
                 .shadow(color: .black.opacity(0.14), radius: 16, x: 0, y: 8)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 14)
+        .padding(.horizontal, screenLayout.contentHorizontalPadding)
+        .padding(.top, screenLayout.isCompactHeight ? 4 : 8)
+        .padding(.bottom, screenLayout.isCompactHeight ? 10 : 14)
         .background(
             LinearGradient(
                 colors: [
@@ -228,6 +254,7 @@ extension String: @retroactive Identifiable {
 
 struct LocalCaptureGridItem: View {
     let capture: LocalCapture
+    let aspectRatio: CGFloat
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @State private var thumbnail: UIImage?
     
@@ -235,7 +262,7 @@ struct LocalCaptureGridItem: View {
         let thumb = thumbnail ?? captureStore.getThumbnail(for: capture)
 
         Color.clear
-            .aspectRatio(1, contentMode: .fit)
+            .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay {
                 ZStack {
                     if let thumb {
@@ -346,6 +373,7 @@ struct LocalCaptureDetailView: View {
     @ObservedObject private var verificationService = VerificationService.shared
     @EnvironmentObject private var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.screenLayout) private var screenLayout
     
     @State private var currentCaptureId: String
     @State private var showingDeleteConfirm = false
@@ -372,43 +400,18 @@ struct LocalCaptureDetailView: View {
     private var currentIndex: Int {
         captures.firstIndex(where: { $0.id == currentCaptureId }) ?? 0
     }
+
+    private var usesSplitLayout: Bool {
+        screenLayout.isLandscape && screenLayout.isCompactHeight
+    }
+
+    private var detailPanelWidth: CGFloat {
+        min(max(screenLayout.availableWidth * 0.38, 300), 420)
+    }
     
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                // Swipeable media pager
-                TabView(selection: $currentCaptureId) {
-                    ForEach(captures) { capture in
-                        singleCaptureMedia(capture)
-                            .tag(capture.id)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .animation(.easeInOut(duration: 0.2), value: currentCaptureId)
-                
-                // Bottom panel for current capture
-                if let capture = currentCapture {
-                    VStack(spacing: 12) {
-                        // Page indicator
-                        Text("\(currentIndex + 1) of \(captures.count)")
-                            .font(.caption2.weight(.medium))
-                            .foregroundColor(.secondary)
-                        
-                        if capture.status == .verified {
-                            verifiedBanner
-                        }
-                        
-                        metadataRow(for: capture)
-                        locationStatusRow(for: capture)
-                        depthInfoRow(for: capture)
-                        actionButtons(for: capture)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
-                    .padding(.top, 8)
-                    .background(Color(.systemBackground))
-                }
-            }
+            detailContent
             .navigationTitle("Capture Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -445,6 +448,84 @@ struct LocalCaptureDetailView: View {
                 showAttribution = authManager.currentUser?.attributionDefault ?? false
             }
         }
+    }
+
+    @ViewBuilder
+    private var detailContent: some View {
+        if let capture = currentCapture {
+            if usesSplitLayout {
+                HStack(spacing: 0) {
+                    mediaPager
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    detailsPanel(for: capture)
+                        .frame(width: detailPanelWidth)
+                        .frame(maxHeight: .infinity)
+                        .background(Color(.systemBackground))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else {
+                VStack(spacing: 0) {
+                    mediaPager
+
+                    VStack(spacing: 12) {
+                        Text("\(currentIndex + 1) of \(captures.count)")
+                            .font(.caption2.weight(.medium))
+                            .foregroundColor(.secondary)
+
+                        if capture.status == .verified {
+                            verifiedBanner
+                        }
+
+                        metadataRow(for: capture)
+                        locationStatusRow(for: capture)
+                        depthInfoRow(for: capture)
+                        actionButtons(for: capture)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                    .padding(.top, 8)
+                    .background(Color(.systemBackground))
+                }
+            }
+        } else {
+            Color(.systemBackground)
+        }
+    }
+
+    private var mediaPager: some View {
+        TabView(selection: $currentCaptureId) {
+            ForEach(captures) { capture in
+                singleCaptureMedia(capture)
+                    .tag(capture.id)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .animation(.easeInOut(duration: 0.2), value: currentCaptureId)
+    }
+
+    private func detailsPanel(for capture: LocalCapture) -> some View {
+        ScrollView {
+            VStack(spacing: usesSplitLayout ? 16 : 12) {
+                Text("\(currentIndex + 1) of \(captures.count)")
+                    .font(.caption2.weight(.medium))
+                    .foregroundColor(.secondary)
+
+                if capture.status == .verified {
+                    verifiedBanner
+                }
+
+                metadataRow(for: capture)
+                locationStatusRow(for: capture)
+                depthInfoRow(for: capture)
+                actionButtons(for: capture)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, usesSplitLayout ? 20 : 16)
+            .padding(.top, usesSplitLayout ? 20 : 8)
+            .padding(.bottom, usesSplitLayout ? 20 : 8)
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
     
     // MARK: - Single Capture Media (one page in the pager)

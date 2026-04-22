@@ -4,6 +4,7 @@ import SwiftUI
 struct VerifyView: View {
     @StateObject private var viewModel = VerifyViewModel()
     @Environment(\.openURL) private var openURL
+    @Environment(\.screenLayout) private var screenLayout
     @EnvironmentObject private var appState: AppState
     @State private var reportTargetId: String?
     @FocusState private var isSearchFieldFocused: Bool
@@ -22,6 +23,14 @@ struct VerifyView: View {
     private let buttonTextColor = Color(red: 5.0 / 255.0, green: 5.0 / 255.0, blue: 5.0 / 255.0)
     private let blueColor = Color(red: 59.0 / 255.0, green: 130.0 / 255.0, blue: 246.0 / 255.0)
     private let warningColor = Color(red: 234.0 / 255.0, green: 179.0 / 255.0, blue: 8.0 / 255.0)
+
+    private var compactPageSpacing: CGFloat {
+        screenLayout.isCompactHeight ? 16 : 28
+    }
+
+    private var verifyPageMaxWidth: CGFloat {
+        screenLayout.isLandscape ? 820 : 640
+    }
 
     var body: some View {
         Group {
@@ -73,21 +82,22 @@ struct VerifyView: View {
     private func verifyLookupPage() -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                Spacer(minLength: 24)
+                Spacer(minLength: screenLayout.isCompactHeight ? 12 : 24)
                 shieldIcon
-                Spacer(minLength: 28)
+                Spacer(minLength: compactPageSpacing)
                 heroTitle
-                Spacer(minLength: 20)
+                Spacer(minLength: screenLayout.isCompactHeight ? 12 : 20)
                 heroSubtitle
-                Spacer(minLength: 28)
+                Spacer(minLength: compactPageSpacing)
                 verifyForm(placeholder: "Enter word code, hash, or verification link...")
                 Spacer(minLength: 12)
                 hintText
-                Spacer(minLength: 20)
+                Spacer(minLength: screenLayout.isCompactHeight ? 16 : 20)
                 trustBar
-                Spacer(minLength: 32)
+                Spacer(minLength: screenLayout.isCompactHeight ? 20 : 32)
             }
-            .padding(.horizontal, 24)
+            .frame(maxWidth: verifyPageMaxWidth)
+            .padding(.horizontal, screenLayout.contentHorizontalPadding + 8)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -100,15 +110,15 @@ struct VerifyView: View {
     private func verifyResultPage(query: String, isError: Bool) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                Spacer(minLength: 72)
+                Spacer(minLength: screenLayout.isCompactHeight ? 32 : 72)
 
                 Text(isError ? "⚠️" : "🔎")
-                    .font(.system(size: 48))
+                    .font(.system(size: screenLayout.isCompactHeight ? 40 : 48))
 
-                Spacer(minLength: 16)
+                Spacer(minLength: screenLayout.isCompactHeight ? 12 : 16)
 
                 Text(isError ? "Something went wrong" : "No match found")
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.system(size: screenLayout.isCompactHeight ? 20 : 22, weight: .bold))
                     .foregroundStyle(.white)
 
                 Spacer(minLength: 8)
@@ -124,7 +134,7 @@ struct VerifyView: View {
                             .stroke(cardBorderColor, lineWidth: 1)
                     )
 
-                Spacer(minLength: 24)
+                Spacer(minLength: screenLayout.isCompactHeight ? 16 : 24)
 
                 Text(
                     isError
@@ -137,13 +147,14 @@ struct VerifyView: View {
                 .lineSpacing(6)
                 .frame(maxWidth: 420)
 
-                Spacer(minLength: 24)
+                Spacer(minLength: screenLayout.isCompactHeight ? 16 : 24)
 
                 verifyForm(placeholder: "Enter word code, hash, or verification link...")
 
-                Spacer(minLength: 40)
+                Spacer(minLength: screenLayout.isCompactHeight ? 24 : 40)
             }
-            .padding(.horizontal, 24)
+            .frame(maxWidth: verifyPageMaxWidth)
+            .padding(.horizontal, screenLayout.contentHorizontalPadding + 8)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -282,10 +293,13 @@ struct VerifyView: View {
                         endPoint: .bottomTrailing
                     )
                 )
-                .frame(width: 72, height: 72)
+                .frame(
+                    width: screenLayout.isCompactHeight ? 60 : 72,
+                    height: screenLayout.isCompactHeight ? 60 : 72
+                )
 
             Image(systemName: "checkmark")
-                .font(.system(size: 30, weight: .black))
+                .font(.system(size: screenLayout.isCompactHeight ? 24 : 30, weight: .black))
                 .foregroundStyle(buttonTextColor)
         }
     }
@@ -297,14 +311,14 @@ struct VerifyView: View {
             + Text("real")
                 .foregroundStyle(accentColor)
         )
-        .font(.system(size: 28, weight: .heavy))
+        .font(.system(size: screenLayout.isCompactHeight ? 24 : 28, weight: .heavy))
         .multilineTextAlignment(.center)
         .lineSpacing(-2)
     }
 
     private var heroSubtitle: some View {
         Text("ProveIT uses cryptographic verification to prove photos and videos haven't been tampered with. Verify any capture instantly.")
-            .font(.system(size: 17))
+            .font(.system(size: screenLayout.isCompactHeight ? 15 : 17))
             .foregroundStyle(subtitleColor)
             .multilineTextAlignment(.center)
             .lineSpacing(6)

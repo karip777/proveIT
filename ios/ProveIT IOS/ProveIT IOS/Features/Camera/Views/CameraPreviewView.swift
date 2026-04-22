@@ -4,25 +4,30 @@ import AVFoundation
 struct CameraPreviewView: UIViewRepresentable {
     let session: AVCaptureSession
     var onTapFocus: ((CGPoint, CGPoint) -> Void)?
+    var onInterfaceOrientationChange: ((UIInterfaceOrientation) -> Void)?
     
     func makeUIView(context: Context) -> CameraPreviewUIView {
         let view = CameraPreviewUIView()
         view.setSession(session)
         view.onTapFocus = onTapFocus
+        view.onInterfaceOrientationChange = onInterfaceOrientationChange
         return view
     }
     
     func updateUIView(_ uiView: CameraPreviewUIView, context: Context) {
         uiView.setSession(session)
         uiView.onTapFocus = onTapFocus
+        uiView.onInterfaceOrientationChange = onInterfaceOrientationChange
     }
 }
 
 class CameraPreviewUIView: UIView {
     
     var onTapFocus: ((CGPoint, CGPoint) -> Void)?
+    var onInterfaceOrientationChange: ((UIInterfaceOrientation) -> Void)?
     
     private weak var currentSession: AVCaptureSession?
+    private var lastInterfaceOrientation: UIInterfaceOrientation?
     
     private var previewLayer: AVCaptureVideoPreviewLayer {
         layer as! AVCaptureVideoPreviewLayer
@@ -69,22 +74,36 @@ class CameraPreviewUIView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         previewLayer.frame = bounds
-        
+
+        let interfaceOrientation = window?.windowScene?.interfaceOrientation ?? .portrait
+
         guard let connection = previewLayer.connection,
-              connection.isVideoOrientationSupported else { return }
-        
-        let orientation: AVCaptureVideoOrientation
-        if let scene = window?.windowScene {
-            switch scene.interfaceOrientation {
-            case .portrait: orientation = .portrait
-            case .landscapeLeft: orientation = .landscapeLeft
-            case .landscapeRight: orientation = .landscapeRight
-            case .portraitUpsideDown: orientation = .portraitUpsideDown
-            @unknown default: orientation = .portrait
-            }
-        } else {
-            orientation = .portrait
+              connection.isVideoOrientationSupported,
+              let orientation = AVCaptureVideoOrientation(interfaceOrientation: interfaceOrientation) else {
+            return
         }
+
         connection.videoOrientation = orientation
+
+        guard interfaceOrientation != lastInterfaceOrientation else { return }
+        lastInterfaceOrientation = interfaceOrientation
+        onInterfaceOrientationChange?(interfaceOrientation)
+    }
+}
+
+extension AVCaptureVideoOrientation {
+    init?(interfaceOrientation: UIInterfaceOrientation) {
+        switch interfaceOrientation {
+        case .portrait:
+            self = .portrait
+        case .landscapeLeft:
+            self = .landscapeLeft
+        case .landscapeRight:
+            self = .landscapeRight
+        case .portraitUpsideDown:
+            self = .portraitUpsideDown
+        default:
+            return nil
+        }
     }
 }
