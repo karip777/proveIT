@@ -15,7 +15,7 @@ const publicApp = createPublicTestApp();
 beforeEach(() => {
   jest.clearAllMocks();
   prismaMock.capture.findUnique.mockReset();
-  mockHeicConvert.mockResolvedValue(Buffer.from('png-data'));
+  mockHeicConvert.mockResolvedValue(Buffer.from('jpeg-data'));
 });
 
 const VALID_UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -257,7 +257,8 @@ describe('GET /verify/:id', () => {
     expect(res.status).toBe(200);
     expect(res.text).toContain('Content Credentials (C2PA)');
     expect(res.text).toContain('This video contains an embedded C2PA manifest');
-    expect(res.text).toContain('<video controls>');
+    expect(res.text).toContain('<video controls preload="metadata" playsinline>');
+    expect(res.text).toContain(`<source src="/verify/${VALID_UUID}/media"`);
   });
 
   it('renders a public proof watermark overlay for verified captures', async () => {
@@ -312,7 +313,7 @@ describe('GET /verify/:id', () => {
 });
 
 describe('GET /verify/:id/media', () => {
-  it('converts HEIC captures to PNG for browser rendering', async () => {
+  it('converts HEIC captures to JPEG for browser rendering', async () => {
     prismaMock.capture.findUnique.mockResolvedValue(
       mockCapture({
         filePath: 'captures/test.heic',
@@ -323,11 +324,12 @@ describe('GET /verify/:id/media', () => {
     const res = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
 
     expect(res.status).toBe(200);
-    expect(res.headers['content-type']).toContain('image/png');
-    expect(res.body).toEqual(Buffer.from('png-data'));
+    expect(res.headers['content-type']).toContain('image/jpeg');
+    expect(res.body).toEqual(Buffer.from('jpeg-data'));
     expect(mockHeicConvert).toHaveBeenCalledWith({
       buffer: expect.any(Buffer),
-      format: 'PNG',
+      format: 'JPEG',
+      quality: 0.82,
     });
   });
 
