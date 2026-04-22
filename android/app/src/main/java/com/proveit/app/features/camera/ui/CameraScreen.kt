@@ -84,11 +84,31 @@ fun CameraScreen(
             ) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var hasLocationPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+    }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasLocationPermission = granted
+        if (granted) {
+            viewModel.prefetchLocationIfNeeded()
+        }
     }
 
     LaunchedEffect(cameraState.reviewDraftId) {
@@ -96,6 +116,16 @@ fun CameraScreen(
         if (cameraState.captureComplete) {
             onCaptureReady(draftId)
             viewModel.resetCaptureState()
+        }
+    }
+
+    LaunchedEffect(hasCameraPermission, hasLocationPermission) {
+        if (hasCameraPermission) {
+            if (viewModel.shouldRequestLocationPermission() && !hasLocationPermission) {
+                locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            } else {
+                viewModel.prefetchLocationIfNeeded()
+            }
         }
     }
 

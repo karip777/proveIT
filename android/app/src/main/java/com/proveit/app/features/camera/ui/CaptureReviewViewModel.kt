@@ -7,6 +7,8 @@ import com.proveit.app.core.models.VerificationStatus
 import com.proveit.app.core.security.CaptureSigningService
 import com.proveit.app.core.share.SharePayload
 import com.proveit.app.core.share.buildVerifyUrl
+import com.proveit.app.features.auth.data.AuthRepository
+import com.proveit.app.features.camera.data.DraftCaptureStatus
 import com.proveit.app.features.camera.data.CaptureRepository
 import com.proveit.app.features.camera.data.DraftCapture
 import com.proveit.app.features.camera.data.DraftCaptureStore
@@ -28,7 +30,8 @@ import javax.inject.Inject
 class CaptureReviewViewModel @Inject constructor(
     private val draftCaptureStore: DraftCaptureStore,
     private val captureSigningService: CaptureSigningService,
-    private val captureRepository: CaptureRepository
+    private val captureRepository: CaptureRepository,
+    private val authRepository: AuthRepository
 ) : ViewModel() {
     private val _state = MutableStateFlow(CaptureReviewState())
     val state: StateFlow<CaptureReviewState> = _state.asStateFlow()
@@ -46,14 +49,44 @@ class CaptureReviewViewModel @Inject constructor(
                 error = null
             )
         }
+
+        viewModelScope.launch {
+            authRepository.checkAuthState().onSuccess { user ->
+                _state.update {
+                    it.copy(
+                        canShowAttribution = !user.isAnonymous,
+                        showAttribution = !user.isAnonymous && user.attributionDefault
+                    )
+                }
+            }
+        }
+    }
+
+    fun setShowAttribution(showAttribution: Boolean) {
+        _state.update { it.copy(showAttribution = showAttribution) }
     }
 
     fun verifyAndPrepareShare() {
         val draft = _state.value.draft ?: return
+        if (draft.status == DraftCaptureStatus.VERIFIED && draft.verificationId != null) {
+            _state.update {
+                it.copy(
+                    pendingShare = SharePayload(
+                        verifyUrl = buildVerifyUrl(draft.verificationId),
+                        filePath = draft.filePath,
+                        mimeType = draft.mimeType,
+                    )
+                )
+            }
+            return
+        }
+        val showAttribution = _state.value.showAttribution.takeIf { _state.value.canShowAttribution }
 
         viewModelScope.launch {
             _state.update { it.copy(isVerifying = true, error = null) }
             beginVerificationHints()
+            draftCaptureStore.markVerificationStarted(draft.id)
+            reloadDraft(draft.id)
 
             try {
                 val fileBytes = withContext(Dispatchers.IO) {
@@ -64,26 +97,35 @@ class CaptureReviewViewModel @Inject constructor(
                     fileData = fileBytes,
                     captureId = UUID.randomUUID().toString(),
                     timestamp = draft.capturedAtMillis,
-                    latitude = null,
-                    longitude = null,
+                    latitude = draft.latitude,
+                    longitude = draft.longitude,
                     mimeType = draft.mimeType,
                 )
 
                 requestVerificationHint(VerificationHintStage.UploadingSecurely)
-                val result = captureRepository.uploadCapture(signedCapture)
+                val result = captureRepository.uploadCapture(
+                    signedCapture = signedCapture,
+                    showAttribution = showAttribution,
+                )
                 result.fold(
                     onSuccess = { response ->
                         if (response.capture.verificationStatus != VerificationStatus.VERIFIED) {
+                            val message = buildVerificationFailureMessage(
+                                response.failureReason ?: response.verificationResult.failureReason
+                            )
+                            draftCaptureStore.markVerificationFailed(draft.id, message)
+                            reloadDraft(draft.id)
                             _state.update {
                                 it.copy(
                                     isVerifying = false,
-                                    error = "Verification did not complete successfully."
+                                    error = message
                                 )
                             }
                             return@fold
                         }
 
-                        draftCaptureStore.clearCurrent(deleteFile = false)
+                        draftCaptureStore.markVerified(draft.id, response)
+                        reloadDraft(draft.id)
                         _state.update {
                             it.copy(
                                 isVerifying = false,
@@ -96,19 +138,25 @@ class CaptureReviewViewModel @Inject constructor(
                         }
                     },
                     onFailure = { error ->
+                        val message = error.message ?: "Verification failed"
+                        draftCaptureStore.markVerificationFailed(draft.id, message)
+                        reloadDraft(draft.id)
                         _state.update {
                             it.copy(
                                 isVerifying = false,
-                                error = error.message ?: "Verification failed"
+                                error = message
                             )
                         }
                     }
                 )
             } catch (error: Exception) {
+                val message = error.message ?: "Verification failed"
+                draftCaptureStore.markVerificationFailed(draft.id, message)
+                reloadDraft(draft.id)
                 _state.update {
                     it.copy(
                         isVerifying = false,
-                        error = error.message ?: "Verification failed"
+                        error = message
                     )
                 }
             } finally {
@@ -118,7 +166,8 @@ class CaptureReviewViewModel @Inject constructor(
     }
 
     fun deleteDraft() {
-        draftCaptureStore.clearCurrent(deleteFile = true)
+        val draftId = _state.value.draft?.id ?: return
+        draftCaptureStore.deleteDraft(draftId, deleteFile = true)
         _state.update { it.copy(draft = null, error = null, pendingShare = null) }
     }
 
@@ -203,6 +252,10 @@ class CaptureReviewViewModel @Inject constructor(
         }
     }
 
+    private fun reloadDraft(draftId: String) {
+        _state.update { it.copy(draft = draftCaptureStore.getDraft(draftId)) }
+    }
+
     private enum class VerificationHintStage(
         val label: String,
         val allowsAutomaticAdvance: Boolean,
@@ -221,11 +274,24 @@ class CaptureReviewViewModel @Inject constructor(
     }
 }
 
+private fun buildVerificationFailureMessage(failureReason: String?): String {
+    val detail = when (failureReason) {
+        "capture_integrity_failed" -> "Capture integrity check failed."
+        "device_registration_failed" -> "Device registration failed."
+        "device_signature_failed" -> "Device signature failed."
+        "device_attestation_failed" -> "Device attestation failed."
+        else -> "Verification failed."
+    }
+    return "Verification unsuccessful. $detail"
+}
+
 data class CaptureReviewState(
     val isLoading: Boolean = true,
     val draft: DraftCapture? = null,
     val isVerifying: Boolean = false,
     val verificationHint: String? = null,
     val error: String? = null,
-    val pendingShare: SharePayload? = null
+    val pendingShare: SharePayload? = null,
+    val canShowAttribution: Boolean = false,
+    val showAttribution: Boolean = false,
 )

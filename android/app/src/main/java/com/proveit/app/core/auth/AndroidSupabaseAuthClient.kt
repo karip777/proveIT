@@ -61,6 +61,27 @@ class AndroidSupabaseAuthClient @Inject constructor() : SupabaseAuthClient {
         return session.toSessionData()
     }
 
+    override suspend fun updateAnonymousUser(
+        email: String,
+        password: String,
+        displayName: String?,
+    ): SupabaseSessionData {
+        client.auth.updateUser {
+            this.email = email
+            this.password = password
+            if (!displayName.isNullOrBlank()) {
+                data = buildJsonObject {
+                    put("display_name", displayName)
+                }
+            }
+        }
+
+        val session = client.auth.currentSessionOrNull()
+            ?: throw IllegalStateException("Supabase did not keep the anonymous session alive")
+
+        return session.toSessionData()
+    }
+
     override suspend fun refreshSession(refreshToken: String): SupabaseSessionData {
         val session = client.auth.refreshSession(refreshToken = refreshToken)
         return session.toSessionData()

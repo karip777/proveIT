@@ -38,6 +38,15 @@ import {
 
 export const capturesRouter = Router();
 
+function canBypassAndroidAttestationInDevelopment() {
+  return config.nodeEnv === 'development' && (
+    !config.playIntegrity.enabled
+    || !config.playIntegrity.cloudProjectNumber
+    || !config.playIntegrity.serviceAccountEmail
+    || !config.playIntegrity.privateKey
+  );
+}
+
 // All routes require authentication
 capturesRouter.use(authenticate);
 
@@ -688,6 +697,13 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           name: 'play_integrity',
           passed: result.valid,
           detail: result.detail,
+        });
+      } else if (enrollmentValid && canBypassAndroidAttestationInDevelopment()) {
+        attestAssertionValid = true;
+        checks.push({
+          name: 'play_integrity',
+          passed: true,
+          detail: 'Play Integrity bypassed in local development',
         });
       } else {
         checks.push({

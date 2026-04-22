@@ -604,6 +604,11 @@ private struct VerificationResponse: Codable {
         let enabled: Bool
         let warning: String?
     }
+
+    struct VerificationCheck: Codable {
+        let name: String
+        let passed: Bool
+    }
 }
 
 // MARK: - Result Models

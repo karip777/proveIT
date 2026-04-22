@@ -14,6 +14,7 @@ import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
@@ -66,11 +67,9 @@ object NetworkModule {
     ): OkHttpClient {
         return OkHttpClient.Builder().apply {
             val fallbackBaseUrl = fallbackApiBaseUrlOrNull(BuildConfig.API_BASE_URL)
-            val primaryHealthUrl = deriveHealthUrl(BuildConfig.API_BASE_URL)
-            if (fallbackBaseUrl != null && primaryHealthUrl != null) {
+            if (fallbackBaseUrl != null) {
                 addInterceptor(
                     DebugTunnelFallbackInterceptor(
-                        primaryHealthUrl = primaryHealthUrl,
                         fallbackBaseUrl = fallbackBaseUrl,
                     )
                 )
@@ -102,42 +101,41 @@ object NetworkModule {
 }
 
 private class DebugTunnelFallbackInterceptor(
-    private val primaryHealthUrl: HttpUrl,
     private val fallbackBaseUrl: HttpUrl
 ) : Interceptor {
     @Volatile
-    private var shouldUseFallback = false
-
-    @Volatile
-    private var didCheckPrimaryHealth = false
+    private var fallbackUntilEpochMs = 0L
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val requestToExecute = if (shouldRouteToFallback()) {
+        val usingFallback = shouldRouteToFallback()
+        val requestToExecute = if (usingFallback) {
             request.withBaseUrl(fallbackBaseUrl)
         } else {
             request
         }
 
-        val response = chain.proceed(requestToExecute)
-        return if (!shouldFallback(response)) {
-            response
-        } else {
-            shouldUseFallback = true
-            response.close()
+        return try {
+            val response = chain.proceed(requestToExecute)
+            if (!usingFallback && shouldFallback(response)) {
+                activateFallback()
+                response.close()
+                chain.proceed(request.withBaseUrl(fallbackBaseUrl))
+            } else {
+                response
+            }
+        } catch (error: IOException) {
+            if (usingFallback) {
+                throw error
+            }
+
+            activateFallback()
             chain.proceed(request.withBaseUrl(fallbackBaseUrl))
         }
     }
 
-    @Synchronized
     private fun shouldRouteToFallback(): Boolean {
-        if (didCheckPrimaryHealth) {
-            return shouldUseFallback
-        }
-
-        shouldUseFallback = !isPrimaryHealthy()
-        didCheckPrimaryHealth = true
-        return shouldUseFallback
+        return fallbackUntilEpochMs > System.currentTimeMillis()
     }
 
     private fun shouldFallback(response: Response): Boolean {
@@ -145,26 +143,12 @@ private class DebugTunnelFallbackInterceptor(
             response.request.url.host.endsWith(".trycloudflare.com")
     }
 
-    private fun isPrimaryHealthy(): Boolean {
-        val probeClient = OkHttpClient.Builder()
-            .connectTimeout(2, TimeUnit.SECONDS)
-            .readTimeout(2, TimeUnit.SECONDS)
-            .writeTimeout(2, TimeUnit.SECONDS)
-            .build()
+    private fun activateFallback() {
+        fallbackUntilEpochMs = System.currentTimeMillis() + FALLBACK_WINDOW_MS
+    }
 
-        val probeRequest = Request.Builder()
-            .url(primaryHealthUrl)
-            .get()
-            .header("User-Agent", "ProveIT-Android/${BuildConfig.VERSION_NAME}")
-            .build()
-
-        return try {
-            probeClient.newCall(probeRequest).execute().use { response ->
-                response.isSuccessful
-            }
-        } catch (_: Exception) {
-            false
-        }
+    private companion object {
+        const val FALLBACK_WINDOW_MS = 60_000L
     }
 }
 

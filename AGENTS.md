@@ -51,8 +51,11 @@ Notes:
 - iOS tests + simulator build: `./scripts/ios-test.sh`
 - Android unit tests: `./scripts/android-test.sh`
 - Android unit tests + debug assemble: `./scripts/android-test.sh --assemble`
+- Mobile parity contract: `node ./scripts/check-mobile-parity.mjs`
 - Prefer the repo wrappers over raw `xcodebuild` or Gradle so local and CI assumptions stay consistent.
 - For broader setup and prerequisites, refer to [README.md](/Users/bencohen/Desktop/prove-it/README.md).
+
+The parity contract reads [mobile-parity/features.json](/Users/bencohen/Desktop/prove-it/mobile-parity/features.json). Keep that manifest aligned with feature ownership, test coverage, and any intentional platform-only exemptions.
 
 ## PR Publishing Gate
 
@@ -84,6 +87,8 @@ Map changed paths to the checks that would run in CI for those paths. If a chang
   run backend test, typecheck, and lint locally.
 - Workflow edits:
   run the local commands implied by the edited workflow, even if no product code changed.
+- `.github/workflows/mobile-parity.yml`, `mobile-parity/**`, `scripts/check-mobile-parity.mjs`:
+  run `node ./scripts/check-mobile-parity.mjs` locally.
 
 ## Blockers
 

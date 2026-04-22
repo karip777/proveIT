@@ -12,12 +12,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayCircleFilled
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,9 +30,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
-import com.proveit.app.core.models.Capture
 import com.proveit.app.core.models.VerificationStatus
+import com.proveit.app.features.gallery.GalleryCaptureItem
 import com.proveit.app.features.gallery.GalleryViewModel
+import java.io.File
 
 /**
  * Gallery screen showing user's captures.
@@ -38,11 +42,19 @@ import com.proveit.app.features.gallery.GalleryViewModel
 @Composable
 fun GalleryScreen(
     viewModel: GalleryViewModel = hiltViewModel(),
-    onCaptureClick: (String) -> Unit
+    onOpenCamera: () -> Unit,
+    onCaptureClick: (GalleryCaptureItem) -> Unit
 ) {
     val galleryState by viewModel.galleryState.collectAsState()
     val pullRefreshState = rememberPullToRefreshState()
-    
+    var newestFirst by rememberSaveable { mutableStateOf(true) }
+    val captures = remember(galleryState.captures, newestFirst) {
+        if (newestFirst) {
+            galleryState.captures.sortedByDescending { it.capturedAt }
+        } else {
+            galleryState.captures.sortedBy { it.capturedAt }
+        }
+    }
     LaunchedEffect(Unit) {
         viewModel.loadCaptures()
     }
@@ -83,12 +95,12 @@ fun GalleryScreen(
                 galleryState.isLoading && galleryState.captures.isEmpty() -> {
                     LoadingContent()
                 }
-                galleryState.captures.isEmpty() -> {
-                    EmptyContent()
+                captures.isEmpty() -> {
+                    EmptyContent(onOpenCamera = onOpenCamera)
                 }
                 else -> {
                     CapturesGrid(
-                        captures = galleryState.captures,
+                        captures = captures,
                         onCaptureClick = onCaptureClick,
                         onLoadMore = { viewModel.loadMore() },
                         hasMore = galleryState.hasMore
@@ -115,7 +127,9 @@ private fun LoadingContent() {
 }
 
 @Composable
-private fun EmptyContent() {
+private fun EmptyContent(
+    onOpenCamera: () -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -133,13 +147,22 @@ private fun EmptyContent() {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(onClick = onOpenCamera) {
+            Icon(
+                imageVector = Icons.Default.PhotoCamera,
+                contentDescription = null
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Open Camera")
+        }
     }
 }
 
 @Composable
 private fun CapturesGrid(
-    captures: List<Capture>,
-    onCaptureClick: (String) -> Unit,
+    captures: List<GalleryCaptureItem>,
+    onCaptureClick: (GalleryCaptureItem) -> Unit,
     onLoadMore: () -> Unit,
     hasMore: Boolean
 ) {
@@ -152,7 +175,7 @@ private fun CapturesGrid(
         items(captures, key = { it.id }) { capture ->
             CaptureGridItem(
                 capture = capture,
-                onClick = { onCaptureClick(capture.id) }
+                onClick = { onCaptureClick(capture) }
             )
         }
         
@@ -176,7 +199,7 @@ private fun CapturesGrid(
 
 @Composable
 private fun CaptureGridItem(
-    capture: Capture,
+    capture: GalleryCaptureItem,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -191,7 +214,7 @@ private fun CaptureGridItem(
                 onClick = onClick
             )
     ) {
-        if (capture.isVideo) {
+        if (capture.mimeType.startsWith("video/")) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -207,7 +230,7 @@ private fun CaptureGridItem(
             }
         } else {
             AsyncImage(
-                model = capture.fileUrl,
+                model = if (capture.isLocal) File(capture.previewPath) else capture.previewPath,
                 contentDescription = "Capture",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -228,6 +251,7 @@ private fun CaptureGridItem(
         ) {
             Icon(
                 imageVector = when (capture.verificationStatus) {
+                    VerificationStatus.LOCAL -> Icons.Default.PhotoCamera
                     VerificationStatus.VERIFIED -> Icons.Default.CheckCircle
                     VerificationStatus.PENDING -> Icons.Default.Schedule
                     VerificationStatus.FAILED -> Icons.Default.Error
@@ -235,6 +259,7 @@ private fun CaptureGridItem(
                 },
                 contentDescription = capture.verificationStatus.displayName,
                 tint = when (capture.verificationStatus) {
+                    VerificationStatus.LOCAL -> Color.White
                     VerificationStatus.VERIFIED -> Color.Green
                     VerificationStatus.PENDING -> Color.Yellow
                     VerificationStatus.FAILED -> Color.Red

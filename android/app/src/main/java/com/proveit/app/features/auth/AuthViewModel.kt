@@ -114,6 +114,64 @@ class AuthViewModel @Inject constructor(
         }
     }
 
+    fun linkAnonymousAccount(email: String, password: String, displayName: String?) {
+        viewModelScope.launch {
+            _authState.update { it.copy(isLoading = true, error = null) }
+
+            val result = authRepository.linkAnonymousAccount(email, password, displayName)
+
+            result.fold(
+                onSuccess = { user ->
+                    _authState.update {
+                        it.copy(
+                            isLoading = false,
+                            isAuthenticated = true,
+                            user = user,
+                            error = null
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _authState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = error.message ?: "Account upgrade failed"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun startFreshAccount(email: String, password: String, displayName: String?) {
+        viewModelScope.launch {
+            _authState.update { it.copy(isLoading = true, error = null) }
+
+            val result = authRepository.startFreshAccount(email, password, displayName)
+
+            result.fold(
+                onSuccess = { user ->
+                    _authState.update {
+                        it.copy(
+                            isLoading = false,
+                            isAuthenticated = true,
+                            user = user,
+                            error = null
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _authState.update {
+                        it.copy(
+                            isLoading = false,
+                            error = error.message ?: "Account creation failed"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     fun getStarted() {
         viewModelScope.launch {
             _authState.update { it.copy(isLoading = true, error = null) }

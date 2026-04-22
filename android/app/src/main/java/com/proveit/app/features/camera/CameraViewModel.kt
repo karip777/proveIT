@@ -1,6 +1,13 @@
 package com.proveit.app.features.camera
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Build
+import android.os.Looper
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.video.FileOutputOptions
@@ -11,6 +18,7 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.proveit.app.features.camera.data.DraftCaptureStore
 import com.proveit.app.features.camera.ui.CameraState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -36,18 +44,36 @@ import kotlin.coroutines.suspendCoroutine
  */
 @HiltViewModel
 class CameraViewModel @Inject constructor(
-    private val draftCaptureStore: DraftCaptureStore
+    @ApplicationContext context: Context,
+    private val draftCaptureStore: DraftCaptureStore,
 ) : ViewModel() {
-    companion object {
-        private const val MAX_RECORDING_DURATION_MILLIS = 30_000L
-    }
-
     private val _cameraState = MutableStateFlow(CameraState())
     val cameraState: StateFlow<CameraState> = _cameraState.asStateFlow()
 
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private var activeRecording: Recording? = null
     private var autoStopJob: Job? = null
+    private val sharedPreferences: SharedPreferences =
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val appContext = context
+    private val locationManager: LocationManager =
+        context.getSystemService(LocationManager::class.java)
+    @Volatile
+    private var cachedLocation: CaptureCoordinates? = null
+
+    fun shouldRequestLocationPermission(): Boolean {
+        return includeLocationEnabled() &&
+            !hasLocationPermission()
+    }
+
+    fun prefetchLocationIfNeeded() {
+        if (!includeLocationEnabled()) return
+        viewModelScope.launch {
+            if (hasLocationPermission() && peekCachedLocation() == null) {
+                getCurrentLocation()
+            }
+        }
+    }
 
     fun capturePhoto(
         context: Context,
@@ -96,12 +122,19 @@ class CameraViewModel @Inject constructor(
                 }
 
                 val timestamp = System.currentTimeMillis()
+                val locationSnapshot = buildLocationSnapshot()
                 val draft = withContext(Dispatchers.IO) {
                     draftCaptureStore.saveDraft(
                         sourceFile = photoFile,
                         mimeType = "image/jpeg",
-                        capturedAtMillis = timestamp
+                        capturedAtMillis = timestamp,
+                        latitude = locationSnapshot.latitude,
+                        longitude = locationSnapshot.longitude,
+                        isLocationPending = locationSnapshot.isPending,
                     )
+                }
+                if (locationSnapshot.isPending) {
+                    resolveLocationForDraft(draft.id)
                 }
                 _cameraState.update {
                     it.copy(
@@ -192,12 +225,19 @@ class CameraViewModel @Inject constructor(
 
                         viewModelScope.launch {
                             try {
+                                val locationSnapshot = buildLocationSnapshot()
                                 val draft = withContext(Dispatchers.IO) {
                                     draftCaptureStore.saveDraft(
                                         sourceFile = videoFile,
                                         mimeType = "video/mp4",
-                                        capturedAtMillis = System.currentTimeMillis()
+                                        capturedAtMillis = System.currentTimeMillis(),
+                                        latitude = locationSnapshot.latitude,
+                                        longitude = locationSnapshot.longitude,
+                                        isLocationPending = locationSnapshot.isPending,
                                     )
+                                }
+                                if (locationSnapshot.isPending) {
+                                    resolveLocationForDraft(draft.id)
                                 }
                                 _cameraState.update {
                                     it.copy(
@@ -246,6 +286,39 @@ class CameraViewModel @Inject constructor(
         _cameraState.update { it.copy(error = null) }
     }
 
+    private suspend fun buildLocationSnapshot(): PendingLocationSnapshot {
+        if (!includeLocationEnabled()) {
+            return PendingLocationSnapshot()
+        }
+
+        if (!hasLocationPermission()) {
+            return PendingLocationSnapshot()
+        }
+
+        val cachedLocation = peekCachedLocation()
+        return if (cachedLocation != null) {
+            PendingLocationSnapshot(
+                latitude = cachedLocation.latitude,
+                longitude = cachedLocation.longitude,
+                isPending = false,
+            )
+        } else {
+            PendingLocationSnapshot(isPending = true)
+        }
+    }
+
+    private fun resolveLocationForDraft(draftId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val location = getCurrentLocation()
+            draftCaptureStore.updateLocation(
+                draftId = draftId,
+                latitude = location?.latitude,
+                longitude = location?.longitude,
+                didLookupFail = location == null,
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         activeRecording?.close()
@@ -254,4 +327,131 @@ class CameraViewModel @Inject constructor(
         autoStopJob = null
         cameraExecutor.shutdown()
     }
+
+    private fun includeLocationEnabled(): Boolean {
+        return sharedPreferences.getBoolean(KEY_INCLUDE_LOCATION, true)
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        val fineGranted = ContextCompat.checkSelfPermission(
+            appContext,
+            android.Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarseGranted = ContextCompat.checkSelfPermission(
+            appContext,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return fineGranted || coarseGranted
+    }
+
+    private fun peekCachedLocation(): CaptureCoordinates? {
+        return cachedLocation ?: readLastKnownLocation()
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private suspend fun getCurrentLocation(): CaptureCoordinates? {
+        if (!hasLocationPermission()) return null
+
+        return kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> requestCurrentLocationApi30()
+                else -> requestSingleUpdateLegacy()
+            }
+        } ?: readLastKnownLocation()
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    @android.annotation.TargetApi(Build.VERSION_CODES.R)
+    private suspend fun requestCurrentLocationApi30(): CaptureCoordinates? {
+        val provider = bestProvider() ?: return readLastKnownLocation()
+        return kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            locationManager.getCurrentLocation(
+                provider,
+                null,
+                ContextCompat.getMainExecutor(appContext)
+            ) { location ->
+                val coordinates = location?.toCaptureCoordinates()
+                if (coordinates != null) {
+                    cachedLocation = coordinates
+                }
+                if (continuation.isActive) {
+                    continuation.resume(coordinates)
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @android.annotation.SuppressLint("MissingPermission")
+    private suspend fun requestSingleUpdateLegacy(): CaptureCoordinates? {
+        val provider = bestProvider() ?: return readLastKnownLocation()
+        return kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    locationManager.removeUpdates(this)
+                    val coordinates = location.toCaptureCoordinates()
+                    cachedLocation = coordinates
+                    if (continuation.isActive) {
+                        continuation.resume(coordinates)
+                    }
+                }
+
+                override fun onProviderDisabled(provider: String) = Unit
+                override fun onProviderEnabled(provider: String) = Unit
+            }
+
+            continuation.invokeOnCancellation {
+                locationManager.removeUpdates(listener)
+            }
+
+            locationManager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun readLastKnownLocation(): CaptureCoordinates? {
+        if (!hasLocationPermission()) return null
+        val location = sequenceOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER,
+        ).mapNotNull { provider ->
+            runCatching { locationManager.getLastKnownLocation(provider) }.getOrNull()
+        }.maxByOrNull { it.time } ?: return null
+
+        return location.toCaptureCoordinates().also { cachedLocation = it }
+    }
+
+    private fun bestProvider(): String? {
+        return when {
+            locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) ->
+                LocationManager.GPS_PROVIDER
+            locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ->
+                LocationManager.NETWORK_PROVIDER
+            locationManager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER) ->
+                LocationManager.PASSIVE_PROVIDER
+            else -> null
+        }
+    }
+
+    private fun Location.toCaptureCoordinates(): CaptureCoordinates {
+        return CaptureCoordinates(latitude = latitude, longitude = longitude)
+    }
+
+    companion object {
+        private const val MAX_RECORDING_DURATION_MILLIS = 30_000L
+        private const val PREFERENCES_NAME = "proveit_preferences"
+        private const val KEY_INCLUDE_LOCATION = "include_location"
+    }
 }
+
+private data class PendingLocationSnapshot(
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val isPending: Boolean = false,
+)
+
+private data class CaptureCoordinates(
+    val latitude: Double,
+    val longitude: Double,
+)

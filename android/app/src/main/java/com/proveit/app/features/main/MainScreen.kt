@@ -40,32 +40,7 @@ fun MainScreen(
     val showBottomBar = currentDestination?.route != Screen.CaptureDetail.route &&
         currentDestination?.route != Screen.CaptureReview.route
     
-    val tabs = listOf(
-        BottomNavItem(
-            route = Screen.Gallery.route,
-            label = "Gallery",
-            selectedIcon = Icons.Filled.PhotoLibrary,
-            unselectedIcon = Icons.Outlined.PhotoLibrary
-        ),
-        BottomNavItem(
-            route = Screen.Camera.route,
-            label = "Capture",
-            selectedIcon = Icons.Filled.Camera,
-            unselectedIcon = Icons.Outlined.Camera
-        ),
-        BottomNavItem(
-            route = Screen.Verify.route,
-            label = "Verify",
-            selectedIcon = Icons.Filled.VerifiedUser,
-            unselectedIcon = Icons.Outlined.VerifiedUser
-        ),
-        BottomNavItem(
-            route = Screen.Profile.route,
-            label = "Profile",
-            selectedIcon = Icons.Filled.Person,
-            unselectedIcon = Icons.Outlined.Person
-        )
-    )
+    val tabs = mainTabDefinitions.map(::bottomNavItemFor)
     
     Scaffold(
         bottomBar = {
@@ -108,8 +83,17 @@ fun MainScreen(
         ) {
             composable(Screen.Gallery.route) {
                 GalleryScreen(
-                    onCaptureClick = { captureId ->
-                        navController.navigate(Screen.CaptureDetail.createRoute(captureId))
+                    onOpenCamera = {
+                        navController.navigate(Screen.Camera.route) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onCaptureClick = { capture ->
+                        if (capture.isLocal) {
+                            navController.navigate(Screen.CaptureReview.createRoute(capture.id))
+                        } else {
+                            navController.navigate(Screen.CaptureDetail.createRoute(capture.id))
+                        }
                     }
                 )
             }
@@ -158,3 +142,57 @@ private data class BottomNavItem(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 )
+
+internal data class MainTabDefinition(
+    val route: String,
+    val label: String,
+)
+
+internal val mainTabDefinitions = listOf(
+    MainTabDefinition(
+        route = Screen.Camera.route,
+        label = "Capture",
+    ),
+    MainTabDefinition(
+        route = Screen.Gallery.route,
+        label = "Gallery",
+    ),
+    MainTabDefinition(
+        route = Screen.Verify.route,
+        label = "Verify",
+    ),
+    MainTabDefinition(
+        route = Screen.Profile.route,
+        label = "Profile",
+    ),
+)
+
+private fun bottomNavItemFor(definition: MainTabDefinition): BottomNavItem {
+    return when (definition.route) {
+        Screen.Camera.route -> BottomNavItem(
+            route = definition.route,
+            label = definition.label,
+            selectedIcon = Icons.Filled.Camera,
+            unselectedIcon = Icons.Outlined.Camera,
+        )
+        Screen.Gallery.route -> BottomNavItem(
+            route = definition.route,
+            label = definition.label,
+            selectedIcon = Icons.Filled.PhotoLibrary,
+            unselectedIcon = Icons.Outlined.PhotoLibrary,
+        )
+        Screen.Verify.route -> BottomNavItem(
+            route = definition.route,
+            label = definition.label,
+            selectedIcon = Icons.Filled.VerifiedUser,
+            unselectedIcon = Icons.Outlined.VerifiedUser,
+        )
+        Screen.Profile.route -> BottomNavItem(
+            route = definition.route,
+            label = definition.label,
+            selectedIcon = Icons.Filled.Person,
+            unselectedIcon = Icons.Outlined.Person,
+        )
+        else -> error("Unknown main tab route: ${definition.route}")
+    }
+}

@@ -25,6 +25,15 @@ import { ApiError } from '../lib/errors';
 
 export const authRouter = Router();
 
+function canBypassAndroidAttestationInDevelopment() {
+  return config.nodeEnv === 'development' && (
+    !config.playIntegrity.enabled
+    || !config.playIntegrity.cloudProjectNumber
+    || !config.playIntegrity.serviceAccountEmail
+    || !config.playIntegrity.privateKey
+  );
+}
+
 // ==================== Schemas ====================
 
 const registerDeviceSchema = z.object({
@@ -266,6 +275,7 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
     // If App Attest is enabled and the device needs enrollment (or re-enrollment),
     // issue a fresh challenge and bind the device row to the current App Attest key.
     let attestChallenge: string | null = null;
+    let deviceAttested = device.attested;
     if (needsFreshAppAttestEnrollment) {
       attestChallenge = crypto.randomBytes(32).toString('base64');
       await prisma.device.update({
@@ -278,6 +288,12 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
           attestPublicKey: attestChallenge,
         },
       });
+      console.log('[auth/device] Issued App Attest challenge', {
+        platform,
+        deviceId,
+        attestKeyId: incomingAttestKeyId,
+      });
+      deviceAttested = false;
     }
 
     if (platform === 'android' && playIntegrityToken && publicKey) {
@@ -298,6 +314,19 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
           attestCounter: 0,
         },
       });
+      deviceAttested = true;
+    } else if (platform === 'android' && publicKey && canBypassAndroidAttestationInDevelopment()) {
+      await prisma.device.update({
+        where: { id: device.id },
+        data: {
+          attested: true,
+          attestCounter: 0,
+        },
+      });
+      deviceAttested = true;
+      console.warn('[auth/device] Bypassing Play Integrity enrollment in local development', {
+        deviceId,
+      });
     }
 
     res.json({
@@ -308,6 +337,7 @@ authRouter.post('/device', authenticate, validateRequest(registerDeviceSchema), 
         device_name: device.deviceName,
         registered_at: device.registeredAt.toISOString(),
       },
+      device_attested: !needsFreshAppAttestEnrollment && deviceAttested,
       attest_challenge: attestChallenge,
     });
   } catch (error) {

@@ -28,6 +28,8 @@ data class Capture(
     val verified: Boolean,
     @SerializedName("verification_status")
     val verificationStatus: VerificationStatus,
+    @SerializedName("failure_reason")
+    val failureReason: String? = null,
     val latitude: Double?,
     val longitude: Double?,
     @SerializedName("device_id")
@@ -80,6 +82,8 @@ data class Capture(
  * Verification status enum.
  */
 enum class VerificationStatus {
+    LOCAL,
+
     @SerializedName("pending")
     PENDING,
     
@@ -94,6 +98,7 @@ enum class VerificationStatus {
     
     val displayName: String
         get() = when (this) {
+            LOCAL -> "Local"
             PENDING -> "Pending"
             VERIFIED -> "Verified"
             FAILED -> "Failed"
@@ -125,6 +130,12 @@ data class CapturesResponse(
  */
 data class CaptureUploadResponse(
     val capture: Capture,
+    @SerializedName("verification_status")
+    val verificationStatus: VerificationStatus? = null,
+    @SerializedName("failure_reason")
+    val failureReason: String? = null,
+    @SerializedName("verification_checks")
+    val verificationChecks: List<VerificationCheck> = emptyList(),
     @SerializedName("verification_result")
     val verificationResult: VerificationResult,
     val trust: TrustInfo? = null,
@@ -137,6 +148,8 @@ data class CaptureUploadResponse(
 data class VerificationResult(
     val passed: Boolean,
     val checks: List<VerificationCheck>,
+    @SerializedName("failure_reason")
+    val failureReason: String? = null,
     @SerializedName("failure_reasons")
     val failureReasons: List<String>? = null
 )

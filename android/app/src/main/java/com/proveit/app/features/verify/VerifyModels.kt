@@ -24,6 +24,8 @@ data class PublicVerification(
     val fileHash: String,
     @SerializedName("file_url")
     val fileUrl: String,
+    @SerializedName("media_available")
+    val mediaAvailable: Boolean = true,
     @SerializedName("file_size")
     val fileSize: Int,
     @SerializedName("mime_type")
@@ -58,7 +60,7 @@ data class PublicVerification(
     val trust: TrustInfo? = null
 ) {
     val displayVerified: Boolean
-        get() = verified || verificationStatus == VerificationStatus.PENDING
+        get() = verified
 
     val mediaTypeLabel: String
         get() = if (isVideo) "Video" else "Photo"

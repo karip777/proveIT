@@ -201,7 +201,8 @@ verifyPageRouter.get('/:id/media', async (req, res) => {
     }
 
     if (!isHeifLikeMimeType(capture.mimeType)) {
-      res.redirect(302, await getDisplayUrl(capture.filePath));
+      const resolvedMedia = await resolveVerifyMedia(req, capture.filePath);
+      res.redirect(302, resolvedMedia.fileUrl);
       return;
     }
 
@@ -306,6 +307,9 @@ verifyPageRouter.get('/:id', async (req, res) => {
     }
 
     const wordCode = threeWordCode(capture.fileHash);
+    const resolvedMedia = isHeifLikeMimeType(capture.mimeType)
+      ? { fileUrl: buildVerifyMediaPath(capture.id), mediaAvailable: true }
+      : await resolveVerifyMedia(req, capture.filePath);
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED';
     const capturedBy = capture.showAttribution && capture.profile
@@ -325,7 +329,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
       wordCode,
       fileHash: capture.fileHash,
       fileUrl: buildVerifyMediaPath(capture.id),
-      mediaAvailable: true,
+      mediaAvailable: resolvedMedia.mediaAvailable,
       fileSize: capture.fileSize,
       isVideo,
       isVerified,
@@ -903,6 +907,21 @@ function renderVerificationPage(data: VerificationPageData): string {
     .screen-warning-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
     .screen-warning-text { font-size: 13px; color: #eab308; line-height: 1.5; }
     .screen-warning-note { font-size: 11px; color: #a3a3a3; margin-top: 4px; }
+    .media-unavailable {
+      width: min(100%, 720px);
+      min-height: 320px;
+      padding: 32px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      text-align: center;
+      color: #d4d4d4;
+      background: linear-gradient(135deg, #0a0a0a, #171717);
+    }
+    .media-unavailable-title { font-size: 18px; font-weight: 700; color: #fafafa; }
+    .media-unavailable-note { font-size: 13px; color: #a3a3a3; line-height: 1.6; max-width: 420px; }
     .depth-badge {
       display: inline-flex;
       align-items: center;

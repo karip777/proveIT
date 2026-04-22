@@ -636,6 +636,7 @@ struct UsernameCheckResponse: Codable { let available: Bool; let reason: String?
 
 struct DeviceRegistrationResponse: Codable {
     let device: RegisteredDevice
+    let deviceAttested: Bool
     let attestChallenge: String?
 }
 

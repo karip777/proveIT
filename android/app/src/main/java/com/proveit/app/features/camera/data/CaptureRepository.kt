@@ -1,9 +1,13 @@
 package com.proveit.app.features.camera.data
 
+import com.proveit.app.BuildConfig
 import com.proveit.app.core.models.Capture
 import com.proveit.app.core.models.CaptureUploadResponse
+import com.proveit.app.core.network.productionApiBaseUrl
 import com.proveit.app.core.network.ApiService
+import com.proveit.app.core.security.DeviceAttestationService
 import com.proveit.app.core.security.SignedCapture
+import com.proveit.app.features.auth.data.AuthRepository
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -16,15 +20,40 @@ import javax.inject.Singleton
  */
 @Singleton
 class CaptureRepository @Inject constructor(
-    private val apiService: ApiService
+    private val apiService: ApiService,
+    private val authRepository: AuthRepository,
+    private val deviceAttestationService: DeviceAttestationService,
 ) {
     
     /**
      * Uploads a signed capture to the server.
      */
-    suspend fun uploadCapture(signedCapture: SignedCapture): Result<CaptureUploadResponse> {
+    suspend fun uploadCapture(
+        signedCapture: SignedCapture,
+        showAttribution: Boolean? = null
+    ): Result<CaptureUploadResponse> {
         return try {
-            val requestParts = buildCaptureUploadRequestParts(signedCapture)
+            try {
+                authRepository.ensureDeviceEnrollment()
+            } catch (_: Exception) {
+                return Result.failure(Exception("Verification unsuccessful. Device registration failed."))
+            }
+
+            val playIntegrityToken = try {
+                deviceAttestationService.getUploadIntegrityToken(signedCapture.metadataJson)
+            } catch (_: Exception) {
+                if (allowLocalDevelopmentAttestationBypass()) {
+                    null
+                } else {
+                    return Result.failure(Exception("Verification unsuccessful. Device attestation failed."))
+                }
+            }
+
+            val requestParts = buildCaptureUploadRequestParts(
+                signedCapture = signedCapture,
+                playIntegrityToken = playIntegrityToken,
+                showAttribution = showAttribution,
+            )
             val imagePart = MultipartBody.Part.createFormData(
                 requestParts.filePartName,
                 requestParts.filename,
@@ -33,10 +62,13 @@ class CaptureRepository @Inject constructor(
             
             val metadataPart = requestParts.metadataJson
                 .toRequestBody("application/json".toMediaType())
+            val attestationPayloadPart = requestParts.attestationPayload
+                .toRequestBody("application/json".toMediaType())
             
             val response = apiService.uploadCapture(
                 file = imagePart,
-                metadata = metadataPart
+                metadata = metadataPart,
+                attestationPayload = attestationPayloadPart
             )
             
             if (response.isSuccessful && response.body() != null) {
@@ -104,5 +136,11 @@ class CaptureRepository @Inject constructor(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun allowLocalDevelopmentAttestationBypass(): Boolean {
+        return BuildConfig.DEBUG &&
+            BuildConfig.PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER.isBlank() &&
+            BuildConfig.API_BASE_URL != productionApiBaseUrl
     }
 }

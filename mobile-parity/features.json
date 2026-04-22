@@ -1,0 +1,210 @@
+{
+  "schemaVersion": 1,
+  "scanRoots": {
+    "ios": [
+      "ios/ProveIT IOS/ProveIT IOS/Features"
+    ],
+    "android": [
+      "android/app/src/main/java/com/proveit/app/features"
+    ]
+  },
+  "sourceExtensions": {
+    "ios": [
+      ".swift"
+    ],
+    "android": [
+      ".kt"
+    ]
+  },
+  "features": [
+    {
+      "id": "auth-and-account-upgrade",
+      "description": "Authentication, anonymous onboarding, and account upgrade flows.",
+      "parity": "shared",
+      "ios": {
+        "sources": [
+          "ios/ProveIT IOS/ProveIT IOS/Features/Auth/AuthError+FriendlyMessage.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Auth/AuthManager.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Auth/ViewModels/LoginViewModel.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Auth/ViewModels/SignUpViewModel.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Auth/Views/AccountSuspendedView.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Auth/Views/AuthenticationFlow.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Auth/Views/UpgradeAccountView.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Auth/Views/WelcomeView.swift"
+        ],
+        "tests": [
+          "ios/ProveIT IOS/ProveIT IOSTests/ViewModelTests.swift",
+          "ios/ProveIT IOS/ProveIT IOSTests/AuthErrorFriendlyMessageTests.swift"
+        ]
+      },
+      "android": {
+        "sources": [
+          "android/app/src/main/java/com/proveit/app/features/auth/AuthViewModel.kt",
+          "android/app/src/main/java/com/proveit/app/features/auth/data/AuthRepository.kt",
+          "android/app/src/main/java/com/proveit/app/features/auth/ui/AuthScreen.kt"
+        ],
+        "tests": [
+          "android/app/src/test/java/com/proveit/app/features/auth/data/AuthRepositoryTest.kt"
+        ]
+      }
+    },
+    {
+      "id": "main-navigation",
+      "description": "Primary tab order and labels across the mobile app.",
+      "parity": "shared",
+      "ios": {
+        "sources": [
+          "ios/ProveIT IOS/ProveIT IOS/Features/Main/MainTabView.swift"
+        ],
+        "tests": [
+          "ios/ProveIT IOS/ProveIT IOSTests/MainNavigationParityTests.swift"
+        ]
+      },
+      "android": {
+        "sources": [
+          "android/app/src/main/java/com/proveit/app/features/main/MainScreen.kt"
+        ],
+        "tests": [
+          "android/app/src/test/java/com/proveit/app/features/main/MainNavigationParityTest.kt"
+        ]
+      }
+    },
+    {
+      "id": "camera-capture-and-review",
+      "description": "In-app capture flow and review before verification upload.",
+      "parity": "shared",
+      "ios": {
+        "sources": [
+          "ios/ProveIT IOS/ProveIT IOS/Features/Camera/CameraManager.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Camera/Views/CameraPreviewView.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Camera/Views/CameraView.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Camera/Views/CaptureReviewView.swift"
+        ],
+        "tests": [
+          "ios/ProveIT IOS/ProveIT IOSTests/CaptureModelTests.swift"
+        ]
+      },
+      "android": {
+        "sources": [
+          "android/app/src/main/java/com/proveit/app/features/camera/CameraViewModel.kt",
+          "android/app/src/main/java/com/proveit/app/features/camera/data/CaptureRepository.kt",
+          "android/app/src/main/java/com/proveit/app/features/camera/data/CaptureUploadContract.kt",
+          "android/app/src/main/java/com/proveit/app/features/camera/data/DraftCaptureBindings.kt",
+          "android/app/src/main/java/com/proveit/app/features/camera/data/DraftCaptureStore.kt",
+          "android/app/src/main/java/com/proveit/app/features/camera/ui/CameraScreen.kt",
+          "android/app/src/main/java/com/proveit/app/features/camera/ui/CaptureReviewScreen.kt",
+          "android/app/src/main/java/com/proveit/app/features/camera/ui/CaptureReviewViewModel.kt"
+        ],
+        "tests": [
+          "android/app/src/test/java/com/proveit/app/features/camera/data/CaptureUploadContractTest.kt"
+        ]
+      }
+    },
+    {
+      "id": "gallery-and-local-captures",
+      "description": "Capture listing, local draft surfacing, and gallery refresh behavior.",
+      "parity": "shared",
+      "ios": {
+        "sources": [
+          "ios/ProveIT IOS/ProveIT IOS/Features/Gallery/ViewModels/GalleryViewModel.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Gallery/Views/GalleryView.swift"
+        ],
+        "tests": [
+          "ios/ProveIT IOS/ProveIT IOSTests/CaptureModelTests.swift"
+        ]
+      },
+      "android": {
+        "sources": [
+          "android/app/src/main/java/com/proveit/app/features/gallery/GalleryViewModel.kt",
+          "android/app/src/main/java/com/proveit/app/features/gallery/ui/GalleryScreen.kt"
+        ],
+        "tests": [
+          "android/app/src/test/java/com/proveit/app/core/models/ApiParsingTest.kt"
+        ]
+      }
+    },
+    {
+      "id": "capture-detail",
+      "description": "Verified capture detail presentation and share affordances after upload.",
+      "parity": "shared",
+      "ios": {
+        "sources": [
+          "ios/ProveIT IOS/ProveIT IOS/Features/Gallery/Views/CaptureDetailView.swift"
+        ],
+        "tests": [
+          "ios/ProveIT IOS/ProveIT IOSTests/CaptureModelTests.swift"
+        ]
+      },
+      "android": {
+        "sources": [
+          "android/app/src/main/java/com/proveit/app/features/gallery/ui/CaptureDetailScreen.kt",
+          "android/app/src/main/java/com/proveit/app/features/gallery/ui/CaptureDetailViewModel.kt"
+        ],
+        "tests": [
+          "android/app/src/test/java/com/proveit/app/core/models/ApiParsingTest.kt"
+        ]
+      }
+    },
+    {
+      "id": "verify-lookup-and-detail",
+      "description": "Verification lookup, detail rendering, and in-flow trust messaging.",
+      "parity": "shared",
+      "ios": {
+        "sources": [
+          "ios/ProveIT IOS/ProveIT IOS/Features/Report/Views/ReportView.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Verify/VerifyModels.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Verify/VerifyViewModel.swift",
+          "ios/ProveIT IOS/ProveIT IOS/Features/Verify/Views/VerifyView.swift"
+        ],
+        "tests": [
+          "ios/ProveIT IOS/ProveIT IOSTests/VerifyModelTests.swift"
+        ]
+      },
+      "android": {
+        "sources": [
+          "android/app/src/main/java/com/proveit/app/features/verify/VerifyModels.kt",
+          "android/app/src/main/java/com/proveit/app/features/verify/VerifyViewModel.kt",
+          "android/app/src/main/java/com/proveit/app/features/verify/WebsiteLookupClient.kt",
+          "android/app/src/main/java/com/proveit/app/features/verify/ui/VerifyScreen.kt"
+        ],
+        "tests": [
+          "android/app/src/test/java/com/proveit/app/features/verify/VerifyModelsTest.kt",
+          "android/app/src/test/java/com/proveit/app/features/verify/WebsiteLookupClientTest.kt"
+        ]
+      }
+    },
+    {
+      "id": "profile-and-settings",
+      "description": "Profile, quota display, attribution defaults, and settings preferences.",
+      "parity": "shared",
+      "ios": {
+        "sources": [
+          "ios/ProveIT IOS/ProveIT IOS/Features/Profile/Views/ProfileView.swift"
+        ],
+        "tests": [
+          "ios/ProveIT IOS/ProveIT IOSTests/CaptureModelTests.swift"
+        ]
+      },
+      "android": {
+        "sources": [
+          "android/app/src/main/java/com/proveit/app/features/profile/ProfileViewModel.kt",
+          "android/app/src/main/java/com/proveit/app/features/profile/ui/ProfileScreen.kt"
+        ],
+        "tests": [
+          "android/app/src/test/java/com/proveit/app/core/models/ApiParsingTest.kt"
+        ]
+      }
+    }
+  ],
+  "exemptions": [
+    {
+      "id": "ios-share-activity-routing",
+      "platform": "ios",
+      "reason": "The iOS share sheet routes captions differently by target app, which does not map one-for-one to Android's share intent behavior.",
+      "sources": [],
+      "tests": [
+        "ios/ProveIT IOS/ProveIT IOSTests/ShareActivityRoutingTests.swift"
+      ]
+    }
+  ]
+}

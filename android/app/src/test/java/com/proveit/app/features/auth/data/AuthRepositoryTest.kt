@@ -13,11 +13,14 @@ import com.proveit.app.core.models.UserStats
 import com.proveit.app.core.network.ApiService
 import com.proveit.app.core.network.DeviceRegistrationResponse
 import com.proveit.app.core.network.RegisteredDevice
+import com.proveit.app.core.network.ReportRequest
+import com.proveit.app.core.network.ReportResponse
 import com.proveit.app.core.network.SyncProfileRequest
 import com.proveit.app.core.network.SyncProfileResponse
 import com.proveit.app.core.network.SyncedProfile
 import com.proveit.app.core.network.UpdateProfileRequest
 import com.proveit.app.core.network.UsernameAvailabilityResponse
+import com.proveit.app.core.security.DeviceAttestationService
 import com.proveit.app.core.security.SigningKeyProvider
 import com.proveit.app.core.storage.TokenStore
 import com.proveit.app.features.camera.data.DraftCaptureManager
@@ -47,6 +50,7 @@ class AuthRepositoryTest {
                     userId = "user-1",
                 )
             ),
+            deviceAttestationService = FakeDeviceAttestationService(),
             signingKeyProvider = FakeSigningKeyProvider("public-key-1"),
             draftCaptureStore = FakeDraftCaptureManager(),
         )
@@ -75,6 +79,7 @@ class AuthRepositoryTest {
             supabaseAuthClient = FakeSupabaseAuthClient(
                 SupabaseSessionData("access-1", "refresh-1", "user-1")
             ),
+            deviceAttestationService = FakeDeviceAttestationService(),
             signingKeyProvider = FakeSigningKeyProvider(null),
             draftCaptureStore = FakeDraftCaptureManager(),
         )
@@ -100,6 +105,7 @@ class AuthRepositoryTest {
                     userId = "anon-user-1",
                 )
             ),
+            deviceAttestationService = FakeDeviceAttestationService(),
             signingKeyProvider = FakeSigningKeyProvider("public-key-1"),
             draftCaptureStore = FakeDraftCaptureManager(),
         )
@@ -130,6 +136,7 @@ class AuthRepositoryTest {
             supabaseAuthClient = FakeSupabaseAuthClient(
                 SupabaseSessionData("access-1", "refresh-1", "user-1")
             ),
+            deviceAttestationService = FakeDeviceAttestationService(),
             signingKeyProvider = signingKeyProvider,
             draftCaptureStore = draftCaptureManager,
         )
@@ -151,6 +158,7 @@ private class FakeSupabaseAuthClient(
     override suspend fun signUp(email: String, password: String, displayName: String?) = session
     override suspend fun signIn(email: String, password: String) = session
     override suspend fun signInAnonymously() = session
+    override suspend fun updateAnonymousUser(email: String, password: String, displayName: String?) = session
     override suspend fun refreshSession(refreshToken: String) = session
     override suspend fun signOut() = Unit
 }
@@ -162,6 +170,16 @@ private class FakeSigningKeyProvider(
     override fun getPublicKey(): String? = publicKey
     override fun resetSigningKey() {
         didReset = true
+    }
+}
+
+private class FakeDeviceAttestationService : DeviceAttestationService {
+    override suspend fun getRegistrationIntegrityToken(deviceId: String, publicKey: String): String {
+        return "registration-token"
+    }
+
+    override suspend fun getUploadIntegrityToken(metadataJson: String): String {
+        return "upload-token"
     }
 }
 
@@ -200,8 +218,12 @@ private class FakeTokenStore(
 
 private class FakeDraftCaptureManager : DraftCaptureManager {
     var didReset = false
+    var didClearCurrentUserCaptures = false
     override fun reset() {
         didReset = true
+    }
+    override fun clearCurrentUserCaptures() {
+        didClearCurrentUserCaptures = true
     }
 }
 
@@ -263,11 +285,16 @@ private class FakeApiService : ApiService {
         return Response.success(UserEnvelope(user))
     }
 
+    override suspend fun reportContent(request: ReportRequest): Response<ReportResponse> {
+        return Response.success(ReportResponse(id = "report-1", status = "OPEN"))
+    }
+
     override suspend fun deleteAccount(): Response<Unit> = Response.success(Unit)
 
     override suspend fun uploadCapture(
         file: MultipartBody.Part,
         metadata: RequestBody,
+        attestationPayload: RequestBody?,
     ): Response<CaptureUploadResponse> {
         throw NotImplementedError()
     }
