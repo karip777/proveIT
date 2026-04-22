@@ -175,7 +175,7 @@ struct ProfileView: View {
 
     private var nextQuotaRefreshText: String {
         guard let quota = authManager.userStats?.quota else { return "--" }
-        guard let nextRefreshAt = quota.nextQuotaRefreshAt else { return "Available now" }
+        guard let nextRefreshAt = quota.nextQuotaRefreshAt else { return "Starts after first capture" }
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
