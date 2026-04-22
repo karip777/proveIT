@@ -85,6 +85,10 @@ function buildMissingMediaUrl(req: Request): string {
   return new URL('/verify/_/missing-media', baseUrl).toString();
 }
 
+function buildVerifyMediaPath(captureId: string): string {
+  return `/verify/${captureId}/media`;
+}
+
 async function resolveVerifyMedia(
   req: Request,
   filePath: string,
@@ -197,7 +201,8 @@ verifyPageRouter.get('/:id/media', async (req, res) => {
     }
 
     if (!isHeifLikeMimeType(capture.mimeType)) {
-      res.redirect(302, await getDisplayUrl(capture.filePath));
+      const resolvedMedia = await resolveVerifyMedia(req, capture.filePath);
+      res.redirect(302, resolvedMedia.fileUrl);
       return;
     }
 
@@ -303,7 +308,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
 
     const wordCode = threeWordCode(capture.fileHash);
     const resolvedMedia = isHeifLikeMimeType(capture.mimeType)
-      ? { fileUrl: `/verify/${capture.id}/media`, mediaAvailable: true }
+      ? { fileUrl: buildVerifyMediaPath(capture.id), mediaAvailable: true }
       : await resolveVerifyMedia(req, capture.filePath);
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED';
@@ -323,7 +328,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
       id: capture.id,
       wordCode,
       fileHash: capture.fileHash,
-      fileUrl: resolvedMedia.fileUrl,
+      fileUrl: buildVerifyMediaPath(capture.id),
       mediaAvailable: resolvedMedia.mediaAvailable,
       fileSize: capture.fileSize,
       isVideo,
