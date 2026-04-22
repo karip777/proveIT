@@ -373,6 +373,7 @@ struct LocalCaptureDetailView: View {
     @ObservedObject private var verificationService = VerificationService.shared
     @EnvironmentObject private var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.screenLayout) private var screenLayout
     
     @State private var currentCaptureId: String
     @State private var showingDeleteConfirm = false
@@ -399,43 +400,43 @@ struct LocalCaptureDetailView: View {
     private var currentIndex: Int {
         captures.firstIndex(where: { $0.id == currentCaptureId }) ?? 0
     }
+
+    private var usesSplitLayout: Bool {
+        screenLayout.isLandscape && screenLayout.isCompactHeight
+    }
+
+    private var detailPanelWidth: CGFloat {
+        min(max(screenLayout.availableWidth * 0.38, 300), 420)
+    }
     
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                // Swipeable media pager
-                TabView(selection: $currentCaptureId) {
-                    ForEach(captures) { capture in
-                        singleCaptureMedia(capture)
-                            .tag(capture.id)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .animation(.easeInOut(duration: 0.2), value: currentCaptureId)
-                
-                // Bottom panel for current capture
+            Group {
                 if let capture = currentCapture {
-                    VStack(spacing: 12) {
-                        // Page indicator
-                        Text("\(currentIndex + 1) of \(captures.count)")
-                            .font(.caption2.weight(.medium))
-                            .foregroundColor(.secondary)
-                        
-                        if capture.status == .verified {
-                            verifiedBanner
+                    if usesSplitLayout {
+                        HStack(spacing: 0) {
+                            mediaPager
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                            detailsPanel(for: capture)
+                                .frame(width: detailPanelWidth)
+                                .frame(maxHeight: .infinity)
+                                .background(Color(.systemBackground))
                         }
-                        
-                        metadataRow(for: capture)
-                        locationStatusRow(for: capture)
-                        depthInfoRow(for: capture)
-                        actionButtons(for: capture)
+                    } else {
+                        VStack(spacing: 0) {
+                            mediaPager
+                                .layoutPriority(1)
+
+                            detailsPanel(for: capture)
+                                .background(Color(.systemBackground))
+                        }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
-                    .padding(.top, 8)
-                    .background(Color(.systemBackground))
+                } else {
+                    Color(.systemBackground)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .navigationTitle("Capture Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -472,6 +473,41 @@ struct LocalCaptureDetailView: View {
                 showAttribution = authManager.currentUser?.attributionDefault ?? false
             }
         }
+    }
+
+    private var mediaPager: some View {
+        TabView(selection: $currentCaptureId) {
+            ForEach(captures) { capture in
+                singleCaptureMedia(capture)
+                    .tag(capture.id)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .animation(.easeInOut(duration: 0.2), value: currentCaptureId)
+    }
+
+    private func detailsPanel(for capture: LocalCapture) -> some View {
+        ScrollView {
+            VStack(spacing: usesSplitLayout ? 16 : 12) {
+                Text("\(currentIndex + 1) of \(captures.count)")
+                    .font(.caption2.weight(.medium))
+                    .foregroundColor(.secondary)
+
+                if capture.status == .verified {
+                    verifiedBanner
+                }
+
+                metadataRow(for: capture)
+                locationStatusRow(for: capture)
+                depthInfoRow(for: capture)
+                actionButtons(for: capture)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, usesSplitLayout ? 20 : 16)
+            .padding(.top, usesSplitLayout ? 20 : 8)
+            .padding(.bottom, usesSplitLayout ? 20 : 8)
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
     
     // MARK: - Single Capture Media (one page in the pager)

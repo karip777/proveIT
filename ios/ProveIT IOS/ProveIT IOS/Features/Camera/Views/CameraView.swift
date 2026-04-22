@@ -35,12 +35,18 @@ struct CameraView: View {
             } else {
                 portraitOverlay
             }
+
+            sceneAnalysisWarningOverlay
         }
         .onAppear {
             isVisible = true
             shouldStopSessionAfterCapture = false
             checkPermissionsAndSetup()
             loadGalleryThumbnail()
+            updateCaptureOrientationFromActiveScene()
+        }
+        .onChange(of: screenLayout.size) { _, _ in
+            updateCaptureOrientationFromActiveScene()
         }
         .onChange(of: isCapturing) { _, capturing in
             guard !capturing, shouldStopSessionAfterCapture, !isVisible else { return }
@@ -123,6 +129,13 @@ struct CameraView: View {
 
     private var landscapeCaptureButtonSize: CGFloat {
         usesCompactLandscapeControls ? 64 : 75
+    }
+
+    private var sceneWarningBottomPadding: CGFloat {
+        if screenLayout.isLandscape {
+            return screenLayout.safeAreaInsets.bottom + (usesCompactLandscapeControls ? 84 : 92)
+        }
+        return screenLayout.safeAreaInsets.bottom + 156
     }
     
     // MARK: - Landscape Controls Overlay
@@ -297,6 +310,9 @@ struct CameraView: View {
                         cameraManager.focus(at: devicePoint, viewPoint: viewPoint)
                         showExposureSlider = true
                         exposureDragOffset = 0
+                    },
+                    onInterfaceOrientationChange: { interfaceOrientation in
+                        cameraManager.updateCaptureOrientation(interfaceOrientation)
                     }
                 )
                 .clipped()
@@ -340,26 +356,6 @@ struct CameraView: View {
                     }
                 }
                 
-                if let analysis = cameraManager.lastSceneAnalysis, analysis.screenDetected {
-                    VStack {
-                        Spacer()
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundColor(.black)
-                            Text("Screen detected — capture may be flagged")
-                                .font(.caption.weight(.semibold))
-                                .foregroundColor(.black)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(Color.yellow.opacity(0.95))
-                        .cornerRadius(10)
-                        .padding(.bottom, 8)
-                    }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .animation(.easeInOut, value: cameraManager.lastSceneAnalysis?.screenDetected)
-                }
-                
                 if isPinching {
                     zoomIndicatorOverlay
                 }
@@ -374,6 +370,31 @@ struct CameraView: View {
                     cameraErrorView(error)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var sceneAnalysisWarningOverlay: some View {
+        if let analysis = cameraManager.lastSceneAnalysis, analysis.screenDetected {
+            VStack {
+                Spacer()
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.black)
+                    Text("Screen detected — capture may be flagged")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.black)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Color.yellow.opacity(0.95), in: Capsule())
+                .padding(.horizontal, screenLayout.contentHorizontalPadding + (screenLayout.isLandscape ? landscapeSidebarWidth : 0))
+                .padding(.bottom, sceneWarningBottomPadding)
+            }
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .animation(.easeInOut, value: cameraManager.lastSceneAnalysis?.screenDetected)
         }
     }
     
@@ -754,6 +775,7 @@ struct CameraView: View {
         cameraManager.setupSession()
         cameraManager.startSession()
         locationService.requestPermission()
+        updateCaptureOrientationFromActiveScene()
         
         Task {
             _ = await CameraManager.requestMicrophonePermission()
@@ -780,6 +802,17 @@ struct CameraView: View {
     private static let captureFeedback = UIImpactFeedbackGenerator(style: .medium)
     private static let successFeedback = UINotificationFeedbackGenerator()
     private static let focusFeedback = UIImpactFeedbackGenerator(style: .light)
+
+    private func updateCaptureOrientationFromActiveScene() {
+        guard let orientation = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive })?
+            .interfaceOrientation else {
+            return
+        }
+
+        cameraManager.updateCaptureOrientation(orientation)
+    }
     
     private func capturePhoto() {
         guard !isCapturing else { return }

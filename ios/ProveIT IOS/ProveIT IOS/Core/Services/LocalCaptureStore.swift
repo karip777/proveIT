@@ -396,7 +396,9 @@ final class LocalCaptureStore: ObservableObject {
         }
         // Check disk cache
         let thumbPath = thumbnailsDirectory.appendingPathComponent("\(capture.id).jpg")
-        if let data = try? Data(contentsOf: thumbPath), let img = UIImage(data: data) {
+        if let data = try? Data(contentsOf: thumbPath),
+           let img = Self.decodeDisplayImage(from: data),
+           !Self.isLegacySquareThumbnail(img) {
             thumbnailCache.setObject(img, forKey: key)
             return img
         }
@@ -443,7 +445,7 @@ final class LocalCaptureStore: ObservableObject {
         return await withCheckedContinuation { continuation in
             LocalCaptureStore.ioQueue.async { [weak self] in
                 guard let data = try? Data(contentsOf: localPath),
-                      let image = UIImage(data: data) else {
+                      let image = Self.decodeDisplayImage(from: data) else {
                     continuation.resume(returning: nil)
                     return
                 }
@@ -472,16 +474,12 @@ final class LocalCaptureStore: ObservableObject {
     
     private func saveThumbnailToDisk(id: String, image: UIImage) {
         let thumbPath = thumbnailsDirectory.appendingPathComponent("\(id).jpg")
-        let size = CGSize(width: Self.thumbnailMaxPixels, height: Self.thumbnailMaxPixels)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let thumb = renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        try? thumb.jpegData(compressionQuality: 0.7)?.write(to: thumbPath, options: .atomic)
+        Self.writeThumbnailToDisk(at: thumbPath, image: image)
     }
     
     private nonisolated static func writeThumbnailToDisk(at thumbPath: URL, image: UIImage) {
-        try? image.jpegData(compressionQuality: 0.72)?.write(to: thumbPath, options: .atomic)
+        let normalizedImage = image.normalizedForDisplay()
+        try? normalizedImage.jpegData(compressionQuality: 0.72)?.write(to: thumbPath, options: .atomic)
     }
 
     private nonisolated static func generateThumbnail(
@@ -508,7 +506,7 @@ final class LocalCaptureStore: ObservableObject {
               let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             return nil
         }
-        return UIImage(cgImage: cgImage)
+        return UIImage(cgImage: cgImage).normalizedForDisplay()
     }
 
     /// Generate a thumbnail from the middle of a video's timeline.
@@ -531,11 +529,20 @@ final class LocalCaptureStore: ObservableObject {
         for seconds in candidateTimes {
             let time = CMTime(seconds: seconds, preferredTimescale: 600)
             if let cgImage = try? generator.copyCGImage(at: time, actualTime: nil) {
-                return UIImage(cgImage: cgImage)
+                return UIImage(cgImage: cgImage).normalizedForDisplay()
             }
         }
 
         return nil
+    }
+
+    private nonisolated static func decodeDisplayImage(from data: Data) -> UIImage? {
+        UIImage(data: data)?.normalizedForDisplay()
+    }
+
+    private nonisolated static func isLegacySquareThumbnail(_ image: UIImage) -> Bool {
+        let normalized = image.normalizedForDisplay()
+        return abs(normalized.size.width - normalized.size.height) < 1
     }
     
     /// Get captures filtered by status
@@ -677,6 +684,30 @@ final class LocalCaptureStore: ObservableObject {
             }
         }
         return "jpg"
+    }
+}
+
+extension UIImage {
+    var normalizedDisplaySize: CGSize {
+        switch imageOrientation {
+        case .left, .leftMirrored, .right, .rightMirrored:
+            return CGSize(width: size.height, height: size.width)
+        default:
+            return size
+        }
+    }
+
+    func normalizedForDisplay() -> UIImage {
+        guard imageOrientation != .up else { return self }
+
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = scale
+        format.opaque = false
+
+        let renderer = UIGraphicsImageRenderer(size: normalizedDisplaySize, format: format)
+        return renderer.image { _ in
+            draw(in: CGRect(origin: .zero, size: normalizedDisplaySize))
+        }
     }
 }
 
