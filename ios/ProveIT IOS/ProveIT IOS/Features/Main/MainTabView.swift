@@ -6,42 +6,51 @@ struct MainTabView: View {
     @EnvironmentObject var authManager: AuthManager
     
     var body: some View {
-        TabView(selection: $appState.selectedTab) {
-            CameraView()
-                .tabItem {
-                    Label(
-                        AppState.Tab.camera.title,
-                        systemImage: AppState.Tab.camera.icon
-                    )
-                }
-                .tag(AppState.Tab.camera)
-            
-            GalleryView()
-                .tabItem {
-                    Label(
-                        AppState.Tab.gallery.title,
-                        systemImage: AppState.Tab.gallery.icon
-                    )
-                }
-                .tag(AppState.Tab.gallery)
+        GeometryReader { proxy in
+            let screenLayout = ScreenLayout(
+                size: proxy.size,
+                safeAreaInsets: proxy.safeAreaInsets
+            )
 
-            VerifyView()
-                .tabItem {
-                    Label(
-                        AppState.Tab.verify.title,
-                        systemImage: AppState.Tab.verify.icon
-                    )
-                }
-                .tag(AppState.Tab.verify)
-            
-            ProfileView()
-                .tabItem {
-                    Label(
-                        AppState.Tab.profile.title,
-                        systemImage: AppState.Tab.profile.icon
-                    )
-                }
-                .tag(AppState.Tab.profile)
+            TabView(selection: $appState.selectedTab) {
+                CameraView()
+                    .tabItem {
+                        Label(
+                            AppState.Tab.camera.title,
+                            systemImage: AppState.Tab.camera.icon
+                        )
+                    }
+                    .tag(AppState.Tab.camera)
+                
+                GalleryView()
+                    .tabItem {
+                        Label(
+                            AppState.Tab.gallery.title,
+                            systemImage: AppState.Tab.gallery.icon
+                        )
+                    }
+                    .tag(AppState.Tab.gallery)
+
+                VerifyView()
+                    .tabItem {
+                        Label(
+                            AppState.Tab.verify.title,
+                            systemImage: AppState.Tab.verify.icon
+                        )
+                    }
+                    .tag(AppState.Tab.verify)
+                
+                ProfileView()
+                    .tabItem {
+                        Label(
+                            AppState.Tab.profile.title,
+                            systemImage: AppState.Tab.profile.icon
+                        )
+                    }
+                    .tag(AppState.Tab.profile)
+            }
+            .environment(\.screenLayout, screenLayout)
+            .toolbar(.visible, for: .tabBar)
         }
         .alert("Error", isPresented: $appState.showingError) {
             Button("OK") {

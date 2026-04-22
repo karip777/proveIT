@@ -7,16 +7,33 @@ struct GalleryView: View {
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var authManager: AuthManager
+    @Environment(\.screenLayout) private var screenLayout
     @State private var selectedCaptureId: String?
     @State private var sortNewestFirst = true
     
     private let topAnchorId = "gallery-top-anchor"
-    
-    private let columns = [
-        GridItem(.flexible(), spacing: 2),
-        GridItem(.flexible(), spacing: 2),
-        GridItem(.flexible(), spacing: 2)
-    ]
+
+    private var galleryColumnCount: Int {
+        let width = screenLayout.availableWidth
+
+        if screenLayout.isLandscape && screenLayout.isCompactHeight {
+            return width >= 900 ? 3 : 2
+        }
+        if width >= 1000 { return 5 }
+        if width >= 720 { return 4 }
+        return 3
+    }
+
+    private var columns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: 2),
+            count: galleryColumnCount
+        )
+    }
+
+    private var gridItemAspectRatio: CGFloat {
+        screenLayout.isLandscape && screenLayout.isCompactHeight ? (4.0 / 3.0) : 1
+    }
     
     private var sortedCaptures: [LocalCapture] {
         sortNewestFirst 
@@ -81,7 +98,10 @@ struct GalleryView: View {
                 
                 LazyVGrid(columns: columns, spacing: 2) {
                     ForEach(sortedCaptures) { capture in
-                        LocalCaptureGridItem(capture: capture)
+                        LocalCaptureGridItem(
+                            capture: capture,
+                            aspectRatio: gridItemAspectRatio
+                        )
                             .onTapGesture {
                                 selectedCaptureId = capture.id
                             }
@@ -111,7 +131,13 @@ struct GalleryView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 16) {
                 Text("My Captures")
-                    .font(.system(size: 42, weight: .bold, design: .rounded))
+                    .font(
+                        .system(
+                            size: screenLayout.isCompactHeight ? 34 : 42,
+                            weight: .bold,
+                            design: .rounded
+                        )
+                    )
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,9 +176,9 @@ struct GalleryView: View {
                 .shadow(color: .black.opacity(0.14), radius: 16, x: 0, y: 8)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 14)
+        .padding(.horizontal, screenLayout.contentHorizontalPadding)
+        .padding(.top, screenLayout.isCompactHeight ? 4 : 8)
+        .padding(.bottom, screenLayout.isCompactHeight ? 10 : 14)
         .background(
             LinearGradient(
                 colors: [
@@ -228,6 +254,7 @@ extension String: @retroactive Identifiable {
 
 struct LocalCaptureGridItem: View {
     let capture: LocalCapture
+    let aspectRatio: CGFloat
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @State private var thumbnail: UIImage?
     
@@ -235,7 +262,7 @@ struct LocalCaptureGridItem: View {
         let thumb = thumbnail ?? captureStore.getThumbnail(for: capture)
 
         Color.clear
-            .aspectRatio(1, contentMode: .fit)
+            .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay {
                 ZStack {
                     if let thumb {

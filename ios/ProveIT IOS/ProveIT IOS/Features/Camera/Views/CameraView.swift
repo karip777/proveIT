@@ -7,6 +7,7 @@ struct CameraView: View {
     @StateObject private var locationService = LocationService.shared
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @EnvironmentObject var appState: AppState
+    @Environment(\.screenLayout) private var screenLayout
     @AppStorage("includeLocation") private var includeLocation = true
     
     @State private var showingPermissionAlert = false
@@ -21,8 +22,6 @@ struct CameraView: View {
     @State private var isVisible = false
     @State private var shouldStopSessionAfterCapture = false
     
-    @State private var isLandscape = UIDevice.current.orientation.isLandscape
-    
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -31,18 +30,10 @@ struct CameraView: View {
             // never gets destroyed/recreated during orientation changes.
             cameraPreviewContent
             
-            if isLandscape {
+            if screenLayout.isLandscape {
                 landscapeOverlay
             } else {
                 portraitOverlay
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            let orientation = UIDevice.current.orientation
-            if orientation.isLandscape || orientation.isPortrait {
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    isLandscape = orientation.isLandscape
-                }
             }
         }
         .onAppear {
@@ -81,7 +72,6 @@ struct CameraView: View {
         } message: {
             Text("ProveIT needs camera access to capture verified photos. Please enable it in Settings.")
         }
-        .toolbar(isLandscape ? .hidden : .visible, for: .tabBar)
     }
     
     // MARK: - Portrait Controls Overlay
@@ -110,136 +100,188 @@ struct CameraView: View {
             .background(Color.black)
         }
     }
+
+    private var usesCompactLandscapeControls: Bool {
+        screenLayout.isLandscape && screenLayout.isCompactHeight
+    }
+
+    private var landscapeControlSpacing: CGFloat {
+        usesCompactLandscapeControls ? 8 : 12
+    }
+
+    private var landscapeSidebarWidth: CGFloat {
+        usesCompactLandscapeControls ? 76 : 90
+    }
+
+    private var landscapeEdgePadding: CGFloat {
+        usesCompactLandscapeControls ? 8 : 12
+    }
+
+    private var landscapeButtonSize: CGFloat {
+        usesCompactLandscapeControls ? 40 : 44
+    }
+
+    private var landscapeCaptureButtonSize: CGFloat {
+        usesCompactLandscapeControls ? 64 : 75
+    }
     
     // MARK: - Landscape Controls Overlay
     
     private var landscapeOverlay: some View {
         HStack(spacing: 0) {
-            VStack(spacing: 16) {
-                Button {
-                    toggleFlash()
-                } label: {
-                    Image(systemName: flashIcon)
-                        .font(.system(size: 20))
-                        .foregroundColor(flashColor)
-                        .frame(width: 44, height: 44)
-                }
-                .disabled(cameraManager.isRecording)
-                
-                if cameraManager.depthCapability != .none {
-                    HStack(spacing: 4) {
-                        Image(systemName: "cube.transparent")
-                            .font(.system(size: 10))
-                        Text(cameraManager.depthCapability == .lidar ? "LiDAR" : "Depth")
-                            .font(.system(size: 10, weight: .medium))
-                            .fixedSize()
-                    }
-                    .foregroundColor(.white.opacity(0.6))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.1), in: Capsule())
-                }
-                
-                Spacer()
-                
-                Button {
-                    appState.navigateToGallery()
-                } label: {
-                    thumbnailView
-                }
-                .disabled(cameraManager.isRecording || isCapturing)
-            }
-            .frame(width: 80)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
-            .safeAreaPadding(.bottom)
-            .background(Color.black)
+            landscapeLeadingControls
             
             Spacer()
             
-            VStack(spacing: 12) {
-                if !cameraManager.isRecording {
-                    HStack(spacing: 5) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 10))
-                            .foregroundColor(.green)
-                        Text("Verified")
-                            .font(.system(size: 10, weight: .medium))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.white.opacity(0.15), in: Capsule())
-                } else {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(Color.red)
-                            .frame(width: 8, height: 8)
-                        Text("REC")
-                            .font(.system(size: 12, weight: .bold))
-                    }
-                    .foregroundColor(.red)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.red.opacity(0.2), in: Capsule())
-                }
-                
-                Spacer()
-                
-                if !cameraManager.availableZoomFactors.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(cameraManager.availableZoomFactors, id: \.self) { factor in
-                            ZoomButton(
-                                factor: factor,
-                                wideAngleBase: cameraManager.wideAngleZoomFactor,
-                                isSelected: isZoomSelected(factor),
-                                action: {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        cameraManager.setZoom(factor)
-                                    }
-                                    let impact = UIImpactFeedbackGenerator(style: .light)
-                                    impact.impactOccurred()
-                                }
-                            )
-                        }
-                    }
-                }
-                
-                landscapeModeSelector
-                
-                Spacer()
-                
-                if cameraManager.captureMode == .photo {
-                    CaptureButton(isCapturing: isCapturing) {
-                        capturePhoto()
-                    }
-                    .scaleEffect(captureScale)
-                } else {
-                    RecordButton(isRecording: cameraManager.isRecording) {
-                        toggleRecording()
-                    }
-                }
-                
-                Spacer()
-                
-                Button {
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        cameraManager.switchCamera()
-                    }
-                } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 22))
-                        .foregroundColor(.white)
-                        .frame(width: 44, height: 44)
-                }
-                .opacity(cameraManager.isRecording ? 0.3 : 1)
-                .disabled(cameraManager.isRecording)
+            landscapeTrailingControls
+        }
+    }
+
+    private var landscapeLeadingControls: some View {
+        VStack(spacing: landscapeControlSpacing) {
+            Button {
+                toggleFlash()
+            } label: {
+                Image(systemName: flashIcon)
+                    .font(.system(size: usesCompactLandscapeControls ? 18 : 20))
+                    .foregroundColor(flashColor)
+                    .frame(width: landscapeButtonSize, height: landscapeButtonSize)
             }
-            .frame(width: 90)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
-            .safeAreaPadding(.bottom)
-            .background(Color.black)
+            .disabled(cameraManager.isRecording)
+
+            if cameraManager.depthCapability != .none {
+                HStack(spacing: 4) {
+                    Image(systemName: "cube.transparent")
+                        .font(.system(size: 10))
+                    Text(cameraManager.depthCapability == .lidar ? "LiDAR" : "Depth")
+                        .font(.system(size: 10, weight: .medium))
+                        .fixedSize()
+                }
+                .foregroundColor(.white.opacity(0.6))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color.white.opacity(0.1), in: Capsule())
+            }
+
+            Spacer(minLength: landscapeControlSpacing)
+
+            Button {
+                appState.navigateToGallery()
+            } label: {
+                thumbnailView
+            }
+            .disabled(cameraManager.isRecording || isCapturing)
+        }
+        .frame(width: landscapeSidebarWidth)
+        .padding(.top, landscapeEdgePadding)
+        .padding(.bottom, 4)
+        .safeAreaPadding(.bottom)
+        .background(Color.black)
+    }
+
+    private var landscapeTrailingControls: some View {
+        ViewThatFits(in: .vertical) {
+            landscapeTrailingControlsContent(isCompact: usesCompactLandscapeControls)
+            landscapeTrailingControlsContent(isCompact: true)
+        }
+        .frame(width: landscapeSidebarWidth)
+        .padding(.top, landscapeEdgePadding)
+        .padding(.bottom, 4)
+        .safeAreaPadding(.bottom)
+        .background(Color.black)
+    }
+
+    private func landscapeTrailingControlsContent(isCompact: Bool) -> some View {
+        VStack(spacing: isCompact ? 8 : landscapeControlSpacing) {
+            landscapeStatusBadge(isCompact: isCompact)
+
+            Spacer(minLength: isCompact ? 6 : landscapeControlSpacing)
+
+            if !cameraManager.availableZoomFactors.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(cameraManager.availableZoomFactors, id: \.self) { factor in
+                        ZoomButton(
+                            factor: factor,
+                            wideAngleBase: cameraManager.wideAngleZoomFactor,
+                            isSelected: isZoomSelected(factor),
+                            diameter: isCompact ? 38 : 44,
+                            action: {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    cameraManager.setZoom(factor)
+                                }
+                                let impact = UIImpactFeedbackGenerator(style: .light)
+                                impact.impactOccurred()
+                            }
+                        )
+                    }
+                }
+            }
+
+            modeSelectorContent(vertical: true, compact: isCompact)
+
+            Spacer(minLength: isCompact ? 6 : landscapeControlSpacing)
+
+            if cameraManager.captureMode == .photo {
+                CaptureButton(
+                    isCapturing: isCapturing,
+                    size: isCompact ? 64 : landscapeCaptureButtonSize
+                ) {
+                    capturePhoto()
+                }
+                .scaleEffect(captureScale)
+            } else {
+                RecordButton(
+                    isRecording: cameraManager.isRecording,
+                    size: isCompact ? 64 : landscapeCaptureButtonSize
+                ) {
+                    toggleRecording()
+                }
+            }
+
+            Spacer(minLength: isCompact ? 6 : landscapeControlSpacing)
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    cameraManager.switchCamera()
+                }
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: isCompact ? 20 : 22))
+                    .foregroundColor(.white)
+                    .frame(width: isCompact ? 40 : 44, height: isCompact ? 40 : 44)
+            }
+            .opacity(cameraManager.isRecording ? 0.3 : 1)
+            .disabled(cameraManager.isRecording)
+        }
+    }
+
+    private func landscapeStatusBadge(isCompact: Bool) -> some View {
+        Group {
+            if !cameraManager.isRecording {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 10))
+                        .foregroundColor(.green)
+                    Text("Verified")
+                        .font(.system(size: isCompact ? 9 : 10, weight: .medium))
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, isCompact ? 6 : 8)
+                .padding(.vertical, 4)
+                .background(Color.white.opacity(0.15), in: Capsule())
+            } else {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(Color.red)
+                        .frame(width: 8, height: 8)
+                    Text("REC")
+                        .font(.system(size: 12, weight: .bold))
+                }
+                .foregroundColor(.red)
+                .padding(.horizontal, isCompact ? 6 : 8)
+                .padding(.vertical, 4)
+                .background(Color.red.opacity(0.2), in: Capsule())
+            }
         }
     }
     
@@ -393,12 +435,8 @@ struct CameraView: View {
     private var modeSelector: some View {
         modeSelectorContent(vertical: false)
     }
-    
-    private var landscapeModeSelector: some View {
-        modeSelectorContent(vertical: true)
-    }
-    
-    private func modeSelectorContent(vertical: Bool) -> some View {
+
+    private func modeSelectorContent(vertical: Bool, compact: Bool = false) -> some View {
         let content = ForEach(CaptureMode.allCases, id: \.self) { mode in
             Button {
                 withAnimation(.easeInOut(duration: 0.2)) {
@@ -408,7 +446,7 @@ struct CameraView: View {
                 impact.impactOccurred()
             } label: {
                 Text(mode.displayName)
-                    .font(.system(size: 13, weight: cameraManager.captureMode == mode ? .bold : .medium))
+                    .font(.system(size: compact ? 12 : 13, weight: cameraManager.captureMode == mode ? .bold : .medium))
                     .foregroundColor(cameraManager.captureMode == mode ? .yellow : .white.opacity(0.6))
                     .fixedSize()
             }
@@ -417,7 +455,7 @@ struct CameraView: View {
         
         return Group {
             if vertical {
-                VStack(spacing: 12) { content }
+                VStack(spacing: compact ? 8 : 12) { content }
             } else {
                 HStack(spacing: 24) { content }
             }
@@ -946,6 +984,7 @@ struct CameraView: View {
 
 struct CaptureButton: View {
     let isCapturing: Bool
+    var size: CGFloat = 75
     let action: () -> Void
     
     var body: some View {
@@ -953,13 +992,13 @@ struct CaptureButton: View {
             ZStack {
                 // Outer ring
                 Circle()
-                    .stroke(Color.white, lineWidth: 5)
-                    .frame(width: 75, height: 75)
+                    .stroke(Color.white, lineWidth: max(size * 0.067, 4))
+                    .frame(width: size, height: size)
                 
                 // Inner circle - no spinner, just like iPhone camera
                 Circle()
                     .fill(Color.white)
-                    .frame(width: 60, height: 60)
+                    .frame(width: size * 0.8, height: size * 0.8)
             }
         }
         .opacity(isCapturing ? 0.6 : 1.0)
@@ -971,6 +1010,7 @@ struct CaptureButton: View {
 
 struct RecordButton: View {
     let isRecording: Bool
+    var size: CGFloat = 75
     let action: () -> Void
     
     var body: some View {
@@ -978,18 +1018,18 @@ struct RecordButton: View {
             ZStack {
                 // Outer ring - red when recording
                 Circle()
-                    .stroke(isRecording ? Color.red : Color.white, lineWidth: 5)
-                    .frame(width: 75, height: 75)
+                    .stroke(isRecording ? Color.red : Color.white, lineWidth: max(size * 0.067, 4))
+                    .frame(width: size, height: size)
                 
                 // Inner shape - circle when not recording, rounded square when recording
                 if isRecording {
-                    RoundedRectangle(cornerRadius: 8)
+                    RoundedRectangle(cornerRadius: size * 0.11)
                         .fill(Color.red)
-                        .frame(width: 30, height: 30)
+                        .frame(width: size * 0.4, height: size * 0.4)
                 } else {
                     Circle()
                         .fill(Color.red)
-                        .frame(width: 60, height: 60)
+                        .frame(width: size * 0.8, height: size * 0.8)
                 }
             }
         }
@@ -1003,6 +1043,7 @@ struct ZoomButton: View {
     let factor: CGFloat
     let wideAngleBase: CGFloat
     let isSelected: Bool
+    var diameter: CGFloat = 44
     let action: () -> Void
     
     /// User-facing zoom value: device factor divided by the wide-angle base
@@ -1013,9 +1054,15 @@ struct ZoomButton: View {
     var body: some View {
         Button(action: action) {
             Text(displayText)
-                .font(.system(size: isSelected ? 14 : 12, weight: isSelected ? .semibold : .medium, design: .rounded))
+                .font(
+                    .system(
+                        size: isSelected ? diameter * 0.32 : diameter * 0.28,
+                        weight: isSelected ? .semibold : .medium,
+                        design: .rounded
+                    )
+                )
                 .foregroundColor(isSelected ? .yellow : .white)
-                .frame(width: 44, height: 44)
+                .frame(width: diameter, height: diameter)
                 .background(
                     Circle()
                         .fill(isSelected ? Color.white.opacity(0.25) : Color.clear)
