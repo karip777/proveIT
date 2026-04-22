@@ -445,7 +445,7 @@ final class LocalCaptureStore: ObservableObject {
         return await withCheckedContinuation { continuation in
             LocalCaptureStore.ioQueue.async { [weak self] in
                 guard let data = try? Data(contentsOf: localPath),
-                      let image = Self.decodeDisplayImage(from: data) else {
+                      let image = UIImage(data: data) else {
                     continuation.resume(returning: nil)
                     return
                 }

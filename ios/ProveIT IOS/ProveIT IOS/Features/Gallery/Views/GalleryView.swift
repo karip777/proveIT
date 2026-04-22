@@ -411,32 +411,7 @@ struct LocalCaptureDetailView: View {
     
     var body: some View {
         NavigationStack {
-            Group {
-                if let capture = currentCapture {
-                    if usesSplitLayout {
-                        HStack(spacing: 0) {
-                            mediaPager
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                            detailsPanel(for: capture)
-                                .frame(width: detailPanelWidth)
-                                .frame(maxHeight: .infinity)
-                                .background(Color(.systemBackground))
-                        }
-                    } else {
-                        VStack(spacing: 0) {
-                            mediaPager
-                                .layoutPriority(1)
-
-                            detailsPanel(for: capture)
-                                .background(Color(.systemBackground))
-                        }
-                    }
-                } else {
-                    Color(.systemBackground)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            detailContent
             .navigationTitle("Capture Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -472,6 +447,49 @@ struct LocalCaptureDetailView: View {
             .onAppear {
                 showAttribution = authManager.currentUser?.attributionDefault ?? false
             }
+        }
+    }
+
+    @ViewBuilder
+    private var detailContent: some View {
+        if let capture = currentCapture {
+            if usesSplitLayout {
+                HStack(spacing: 0) {
+                    mediaPager
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    detailsPanel(for: capture)
+                        .frame(width: detailPanelWidth)
+                        .frame(maxHeight: .infinity)
+                        .background(Color(.systemBackground))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else {
+                VStack(spacing: 0) {
+                    mediaPager
+
+                    VStack(spacing: 12) {
+                        Text("\(currentIndex + 1) of \(captures.count)")
+                            .font(.caption2.weight(.medium))
+                            .foregroundColor(.secondary)
+
+                        if capture.status == .verified {
+                            verifiedBanner
+                        }
+
+                        metadataRow(for: capture)
+                        locationStatusRow(for: capture)
+                        depthInfoRow(for: capture)
+                        actionButtons(for: capture)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                    .padding(.top, 8)
+                    .background(Color(.systemBackground))
+                }
+            }
+        } else {
+            Color(.systemBackground)
         }
     }
 
