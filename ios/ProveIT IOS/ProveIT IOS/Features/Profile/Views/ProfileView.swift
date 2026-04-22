@@ -156,8 +156,8 @@ struct ProfileView: View {
 
             LabeledContent("Remaining Photos", value: photoQuotaText)
             LabeledContent("Remaining Videos", value: videoQuotaText)
-            LabeledContent("Quota Refresh Date", value: nextQuotaRefreshText)
-            LabeledContent("Remaining Video Recording Time", value: remainingVideoRecordingTimeText)
+            quotaRefreshDateRow
+            remainingVideoRecordingTimeRow
             
             LabeledContent("Member Since", value: memberSince)
         }
@@ -176,15 +176,48 @@ struct ProfileView: View {
     private var nextQuotaRefreshText: String {
         guard let quota = authManager.userStats?.quota else { return "--" }
         guard let nextRefreshAt = quota.nextQuotaRefreshAt else { return "Starts after first capture" }
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter.string(from: nextRefreshAt)
+        let dateFormatter = DateFormatter()
+        dateFormatter.dateStyle = .medium
+        dateFormatter.timeStyle = .none
+
+        let timeFormatter = DateFormatter()
+        timeFormatter.dateStyle = .none
+        timeFormatter.timeStyle = .short
+
+        return "\(dateFormatter.string(from: nextRefreshAt))\nat \(timeFormatter.string(from: nextRefreshAt))"
+    }
+
+    private var quotaRefreshDateRow: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+            Text("Quota Refresh Date")
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Spacer(minLength: Theme.Spacing.sm)
+
+            Text(nextQuotaRefreshText)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 120, alignment: .trailing)
+        }
     }
 
     private var remainingVideoRecordingTimeText: String {
         guard let quota = authManager.userStats?.quota else { return "--" }
         return formatDuration(seconds: quota.remainingVideoDurationSeconds)
+    }
+
+    private var remainingVideoRecordingTimeRow: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+            Text("Remaining Video\nRecording Time")
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Spacer(minLength: Theme.Spacing.sm)
+
+            Text(remainingVideoRecordingTimeText)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private func formatDuration(seconds: Int) -> String {
