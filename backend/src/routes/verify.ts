@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { Request } from 'express';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import heicConvert from 'heic-convert';
@@ -24,6 +25,24 @@ export const verifyPageRouter = Router();
 
 export const downloadRouter = Router();
 
+const verifyMediaPlaceholderSvg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc">
+  <title id="title">Media unavailable</title>
+  <desc id="desc">Verification metadata is available, but the local development media asset could not be loaded.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0a0a0a"/>
+      <stop offset="100%" stop-color="#171717"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="900" fill="url(#bg)"/>
+  <rect x="120" y="120" width="960" height="660" rx="32" fill="#111827" stroke="#374151" stroke-width="4"/>
+  <circle cx="600" cy="345" r="68" fill="#1f2937" stroke="#4b5563" stroke-width="4"/>
+  <path d="M600 300 L645 390 H555 Z" fill="#9ca3af"/>
+  <text x="600" y="500" fill="#f9fafb" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700" text-anchor="middle">Media unavailable in local dev</text>
+  <text x="600" y="552" fill="#9ca3af" font-family="Arial, Helvetica, sans-serif" font-size="24" text-anchor="middle">Verification metadata loaded, but the storage object was not found.</text>
+</svg>`;
+
 function loadProofWatermarkIconPath(): string | null {
   const candidates = [
     path.resolve(process.cwd(), '../ios/ProveIT IOS/ProveIT IOS/Assets.xcassets/AppIconImage.imageset/AppIcon.png'),
@@ -38,6 +57,8 @@ function loadProofWatermarkIconPath(): string | null {
 }
 
 const proofWatermarkIconPath = loadProofWatermarkIconPath();
+const HEIF_BROWSER_JPEG_QUALITY = 0.82;
+const PUBLIC_ON_CHAIN_VERIFY_TIMEOUT_MS = 750;
 
 function isHeifLikeMimeType(mimeType: string): boolean {
   return mimeType === 'image/heic' || mimeType === 'image/heif';
@@ -46,10 +67,47 @@ function isHeifLikeMimeType(mimeType: string): boolean {
 async function renderHeifForBrowser(buffer: Buffer): Promise<Buffer> {
   const converted = await heicConvert({
     buffer,
-    format: 'PNG',
+    format: 'JPEG',
+    quality: HEIF_BROWSER_JPEG_QUALITY,
   });
 
   return Buffer.from(converted);
+}
+
+function isMissingStorageObjectError(error: unknown): boolean {
+  return error instanceof Error
+    && error.message.includes('Failed to create display URL:')
+    && error.message.includes('Object not found');
+}
+
+function buildMissingMediaUrl(req: Request): string {
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+  return new URL('/verify/_/missing-media', baseUrl).toString();
+}
+
+function buildVerifyMediaPath(captureId: string): string {
+  return `/verify/${captureId}/media`;
+}
+
+async function resolveVerifyMedia(
+  req: Request,
+  filePath: string,
+): Promise<{ fileUrl: string; mediaAvailable: boolean }> {
+  try {
+    return {
+      fileUrl: await getDisplayUrl(filePath),
+      mediaAvailable: true,
+    };
+  } catch (error) {
+    if (config.nodeEnv === 'development' && isMissingStorageObjectError(error)) {
+      return {
+        fileUrl: buildMissingMediaUrl(req),
+        mediaAvailable: false,
+      };
+    }
+
+    throw error;
+  }
 }
 
 downloadRouter.get('/:id', async (req, res) => {
@@ -148,12 +206,18 @@ verifyPageRouter.get('/:id/media', async (req, res) => {
     }
 
     const { buffer } = await downloadFile(capture.filePath);
-    const png = await renderHeifForBrowser(buffer);
+    const jpeg = await renderHeifForBrowser(buffer);
 
-    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'private, max-age=300');
-    res.send(png);
+    res.send(jpeg);
   } catch (error) {
+    if (config.nodeEnv === 'development' && error instanceof Error && error.message.includes('Object not found')) {
+      res.setHeader('Content-Type', 'image/svg+xml');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(verifyMediaPlaceholderSvg);
+      return;
+    }
     console.error('Verify media error:', error);
     res.status(500).send('Failed to load media');
   }
@@ -166,6 +230,12 @@ verifyPageRouter.get('/_/watermark-icon.png', (_req, res) => {
   }
 
   res.sendFile(proofWatermarkIconPath);
+});
+
+verifyPageRouter.get('/_/missing-media', (_req, res) => {
+  res.setHeader('Content-Type', 'image/svg+xml');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(verifyMediaPlaceholderSvg);
 });
 
 verifyPageRouter.get('/:id', async (req, res) => {
@@ -236,9 +306,6 @@ verifyPageRouter.get('/:id', async (req, res) => {
     }
 
     const wordCode = threeWordCode(capture.fileHash);
-    const fileUrl = isHeifLikeMimeType(capture.mimeType)
-      ? `/verify/${capture.id}/media`
-      : await getDisplayUrl(capture.filePath);
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED';
     const capturedBy = capture.showAttribution && capture.profile
@@ -257,7 +324,8 @@ verifyPageRouter.get('/:id', async (req, res) => {
       id: capture.id,
       wordCode,
       fileHash: capture.fileHash,
-      fileUrl,
+      fileUrl: buildVerifyMediaPath(capture.id),
+      mediaAvailable: true,
       fileSize: capture.fileSize,
       isVideo,
       isVerified,
@@ -370,7 +438,6 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
     }
 
     const wordCode = threeWordCode(capture.fileHash);
-    const fileUrl = await getDisplayUrl(capture.filePath);
     const trustTier = deriveTrustTierFromChecks(capture.verificationStatus, capture.verificationLog);
     const failureReason = deriveFailureReasonFromChecks(capture.verificationLog);
     const capturedBy = capture.showAttribution && capture.profile
@@ -389,22 +456,17 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       ? 'https://basescan.org'
       : 'https://sepolia.basescan.org';
 
-    // Live on-chain verification (non-blocking — falls back to DB status on RPC error)
-    let onChainVerified: boolean | null = null;
-    if (capture.blockchainStatus === 'CONFIRMED' && blockchainService.isReadEnabled()) {
-      try {
-        const onChain = await blockchainService.verifyOnChain(capture.fileHash, capture.id);
-        onChainVerified = onChain.exists && onChain.verified;
-      } catch {
-        // Non-fatal: RPC might be temporarily unreachable
-      }
-    }
+    const [{ fileUrl, mediaAvailable }, onChainVerified] = await Promise.all([
+      resolveVerifyMedia(req, capture.filePath),
+      resolvePublicOnChainVerification(capture.fileHash, capture.id, capture.blockchainStatus),
+    ]);
 
     res.json({
       id: capture.id,
       word_code: wordCode,
       file_hash: capture.fileHash,
       file_url: fileUrl,
+      media_available: mediaAvailable,
       file_size: capture.fileSize,
       mime_type: capture.mimeType,
       is_video: capture.mimeType.startsWith('video/'),
@@ -450,6 +512,30 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
   }
 });
 
+async function resolvePublicOnChainVerification(
+  fileHash: string,
+  captureId: string,
+  blockchainStatus: string,
+): Promise<boolean | null> {
+  if (blockchainStatus !== 'CONFIRMED' || !blockchainService.isReadEnabled()) {
+    return null;
+  }
+
+  try {
+    const timedResult = await Promise.race([
+      blockchainService.verifyOnChain(fileHash, captureId),
+      new Promise<null>((resolve) => {
+        setTimeout(() => resolve(null), PUBLIC_ON_CHAIN_VERIFY_TIMEOUT_MS);
+      }),
+    ]);
+
+    if (!timedResult) return null;
+    return timedResult.exists && timedResult.verified;
+  } catch {
+    return null;
+  }
+}
+
 // ==================== HTML Renderers ====================
 
 interface VerificationPageData {
@@ -457,6 +543,7 @@ interface VerificationPageData {
   wordCode: string;
   fileHash: string;
   fileUrl: string;
+  mediaAvailable: boolean;
   fileSize: number;
   isVideo: boolean;
   isVerified: boolean;
@@ -838,9 +925,14 @@ function renderVerificationPage(data: VerificationPageData): string {
     <div class="card">
       <div class="media-container">
         <div class="media-frame">
-          ${data.isVideo
-            ? `<video controls><source src="${escapeHtml(data.fileUrl)}" type="video/quicktime"><source src="${escapeHtml(data.fileUrl)}" type="video/mp4">Your browser does not support video.</video>`
-            : `<img src="${escapeHtml(data.fileUrl)}" alt="${escapeHtml(mediaAltText)}" />`
+          ${data.mediaAvailable
+            ? (data.isVideo
+              ? `<video controls preload="metadata" playsinline><source src="${escapeHtml(data.fileUrl)}" type="video/quicktime"><source src="${escapeHtml(data.fileUrl)}" type="video/mp4">Your browser does not support video.</video>`
+              : `<img src="${escapeHtml(data.fileUrl)}" alt="${escapeHtml(mediaAltText)}" decoding="async" />`)
+            : `<div class="media-unavailable">
+                <div class="media-unavailable-title">Media unavailable in local development</div>
+                <div class="media-unavailable-note">Verification metadata loaded successfully, but the backing storage object could not be found for this local environment.</div>
+              </div>`
           }
           ${data.isVerified ? `
           <div class="proof-watermark">
