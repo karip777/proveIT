@@ -272,6 +272,19 @@ final class AuthManager: ObservableObject {
             responseType: GenericOKResponse.self
         )
     }
+
+    /// Delete the current account and immediately clear all local auth state.
+    func deleteAccount(password: String) async throws {
+        _ = try await apiClient.request(
+            .deleteAccount(password: password),
+            responseType: EmptyResponse.self
+        )
+
+        pendingCredentials = nil
+        pendingConfirmationEmail = nil
+        LocalCaptureStore.shared.clearAllCaptures()
+        clearAuthState()
+    }
     
     /// Change email for the currently authenticated user.
     /// Calls the backend first to enforce the 30-day cooldown, then Supabase

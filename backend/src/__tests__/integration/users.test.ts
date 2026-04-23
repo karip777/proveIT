@@ -121,6 +121,31 @@ describe('DELETE /api/v1/users/me (account deletion)', () => {
     expect(res.status).toBe(204);
     expect(prismaMock.$transaction).toHaveBeenCalled();
     expect(supabaseAdminMock.auth.admin.deleteUser).toHaveBeenCalledWith(userId);
+    expect(prismaMock.profile.updateMany).toHaveBeenCalledWith({
+      where: { id: userId },
+      data: expect.objectContaining({
+        displayName: null,
+        avatarUrl: null,
+      }),
+    });
+  });
+
+  it('returns 500 and leaves local cleanup untouched when auth deletion fails', async () => {
+    mockAuthenticatedUser();
+
+    prismaMock.capture.findMany.mockResolvedValue([]);
+    supabaseAdminMock.auth.admin.deleteUser.mockResolvedValue({
+      data: { user: null },
+      error: { message: 'delete failed' },
+    });
+
+    const res = await request(app)
+      .delete('/api/v1/users/me')
+      .set('Authorization', 'Bearer valid-token')
+      .send({ password: 'correctpassword' });
+
+    expect(res.status).toBe(500);
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
   it('requires a password', async () => {
