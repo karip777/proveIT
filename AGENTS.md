@@ -55,6 +55,8 @@ Notes:
 - Prefer the repo wrappers over raw `xcodebuild` or Gradle so local and CI assumptions stay consistent.
 - For broader setup and prerequisites, refer to [README.md](/Users/bencohen/Desktop/prove-it/README.md).
 
+`ios-test.sh` targets the latest installed iOS simulator runtime by default and may create a CI simulator when a GitHub runner image has runtimes but no usable pre-created device. Dependabot handles GitHub Actions dependency updates.
+
 The parity contract reads [mobile-parity/features.json](/Users/bencohen/Desktop/prove-it/mobile-parity/features.json). Keep that manifest aligned with feature ownership, test coverage, and any intentional platform-only exemptions.
 
 ## PR Publishing Gate
