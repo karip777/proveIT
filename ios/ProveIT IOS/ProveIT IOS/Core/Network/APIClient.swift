@@ -86,12 +86,7 @@ final class APIClient: Sendable {
         }
         
         try validateResponse(httpResponse, data: data)
-        
-        do {
-            return try decoder.decode(T.self, from: data)
-        } catch {
-            throw APIError.decodingFailed(error)
-        }
+        return try decodeResponse(data, as: T.self)
     }
     
     func upload<T: Decodable>(
@@ -154,8 +149,7 @@ final class APIClient: Sendable {
         }
         
         try validateResponse(httpResponse, data: data)
-        
-        return try decoder.decode(T.self, from: data)
+        return try decodeResponse(data, as: T.self)
     }
     
     private func refreshToken() async throws {
@@ -226,6 +220,16 @@ final class APIClient: Sendable {
             throw APIError.serverError(response.statusCode)
         default:
             throw APIError.unknown(response.statusCode)
+        }
+    }
+
+    private func decodeResponse<T: Decodable>(_ data: Data, as type: T.Type) throws -> T {
+        let payload = data.isEmpty ? Data("{}".utf8) : data
+
+        do {
+            return try decoder.decode(T.self, from: payload)
+        } catch {
+            throw APIError.decodingFailed(error)
         }
     }
 }

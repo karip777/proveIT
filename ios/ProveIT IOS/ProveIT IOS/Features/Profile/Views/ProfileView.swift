@@ -342,13 +342,7 @@ struct ProfileView: View {
         
         Task {
             do {
-                _ = try await APIClient.shared.request(
-                    .deleteAccount(password: password),
-                    responseType: EmptyResponse.self
-                )
-                
-                LocalCaptureStore.shared.clearAllCaptures()
-                await authManager.logout()
+                try await authManager.deleteAccount(password: password)
             } catch let apiError as APIError {
                 await MainActor.run {
                     isDeleting = false

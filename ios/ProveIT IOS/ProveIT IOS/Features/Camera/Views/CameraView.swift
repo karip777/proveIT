@@ -460,11 +460,9 @@ struct CameraView: View {
     private func modeSelectorContent(vertical: Bool, compact: Bool = false) -> some View {
         let content = ForEach(CaptureMode.allCases, id: \.self) { mode in
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    cameraManager.captureMode = mode
+                Task {
+                    await handleCaptureModeSelection(mode)
                 }
-                let impact = UIImpactFeedbackGenerator(style: .light)
-                impact.impactOccurred()
             } label: {
                 Text(mode.displayName)
                     .font(.system(size: compact ? 12 : 13, weight: cameraManager.captureMode == mode ? .bold : .medium))
@@ -778,7 +776,6 @@ struct CameraView: View {
         updateCaptureOrientationFromActiveScene()
         
         Task {
-            _ = await CameraManager.requestMicrophonePermission()
             // Pre-fetch location so it's ready when the user captures
             if includeLocation {
                 locationService.prefetchCurrentLocationIfNeeded()
@@ -988,6 +985,44 @@ struct CameraView: View {
             impactFeedback.impactOccurred()
             
             cameraManager.startRecording()
+        }
+    }
+
+    private func handleCaptureModeSelection(_ mode: CaptureMode) async {
+        guard mode != cameraManager.captureMode else { return }
+
+        if mode == .video {
+            guard await ensureMicrophonePermissionForVideoMode() else { return }
+            await cameraManager.prepareForVideoCapture()
+        }
+
+        await MainActor.run {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                cameraManager.captureMode = mode
+            }
+
+            let impact = UIImpactFeedbackGenerator(style: .light)
+            impact.impactOccurred()
+        }
+    }
+
+    private func ensureMicrophonePermissionForVideoMode() async -> Bool {
+        switch CameraManager.checkMicrophonePermission() {
+        case .authorized:
+            return true
+        case .notDetermined:
+            let granted = await CameraManager.requestMicrophonePermission()
+            if !granted {
+                await MainActor.run {
+                    appState.showError(CameraError.microphonePermissionDenied.errorDescription ?? "Microphone access denied.")
+                }
+            }
+            return granted
+        default:
+            await MainActor.run {
+                appState.showError(CameraError.microphonePermissionDenied.errorDescription ?? "Microphone access denied.")
+            }
+            return false
         }
     }
     

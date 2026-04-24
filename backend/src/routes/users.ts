@@ -327,7 +327,7 @@ usersRouter.get('/me/devices', async (req, res, next) => {
  *   1. Deletes unverified captures (files + DB records) — no reason to keep them
  *   2. Orphans verified captures — nulls userId, strips attribution and pHash,
  *      but preserves the public proof (hash, word code, blockchain record)
- *   3. Wipes profile PII (display name, avatar) and soft-deletes the row
+ *   3. Wipes profile PII and soft-deletes the row when it still exists
  *   4. Deletes all devices and admin sessions
  *   5. Hard-deletes the Supabase auth user (cannot log in again)
  *
@@ -373,6 +373,12 @@ usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res,
       });
     }
 
+    const { error: deleteAuthError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+    if (deleteAuthError) {
+      console.error(`Supabase auth deletion failed for user ${userId}:`, deleteAuthError.message);
+      throw new ApiError(500, 'Failed to delete account');
+    }
+
     await prisma.$transaction([
       // Hard-delete unverified captures — files already removed above
       prisma.capture.deleteMany({ where: { userId, verificationStatus: { not: 'VERIFIED' } } }),
@@ -381,8 +387,9 @@ usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res,
         where: { userId, verificationStatus: 'VERIFIED' },
         data: { userId: null, showAttribution: false, perceptualHash: null, deviceId: null },
       }),
-      // Wipe profile PII, soft-delete for audit trail
-      prisma.profile.update({
+      // Supabase auth deletion can cascade the profile row away before this
+      // cleanup runs, so make the soft-delete best-effort.
+      prisma.profile.updateMany({
         where: { id: userId },
         data: { deletedAt: new Date(), displayName: null, avatarUrl: null },
       }),
@@ -391,9 +398,6 @@ usersRouter.delete('/me', validateRequest(deleteAccountSchema), async (req, res,
       // Purge any active admin sessions
       prisma.adminSession.deleteMany({ where: { userId } }),
     ]);
-
-    // Hard-delete the Supabase auth user so they can no longer authenticate
-    await supabaseAdmin.auth.admin.deleteUser(userId);
 
     res.status(204).send();
   } catch (error) {
