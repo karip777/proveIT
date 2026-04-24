@@ -37,50 +37,112 @@ show_destinations() {
     -scheme "$SCHEME"
 }
 
+xcodebuild_sim_destination() {
+  python3 -c 'import re,sys
+def version_key(value):
+  return tuple(int(part) for part in re.findall(r"\d+", value))
+candidates = []
+for line in sys.stdin:
+  if "platform:iOS Simulator" not in line or "OS:" not in line or "name:" not in line:
+    continue
+  os_match = re.search(r"OS:([^,}]+)", line)
+  name_match = re.search(r"name:([^,}]+)", line)
+  if not os_match or not name_match:
+    continue
+  name = name_match.group(1).strip()
+  if name.startswith("Any "):
+    continue
+  os_version = os_match.group(1).strip()
+  candidates.append((version_key(os_version), "iPhone" in name, os_version, name))
+candidates.sort()
+print(f"platform=iOS Simulator,OS={candidates[-1][2]},name={candidates[-1][3]}" if candidates else "")' 2>/dev/null || true
+}
+
+latest_ios_runtime() {
+  xcrun simctl list runtimes -j 2>/dev/null \
+    | python3 -c 'import json,re,sys
+def version_key(runtime):
+  return tuple(int(part) for part in re.findall(r"\d+", runtime.get("version", "")))
+runtimes = [
+  r for r in json.load(sys.stdin).get("runtimes", [])
+  if r.get("isAvailable") and (r.get("platform") == "iOS" or "iOS" in r.get("name", ""))
+]
+runtimes.sort(key=version_key)
+print(runtimes[-1].get("identifier", "") if runtimes else "")' 2>/dev/null || true
+}
+
+ios_runtime_version() {
+  local runtime="$1"
+
+  xcrun simctl list runtimes -j 2>/dev/null \
+    | RUNTIME="$runtime" python3 -c 'import json,os,sys
+runtime = os.environ["RUNTIME"]
+matches = [r for r in json.load(sys.stdin).get("runtimes", []) if r.get("identifier") == runtime]
+print(matches[0].get("version", "") if matches else "")' 2>/dev/null || true
+}
+
+available_device_name() {
+  local runtime="$1"
+
+  xcrun simctl list devices "$runtime" -j 2>/dev/null \
+    | python3 -c 'import json,sys
+devices = [d for group in json.load(sys.stdin).get("devices", {}).values() for d in group if d.get("isAvailable")]
+iphones = [d["name"] for d in devices if "iPhone" in d.get("name", "")]
+print((iphones or [d["name"] for d in devices] or [""])[0])' 2>/dev/null || true
+}
+
+latest_iphone_device_type() {
+  xcrun simctl list devicetypes -j 2>/dev/null \
+    | python3 -c 'import json,re,sys
+def version_key(device_type):
+  return tuple(int(part) for part in re.findall(r"\d+", device_type.get("name", "")))
+device_types = [
+  d for d in json.load(sys.stdin).get("devicetypes", [])
+  if d.get("name", "").startswith("iPhone")
+]
+device_types.sort(key=version_key)
+print(device_types[-1].get("identifier", "") if device_types else "")' 2>/dev/null || true
+}
+
+create_sim_device() {
+  local runtime="$1"
+  local device_type device_name
+
+  device_type="$(latest_iphone_device_type)"
+  [[ -n "$device_type" ]] || die "No iPhone simulator device type found for scheme \"$SCHEME\"."
+
+  device_name="ProveIT CI iPhone"
+  xcrun simctl create "$device_name" "$device_type" "$runtime" >/dev/null \
+    || die "Failed to create iOS simulator \"$device_name\" for runtime \"$runtime\"."
+
+  printf '%s\n' "$device_name"
+}
+
 find_sim_destination() {
-  local destinations line os name
+  local destinations destination
 
   destinations="$(show_destinations 2>&1 || true)"
-  line="$(printf '%s\n' "$destinations" | awk '/platform:iOS Simulator/ && /OS:/ && /name:iPhone/ { print; exit }')"
+  destination="$(printf '%s\n' "$destinations" | xcodebuild_sim_destination)"
 
-  if [[ -z "$line" ]]; then
-    line="$(printf '%s\n' "$destinations" | awk '/platform:iOS Simulator/ && /OS:/ { print; exit }')"
-  fi
-
-  if [[ -n "$line" ]]; then
-    os="$(printf '%s\n' "$line" | sed -E 's/.*OS:([^,}]+).*/\1/' | xargs)"
-    name="$(printf '%s\n' "$line" | sed -E 's/.*name:([^}]*)}.*/\1/' | xargs)"
-
-    [[ -n "$os" ]] || die "Failed to parse simulator OS from: $line"
-    [[ -n "$name" ]] || die "Failed to parse simulator name from: $line"
-
-    printf 'platform=iOS Simulator,OS=%s,name=%s\n' "$os" "$name"
+  if [[ -n "$destination" ]]; then
+    printf '%s\n' "$destination"
     return
   fi
 
   # Fallback: discover a simulator via simctl when xcodebuild cannot resolve
-  # scheme destinations (e.g. missing xcconfig on CI).
-  local runtime device_name
-  runtime="$(xcrun simctl list runtimes -j 2>/dev/null \
-    | python3 -c "import sys,json; rs=[r for r in json.load(sys.stdin)['runtimes'] if r['isAvailable'] and 'iOS' in r['name']]; print(rs[-1]['identifier'] if rs else '')" 2>/dev/null || true)"
+  # scheme destinations or the runner image has no pre-created devices.
+  local runtime device_name os_version
+  runtime="$(latest_ios_runtime)"
 
   if [[ -z "$runtime" ]]; then
     die "No available iOS Simulator destination found for scheme \"$SCHEME\"."
   fi
 
-  device_name="$(xcrun simctl list devices "$runtime" -j 2>/dev/null \
-    | python3 -c "import sys,json; ds=json.load(sys.stdin)['devices']; iphones=[d['name'] for devs in ds.values() for d in devs if 'iPhone' in d['name'] and d['isAvailable']]; print(iphones[0] if iphones else '')" 2>/dev/null || true)"
+  device_name="$(available_device_name "$runtime")"
+  [[ -n "$device_name" ]] || device_name="$(create_sim_device "$runtime")"
 
-  if [[ -z "$device_name" ]]; then
-    device_name="$(xcrun simctl list devices "$runtime" -j 2>/dev/null \
-      | python3 -c "import sys,json; ds=json.load(sys.stdin)['devices']; avail=[d['name'] for devs in ds.values() for d in devs if d['isAvailable']]; print(avail[0] if avail else '')" 2>/dev/null || true)"
-  fi
-
-  [[ -n "$device_name" ]] || die "No available iOS Simulator destination found for scheme \"$SCHEME\"."
-
-  local os_version
-  os_version="$(xcrun simctl list runtimes -j 2>/dev/null \
-    | python3 -c "import sys,json; rs=[r for r in json.load(sys.stdin)['runtimes'] if r['identifier']=='$runtime']; print(rs[0]['version'] if rs else '')" 2>/dev/null || true)"
+  os_version="$(ios_runtime_version "$runtime")"
+  [[ -n "$os_version" ]] || die "Failed to resolve iOS simulator OS version for runtime \"$runtime\"."
 
   printf 'platform=iOS Simulator,OS=%s,name=%s\n' "$os_version" "$device_name"
 }

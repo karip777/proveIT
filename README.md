@@ -154,9 +154,11 @@ Build and run on your iPhone while `./scripts/ios-dev-up.sh` stays running in an
 ./scripts/ios-test.sh
 ```
 
-Use this wrapper instead of ad hoc `xcodebuild` commands. It discovers an available iOS simulator, runs the `ProveIT IOSTests` XCTest suite, and then performs a Debug simulator build for the `ProveIT IOS` scheme.
+Use this wrapper instead of ad hoc `xcodebuild` commands. It discovers an available iOS simulator on the latest installed runtime, creates a CI simulator if the runner image has runtimes but no usable devices, runs the `ProveIT IOSTests` XCTest suite, and then performs a Debug simulator build for the `ProveIT IOS` scheme.
 
 If you need a specific simulator destination, override it with `PROVEIT_IOS_TEST_DESTINATION`.
+
+Dependabot is configured to open weekly PRs for GitHub Actions dependency updates. Runner labels and simulator runtimes are validated by the wrapper rather than auto-edited.
 
 ### 5. One-time Android setup
 
