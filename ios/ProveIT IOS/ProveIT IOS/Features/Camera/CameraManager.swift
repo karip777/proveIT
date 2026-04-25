@@ -57,16 +57,9 @@ final class CameraManager: NSObject, ObservableObject {
         let mix = captureMode == .photo
         sessionQueue.async {
             do {
-                let audioSession = AVAudioSession.sharedInstance()
-
-                if self.captureMode == .video && self.audioDeviceInput != nil {
-                    var opts: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetooth]
-                    if mix { opts.insert(.mixWithOthers) }
-                    try audioSession.setCategory(.playAndRecord, options: opts)
-                    try audioSession.setActive(true, options: [])
-                } else {
-                    try audioSession.setActive(false, options: [.notifyOthersOnDeactivation])
-                }
+                var opts: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetooth]
+                if mix { opts.insert(.mixWithOthers) }
+                try AVAudioSession.sharedInstance().setCategory(.playAndRecord, options: opts)
             } catch {
                 #if DEBUG
                 print("Audio mixing toggle error: \(error)")
@@ -124,19 +117,20 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
 
-    func prepareForVideoCapture() async {
-        await withCheckedContinuation { continuation in
-            sessionQueue.async { [weak self] in
-                self?.configureAudioInputIfNeeded()
-                continuation.resume()
-            }
-        }
-    }
-    
     private func configureSession() {
         Task { @MainActor in self.error = nil }
         
         captureSession.automaticallyConfiguresApplicationAudioSession = false
+
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+            try audioSession.setCategory(.playAndRecord, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetooth])
+            try audioSession.setActive(true, options: [])
+        } catch {
+            #if DEBUG
+            print("Audio session configuration error: \(error)")
+            #endif
+        }
         
         captureSession.beginConfiguration()
         captureSession.sessionPreset = .photo
@@ -208,6 +202,17 @@ final class CameraManager: NSObject, ObservableObject {
             let capability = DepthAnalyzer.detectCapability(for: device)
             Task { @MainActor in self.depthCapability = capability }
         }
+
+        // Audio input
+        if audioDeviceInput == nil {
+            if let audioDevice = AVCaptureDevice.default(for: .audio) {
+                if let audioInput = try? AVCaptureDeviceInput(device: audioDevice),
+                   captureSession.canAddInput(audioInput) {
+                    captureSession.addInput(audioInput)
+                    audioDeviceInput = audioInput
+                }
+            }
+        }
         
         // Movie output
         if !captureSession.outputs.contains(movieOutput) {
@@ -236,35 +241,6 @@ final class CameraManager: NSObject, ObservableObject {
         }
 
         applyCaptureOrientation(.portrait)
-    }
-
-    private func configureAudioInputIfNeeded() {
-        guard audioDeviceInput == nil else {
-            updateAudioMixing()
-            return
-        }
-
-        guard let audioDevice = AVCaptureDevice.default(for: .audio) else {
-            return
-        }
-
-        do {
-            let audioInput = try AVCaptureDeviceInput(device: audioDevice)
-            captureSession.beginConfiguration()
-
-            if captureSession.canAddInput(audioInput) {
-                captureSession.addInput(audioInput)
-                audioDeviceInput = audioInput
-            }
-
-            captureSession.commitConfiguration()
-            updateAudioMixing()
-        } catch {
-            captureSession.commitConfiguration()
-            #if DEBUG
-            print("Audio input configuration error: \(error)")
-            #endif
-        }
     }
     
     // MARK: - Device Selection
