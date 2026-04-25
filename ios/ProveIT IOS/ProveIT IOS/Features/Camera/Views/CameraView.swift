@@ -20,6 +20,7 @@ struct CameraView: View {
     @State private var exposureDragOffset: CGFloat = 0
     @State private var galleryThumbnail: UIImage?
     @State private var isVisible = false
+    @State private var isCheckingInitialPermissions = false
     @State private var shouldStopSessionAfterCapture = false
     
     var body: some View {
@@ -738,21 +739,41 @@ struct CameraView: View {
     // MARK: - Methods
     
     private func checkPermissionsAndSetup() {
+        guard !isCheckingInitialPermissions else { return }
+        isCheckingInitialPermissions = true
+
+        Task {
+            guard await requestCameraPermissionIfNeeded() else {
+                showingPermissionAlert = true
+                isCheckingInitialPermissions = false
+                return
+            }
+
+            await requestMicrophonePermissionIfNeeded()
+
+            if includeLocation {
+                _ = await locationService.requestPermissionIfNeeded()
+            }
+
+            setupCamera()
+            isCheckingInitialPermissions = false
+        }
+    }
+
+    private func requestCameraPermissionIfNeeded() async -> Bool {
         switch CameraManager.checkPermissions() {
         case .authorized:
-            setupCamera()
+            return true
         case .notDetermined:
-            Task {
-                let granted = await CameraManager.requestPermissions()
-                if granted {
-                    setupCamera()
-                } else {
-                    showingPermissionAlert = true
-                }
-            }
+            return await CameraManager.requestPermissions()
         default:
-            showingPermissionAlert = true
+            return false
         }
+    }
+
+    private func requestMicrophonePermissionIfNeeded() async {
+        guard CameraManager.checkMicrophonePermission() == .notDetermined else { return }
+        _ = await CameraManager.requestMicrophonePermission()
     }
     
     private func loadGalleryThumbnail() {
@@ -772,7 +793,6 @@ struct CameraView: View {
     private func setupCamera() {
         cameraManager.setupSession()
         cameraManager.startSession()
-        locationService.requestPermission()
         updateCaptureOrientationFromActiveScene()
         
         Task {
@@ -993,7 +1013,6 @@ struct CameraView: View {
 
         if mode == .video {
             guard await ensureMicrophonePermissionForVideoMode() else { return }
-            await cameraManager.prepareForVideoCapture()
         }
 
         await MainActor.run {

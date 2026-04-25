@@ -20,6 +20,7 @@ final class LocationService: NSObject, ObservableObject {
     
     private let locationManager: CLLocationManager
     private var locationContinuation: CheckedContinuation<CaptureLocation?, Never>?
+    private var authorizationContinuation: CheckedContinuation<CLAuthorizationStatus, Never>?
     private var locationRequestTask: Task<CaptureLocation?, Never>?
     
     // MARK: - Initialization
@@ -40,6 +41,19 @@ final class LocationService: NSObject, ObservableObject {
         guard AppConfiguration.Features.locationTracking else { return }
         guard authorizationStatus == .notDetermined else { return }
         locationManager.requestWhenInUseAuthorization()
+    }
+
+    /// Request location permission and resume after the system prompt resolves.
+    func requestPermissionIfNeeded() async -> CLAuthorizationStatus {
+        guard AppConfiguration.Features.locationTracking else { return .denied }
+
+        authorizationStatus = locationManager.authorizationStatus
+        guard authorizationStatus == .notDetermined else { return authorizationStatus }
+
+        return await withCheckedContinuation { continuation in
+            authorizationContinuation = continuation
+            locationManager.requestWhenInUseAuthorization()
+        }
     }
     
     private static let locationTimeoutSeconds: UInt64 = 10
@@ -151,6 +165,8 @@ extension LocationService: CLLocationManagerDelegate {
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
             self.authorizationStatus = manager.authorizationStatus
+            self.authorizationContinuation?.resume(returning: manager.authorizationStatus)
+            self.authorizationContinuation = nil
         }
     }
 }
