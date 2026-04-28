@@ -124,6 +124,7 @@ downloadRouter.get('/:id', async (req, res) => {
         filePath: true,
         mimeType: true,
         fileHash: true,
+        wordCode: true,
         verified: true,
         verificationStatus: true,
         hiddenAt: true,
@@ -145,7 +146,7 @@ downloadRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    const wordCode = threeWordCode(capture.fileHash);
+    const wordCode = capture.wordCode || threeWordCode(capture.fileHash);
     const ext = getFileExtensionForMimeType(
       capture.mimeType,
       capture.mimeType.startsWith('video/') ? 'mov' : 'jpg',
@@ -251,6 +252,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
       select: {
         id: true,
         fileHash: true,
+        wordCode: true,
         filePath: true,
         fileSize: true,
         mimeType: true,
@@ -306,7 +308,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    const wordCode = threeWordCode(capture.fileHash);
+    const wordCode = capture.wordCode || threeWordCode(capture.fileHash);
     const resolvedMedia = isHeifLikeMimeType(capture.mimeType)
       ? { fileUrl: buildVerifyMediaPath(capture.id), mediaAvailable: true }
       : await resolveVerifyMedia(req, capture.filePath);
@@ -386,6 +388,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       select: {
         id: true,
         fileHash: true,
+        wordCode: true,
         filePath: true,
         fileSize: true,
         mimeType: true,
@@ -441,7 +444,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       return;
     }
 
-    const wordCode = threeWordCode(capture.fileHash);
+    const wordCode = capture.wordCode || threeWordCode(capture.fileHash);
     const trustTier = deriveTrustTierFromChecks(capture.verificationStatus, capture.verificationLog);
     const failureReason = deriveFailureReasonFromChecks(capture.verificationLog);
     const capturedBy = capture.showAttribution && capture.profile

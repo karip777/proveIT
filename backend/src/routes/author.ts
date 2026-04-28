@@ -43,6 +43,7 @@ authorPageRouter.get('/:username', async (req, res) => {
       select: {
         id: true,
         fileHash: true,
+        wordCode: true,
         filePath: true,
         mimeType: true,
         capturedAt: true,
@@ -54,7 +55,7 @@ authorPageRouter.get('/:username', async (req, res) => {
     const thumbUrls = await getDisplayUrls(captures.map((c) => c.filePath));
     const items = captures.map((c, i) => ({
       id: c.id,
-      wordCode: threeWordCode(c.fileHash),
+      wordCode: c.wordCode || threeWordCode(c.fileHash),
       thumbUrl: thumbUrls[i],
       isVideo: c.mimeType.startsWith('video/'),
       capturedAt: c.capturedAt,

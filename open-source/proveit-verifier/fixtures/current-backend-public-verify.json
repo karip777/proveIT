@@ -1,0 +1,69 @@
+{
+  "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+  "word_code": "evaporimeter·sept·interlude",
+  "file_hash": "26fa8418827440ca47efd9d42fff18d5d46d5a0d6badadd54f3d089fc6b89416",
+  "file_url": "https://cdn.example.com/test.jpg",
+  "media_available": true,
+  "file_size": 32,
+  "mime_type": "image/jpeg",
+  "is_video": false,
+  "verified": true,
+  "verification_status": "verified",
+  "failure_reason": null,
+  "captured_at": "2026-04-01T12:00:00.000Z",
+  "uploaded_at": "2026-04-01T12:01:00.000Z",
+  "captured_by": "tester",
+  "author_username": "tester",
+  "latitude": 51.51,
+  "longitude": -0.13,
+  "depth_capability": "lidar",
+  "screen_detected": false,
+  "moire_score": 0.12,
+  "moire_detected": false,
+  "c2pa": {
+    "enabled": true,
+    "claim_generator": "ProveIT/1.0.0",
+    "manifest_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "cert_issuer": "ProveIT Test Certificate",
+    "signed_at": "2026-04-01T12:01:10.000Z",
+    "ingredients": [
+      {
+        "title": "Original upload",
+        "format": "image/jpeg"
+      }
+    ]
+  },
+  "blockchain": {
+    "status": "confirmed",
+    "tx_hash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+    "block_number": 123456,
+    "network": "base-sepolia",
+    "explorer_url": "https://sepolia.basescan.org/tx/0x1111111111111111111111111111111111111111111111111111111111111111",
+    "registered_at": "2026-04-01T12:02:00.000Z",
+    "on_chain_verified": null
+  },
+  "verification_checks": [
+    {
+      "check": "hash_integrity",
+      "passed": true,
+      "checked_at": "2026-04-01T12:01:01.000Z"
+    },
+    {
+      "check": "ecdsa_signature",
+      "passed": true,
+      "checked_at": "2026-04-01T12:01:02.000Z"
+    },
+    {
+      "check": "app_attest",
+      "passed": true,
+      "checked_at": "2026-04-01T12:01:03.000Z"
+    }
+  ],
+  "trust": {
+    "level": "device_attested",
+    "label": "Native Device Attested",
+    "description": "Valid device signature and attestation were verified.",
+    "equivalent_to_native": true,
+    "depth_verified": false
+  }
+}

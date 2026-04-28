@@ -24,6 +24,22 @@ describe('GET /lookup', () => {
       }),
     }));
   });
+
+  it('looks up persisted numeric-suffix word codes', async () => {
+    prismaMock.capture.findFirst.mockResolvedValue({
+      id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+    });
+
+    const res = await request(app).get('/lookup').query({ q: 'psi ridge sgraffito 2' });
+
+    expect(res.status).toBe(303);
+    expect(prismaMock.capture.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        wordCode: 'psi·ridge·sgraffito·2',
+        verificationStatus: 'VERIFIED',
+      }),
+    }));
+  });
 });
 
 describe('GET /api/v1/lookup', () => {
@@ -48,5 +64,31 @@ describe('GET /api/v1/lookup', () => {
     expect(res.status).toBe(404);
     expect(res.body.error).toBe('No match found');
     expect(res.body.query).toBe('large apple feeder');
+  });
+
+  it('keeps legacy null wordCode lookup working for primary three-word codes', async () => {
+    prismaMock.capture.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'legacy-probe',
+        fileHash: '26fa8418827440ca47efd9d42fff18d5d46d5a0d6badadd54f3d089fc6b89416',
+      });
+    prismaMock.capture.findMany.mockResolvedValue([
+      {
+        id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+        fileHash: '26fa8418827440ca47efd9d42fff18d5d46d5a0d6badadd54f3d089fc6b89416',
+      },
+    ]);
+
+    const res = await request(app).get('/api/v1/lookup').query({ q: 'psi ridge sgraffito' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.match.id).toBe('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+    expect(prismaMock.capture.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        wordCode: null,
+        verificationStatus: 'VERIFIED',
+      }),
+    }));
   });
 });

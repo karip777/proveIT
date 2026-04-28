@@ -142,8 +142,11 @@ async function resolveLookupQuery(rawQuery: string): Promise<string | null> {
   // ------------------------------------------------------------------
   const normalised = rawQuery.replace(/[\u00B7·.,\-\s]+/g, '\u00B7').toLowerCase();
   const words = normalised.split('\u00B7');
+  const isPersistedWordCode =
+    (words.length === 3 && words.every((w: string) => w.length >= 2)) ||
+    (words.length === 4 && words.slice(0, 3).every((w: string) => w.length >= 2) && /^[1-9]\d*$/.test(words[3]));
 
-  if (words.length === 3 && words.every((w: string) => w.length >= 2)) {
+  if (isPersistedWordCode) {
     const match = await prisma.capture.findFirst({
       where: {
         wordCode: normalised,
@@ -156,14 +159,14 @@ async function resolveLookupQuery(rawQuery: string): Promise<string | null> {
 
     if (match) return match.id;
 
-    const fallback = await prisma.capture.findFirst({
+    const fallback = words.length === 3 ? await prisma.capture.findFirst({
       where: {
         wordCode: null,
         verificationStatus: 'VERIFIED',
         ...visibleFilter,
       },
       select: { id: true, fileHash: true },
-    });
+    }) : null;
     if (fallback) {
       const allLegacy = await prisma.capture.findMany({
         where: {

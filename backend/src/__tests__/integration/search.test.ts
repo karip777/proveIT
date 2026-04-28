@@ -55,6 +55,7 @@ describe('POST /api/v1/search/by-image', () => {
         id: 'cap-1',
         perceptualHash: 'abcdef0123456789',
         fileHash: 'a'.repeat(64),
+        wordCode: null,
         filePath: 'captures/1.jpg',
         mimeType: 'image/jpeg',
         capturedAt: new Date('2025-06-01'),
@@ -68,6 +69,7 @@ describe('POST /api/v1/search/by-image', () => {
         id: 'cap-2',
         perceptualHash: 'abcdef0123456788',
         fileHash: 'b'.repeat(64),
+        wordCode: null,
         filePath: 'captures/2.jpg',
         mimeType: 'image/jpeg',
         capturedAt: new Date('2025-07-01'),
@@ -100,6 +102,37 @@ describe('POST /api/v1/search/by-image', () => {
     }));
   });
 
+  it('returns the persisted collision-safe word code for matches', async () => {
+    mockComputePerceptualHash.mockResolvedValueOnce('abcdef0123456789');
+
+    prismaMock.capture.findMany.mockResolvedValueOnce([
+      {
+        id: 'cap-fallback-code',
+        perceptualHash: 'abcdef0123456789',
+        fileHash: '26fa8418827440ca47efd9d42fff18d5d46d5a0d6badadd54f3d089fc6b89416',
+        wordCode: 'evaporimeter·sept·interlude',
+        filePath: 'captures/fallback.jpg',
+        mimeType: 'image/jpeg',
+        capturedAt: new Date('2025-06-01'),
+        verified: true,
+        verificationStatus: 'VERIFIED',
+        latitude: null,
+        longitude: null,
+        verificationLog: [],
+        profile: null,
+      },
+    ]);
+
+    const img = await createTestJpeg();
+    const res = await request(app)
+      .post('/api/v1/search/by-image')
+      .set('Authorization', AUTH_HEADER)
+      .attach('image', img, 'test.jpg');
+
+    expect(res.status).toBe(200);
+    expect(res.body.matches[0].word_code).toBe('evaporimeter·sept·interlude');
+  });
+
   it('excludes captures from suspended users', async () => {
     mockComputePerceptualHash.mockResolvedValueOnce('abcdef0123456789');
 
@@ -108,6 +141,7 @@ describe('POST /api/v1/search/by-image', () => {
         id: 'cap-suspended',
         perceptualHash: 'abcdef0123456789',
         fileHash: 'c'.repeat(64),
+        wordCode: null,
         filePath: 'captures/3.jpg',
         mimeType: 'image/jpeg',
         capturedAt: new Date('2025-06-01'),
@@ -138,6 +172,7 @@ describe('POST /api/v1/search/by-image', () => {
         id: 'cap-far',
         perceptualHash: 'ffffffffffffffff',
         fileHash: 'd'.repeat(64),
+        wordCode: null,
         filePath: 'captures/4.jpg',
         mimeType: 'image/jpeg',
         capturedAt: new Date('2025-06-01'),
@@ -167,6 +202,7 @@ describe('POST /api/v1/search/by-image', () => {
         id: 'cap-url',
         perceptualHash: 'abcdef0123456789',
         fileHash: 'e'.repeat(64),
+        wordCode: null,
         filePath: 'captures/5.jpg',
         mimeType: 'image/jpeg',
         capturedAt: new Date('2025-06-01'),

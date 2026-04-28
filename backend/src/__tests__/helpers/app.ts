@@ -7,6 +7,7 @@ import cookieParser from 'cookie-parser';
 import { usersRouter } from '../../routes/users';
 import { feedRouter } from '../../routes/feed';
 import { downloadRouter, verifyApiRouter, verifyPageRouter } from '../../routes/verify';
+import { authorPageRouter } from '../../routes/author';
 import { authRouter } from '../../routes/auth';
 import { capturesRouter } from '../../routes/captures';
 import { reportRouter, webReportRouter } from '../../routes/report';
@@ -51,6 +52,7 @@ export function createPublicTestApp() {
   app.use('/api/v1/lookup', lookupApiRouter);
   app.use('/verify', verifyPageRouter);
   app.use('/download', downloadRouter);
+  app.use('/author', authorPageRouter);
   app.use('/', websiteRouter);
 
   app.use(errorHandler);
