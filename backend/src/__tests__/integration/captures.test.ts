@@ -224,6 +224,76 @@ describe('POST /api/v1/captures', () => {
         verificationStatus: 'VERIFIED',
       }),
     }));
+    expect(prismaMock.verificationLog.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          checkName: 'hash_integrity',
+          passed: true,
+        }),
+      ]),
+    }));
+    const logEntries = prismaMock.verificationLog.createMany.mock.calls[0]?.[0].data as Array<{ checkName: string; passed: boolean }>;
+    expect(logEntries).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ checkName: 'device_signature', passed: false }),
+      expect.objectContaining({ checkName: 'c2pa_signing', passed: false }),
+    ]));
+  });
+
+  it('persists depth and moire checks when scene evidence is submitted', async () => {
+    const { userId } = mockAuthenticatedUser();
+    const jpegBuf = makeJpegBuffer();
+    const hash = hashBuffer(jpegBuf);
+    const now = new Date();
+
+    prismaMock.device.findFirst.mockResolvedValue(null);
+    prismaMock.capture.create.mockResolvedValue({
+      id: 'cap-scene-evidence',
+      userId,
+      filePath: 'captures/user-1/cap-scene-evidence.jpg',
+      fileHash: hash,
+      fileSize: jpegBuf.length,
+      mimeType: 'image/jpeg',
+      capturedAt: now,
+      uploadedAt: now,
+      verified: true,
+      verificationStatus: 'VERIFIED',
+      latitude: null,
+      longitude: null,
+      deviceId: null,
+      device: null,
+    });
+    prismaMock.verificationLog.createMany.mockResolvedValue({ count: 3 });
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', jpegBuf, {
+        filename: 'test.jpg',
+        contentType: 'image/jpeg',
+      })
+      .field('metadata', JSON.stringify({
+        client_hash: hash,
+        depth_capability: 'lidar',
+        depth_variance: 0.1234,
+        flat_surface_ratio: 0.25,
+        screen_detected: false,
+        moire_score: 0.05,
+        moire_detected: false,
+      }));
+
+    expect(res.status).toBe(201);
+    expect(prismaMock.verificationLog.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          checkName: 'depth_analysis',
+          passed: true,
+        }),
+        expect.objectContaining({
+          checkName: 'moire_analysis',
+          passed: true,
+        }),
+      ]),
+    }));
   });
 
   it('stores ios quicktime captures with a mov storage path', async () => {

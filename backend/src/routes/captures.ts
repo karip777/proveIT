@@ -578,18 +578,18 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       );
     }
 
-    // Check 2: Signature verification (ECDSA P-256 preferred, HMAC-SHA256 legacy fallback)
+    // Check 2: Signature verification (ECDSA P-256)
     let signatureValid = false;
     if (clientSignature && clientDeviceId && signedMetadataRaw) {
+      const signatureAlgorithmSupported = signatureAlgorithm === 'ECDSA-P256';
       if (deviceRecord?.publicKey) {
         try {
-          const isEcdsa = signatureAlgorithm === 'ECDSA-P256';
-          const keyBuffer = Buffer.from(deviceRecord.publicKey, 'base64');
           const sigBuffer = Buffer.from(clientSignature, 'base64');
           const metadataBuffer = Buffer.from(signedMetadataRaw, 'utf8');
 
-          if (isEcdsa) {
+          if (signatureAlgorithmSupported) {
             // ECDSA P-256 verification using the device's DER-encoded public key
+            const keyBuffer = Buffer.from(deviceRecord.publicKey, 'base64');
             const publicKey = crypto.createPublicKey({
               key: keyBuffer,
               format: 'der',
@@ -601,14 +601,6 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
               publicKey,
               sigBuffer,
             );
-          } else {
-            // Legacy HMAC-SHA256 fallback for existing devices
-            const hmac = crypto.createHmac('sha256', keyBuffer);
-            hmac.update(signedMetadataRaw);
-            const expectedSig = hmac.digest();
-            if (expectedSig.length === sigBuffer.length) {
-              signatureValid = crypto.timingSafeEqual(sigBuffer, expectedSig);
-            }
           }
 
           // Verify that the image hash inside the signed metadata matches the server hash
@@ -630,15 +622,16 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         }
       }
 
-      const checkName = signatureAlgorithm === 'ECDSA-P256' ? 'ecdsa_signature' : 'hmac_signature';
       checks.push({
-        name: checkName,
+        name: 'ecdsa_signature',
         passed: signatureValid,
-        detail: signatureValid
-          ? `${signatureAlgorithm} signature verified`
-          : (deviceRecord?.publicKey ? 'Signature mismatch' : 'No signing key registered for device'),
+        detail: !deviceRecord?.publicKey
+          ? 'No signing key registered for device'
+          : signatureAlgorithmSupported
+            ? (signatureValid ? 'ECDSA-P256 signature verified' : 'Signature mismatch')
+            : `Unsupported signature algorithm: ${signatureAlgorithm}`,
       });
-    } else {
+    } else if (nativeVerificationAttempted) {
       checks.push({ name: 'device_signature', passed: false, detail: 'No signature provided by client' });
     }
 
@@ -859,15 +852,6 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       });
     }
 
-    // Write all verification checks to the audit log in a single batch
-    const logEntries: Prisma.VerificationLogCreateManyInput[] =
-      checks.map((check) => ({
-        captureId,
-        checkName: check.name,
-        passed: check.passed,
-        details: { detail: check.detail },
-      }));
-
     if (depthCapability) {
       const depthPassed = depthCapability !== 'none' && screenDetected !== true;
       checks.push({
@@ -891,30 +875,31 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       });
     }
 
-    logEntries.push({
-      captureId,
-      checkName: 'c2pa_signing',
-      passed: c2paEnabled,
-      details: c2paEnabled
-        ? {
-            claimGenerator: c2paClaimGenerator,
-            certIssuer: c2paCertIssuer,
-            manifestHash: c2paManifestHash,
-            mediaType: req.file.mimetype,
-          }
-        : { note: isC2PAEnabled() ? 'C2PA signing failed' : 'C2PA not configured' },
-    });
+    if (c2paEnabled) {
+      checks.push({ name: 'c2pa_signing', passed: true, detail: 'Content Credentials manifest embedded' });
+    }
+
+    // Write all attempted verification checks to the audit log in a single batch.
+    const logEntries: Prisma.VerificationLogCreateManyInput[] =
+      checks.map((check) => ({
+        captureId,
+        checkName: check.name,
+        passed: check.passed,
+        details: check.name === 'c2pa_signing'
+          ? {
+              claimGenerator: c2paClaimGenerator,
+              certIssuer: c2paCertIssuer,
+              manifestHash: c2paManifestHash,
+              mediaType: normalizedMimeType,
+            }
+          : { detail: check.detail },
+      }));
 
     await prisma.verificationLog.createMany({ data: logEntries });
     
     if (config.nodeEnv === 'development') {
       console.log(`Capture saved: ${capture.id} (${Date.now() - startTime}ms)`);
     }
-    
-    if (c2paEnabled) {
-      checks.push({ name: 'c2pa_signed', passed: true });
-    }
-
     res.status(201).json({
       capture: await formatCapture(capture as CaptureRecord),
       verification_status: verificationStatus.toLowerCase(),

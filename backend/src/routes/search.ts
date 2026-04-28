@@ -2,7 +2,6 @@ import { Router } from 'express';
 import multer from 'multer';
 import { prisma } from '../lib/prisma';
 import { getDisplayUrl } from '../lib/storage';
-import { threeWordCode } from '../lib/hashWordMapper';
 import {
   computePerceptualHash,
   hammingDistance,
@@ -80,6 +79,7 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
         id: true,
         perceptualHash: true,
         fileHash: true,
+        wordCode: true,
         filePath: true,
         mimeType: true,
         capturedAt: true,
@@ -123,7 +123,7 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
         matches.push({
           id: c.id,
           distance,
-          word_code: threeWordCode(c.fileHash),
+          word_code: c.wordCode,
           file_url: await getDisplayUrl(c.filePath),
           file_hash: c.fileHash,
           captured_at: c.capturedAt.toISOString(),

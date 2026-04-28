@@ -91,7 +91,7 @@ export function deriveTrustTierFromChecks(
 
   const hasSignature = checks.some((c) => {
     const checkName = (c.checkName || c.name || c.check || '').toLowerCase();
-    return (checkName === 'ecdsa_signature' || checkName === 'hmac_signature') && c.passed;
+    return checkName === 'ecdsa_signature' && c.passed;
   });
 
   const depthCheck = checks.find((c) => {

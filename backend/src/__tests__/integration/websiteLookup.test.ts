@@ -41,12 +41,28 @@ describe('GET /api/v1/lookup', () => {
 
   it('returns 404 when no verified capture matches', async () => {
     prismaMock.capture.findFirst.mockResolvedValue(null);
-    prismaMock.capture.findMany.mockResolvedValue([]);
 
     const res = await request(app).get('/api/v1/lookup').query({ q: 'large apple feeder' });
 
     expect(res.status).toBe(404);
     expect(res.body.error).toBe('No match found');
     expect(res.body.query).toBe('large apple feeder');
+    expect(prismaMock.capture.findMany).not.toHaveBeenCalled();
+  });
+
+  it('supports numeric suffix word-code disambiguators', async () => {
+    prismaMock.capture.findFirst.mockResolvedValue({
+      id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+    });
+
+    const res = await request(app).get('/api/v1/lookup').query({ q: 'ocean bright summit 2' });
+
+    expect(res.status).toBe(200);
+    expect(prismaMock.capture.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        wordCode: 'ocean·bright·summit·2',
+        verificationStatus: 'VERIFIED',
+      }),
+    }));
   });
 });

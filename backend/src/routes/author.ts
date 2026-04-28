@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { getDisplayUrls } from '../lib/storage';
-import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
 
 export const authorPageRouter = Router();
@@ -42,7 +41,7 @@ authorPageRouter.get('/:username', async (req, res) => {
       },
       select: {
         id: true,
-        fileHash: true,
+        wordCode: true,
         filePath: true,
         mimeType: true,
         capturedAt: true,
@@ -54,7 +53,7 @@ authorPageRouter.get('/:username', async (req, res) => {
     const thumbUrls = await getDisplayUrls(captures.map((c) => c.filePath));
     const items = captures.map((c, i) => ({
       id: c.id,
-      wordCode: threeWordCode(c.fileHash),
+      wordCode: c.wordCode,
       thumbUrl: thumbUrls[i],
       isVideo: c.mimeType.startsWith('video/'),
       capturedAt: c.capturedAt,

@@ -24,7 +24,7 @@ const CHECK_TO_FAILURE_REASON: Array<{
     reason: 'device_registration_failed',
   },
   {
-    names: ['ecdsa_signature', 'hmac_signature', 'device_signature'],
+    names: ['ecdsa_signature', 'device_signature'],
     reason: 'device_signature_failed',
   },
   {

@@ -317,40 +317,43 @@ async function main() {
   const applyBlocked = options.apply && manualReview.length > 0;
 
   if (options.apply && !applyBlocked) {
-    await prisma.$transaction(async (tx) => {
-      for (const update of wordCodeUpdates) {
-        await tx.capture.update({
-          where: { id: update.id },
-          data: { wordCode: update.to },
-        });
-      }
+    await prisma.$transaction(
+      async (tx) => {
+        for (const update of wordCodeUpdates) {
+          await tx.capture.update({
+            where: { id: update.id },
+            data: { wordCode: update.to },
+          });
+        }
 
-      for (const update of statusUpdates) {
-        await tx.capture.update({
-          where: { id: update.id },
-          data: { verified: update.to },
-        });
-      }
+        for (const update of statusUpdates) {
+          await tx.capture.update({
+            where: { id: update.id },
+            data: { verified: update.to },
+          });
+        }
 
-      if (logIdsToDelete.size > 0) {
-        await tx.verificationLog.deleteMany({
-          where: { id: { in: [...logIdsToDelete] } },
-        });
-      }
+        if (logIdsToDelete.size > 0) {
+          await tx.verificationLog.deleteMany({
+            where: { id: { in: [...logIdsToDelete] } },
+          });
+        }
 
-      if (logRowsToCreate.length > 0) {
-        await tx.verificationLog.createMany({
-          data: logRowsToCreate,
-        });
-      }
+        if (logRowsToCreate.length > 0) {
+          await tx.verificationLog.createMany({
+            data: logRowsToCreate,
+          });
+        }
 
-      if (c2paDisableIds.length > 0) {
-        await tx.capture.updateMany({
-          where: { id: { in: c2paDisableIds } },
-          data: { c2paEnabled: false },
-        });
-      }
-    });
+        if (c2paDisableIds.length > 0) {
+          await tx.capture.updateMany({
+            where: { id: { in: c2paDisableIds } },
+            data: { c2paEnabled: false },
+          });
+        }
+      },
+      { maxWait: 10000, timeout: 60000 },
+    );
   }
 
   const summary = {

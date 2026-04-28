@@ -89,13 +89,22 @@ code is removed.
 Runtime safety: depends on PR 1 having been merged and its sanitization having
 been applied successfully. Safe to pause before PR 3.
 
-Expected changes:
+Branch: `codex/verification-runtime-cleanup`
+
+Production sanitization status on 2026-04-28:
+
+- dry-run covered 278 capture rows with 0 manual-review blockers
+- applied 10 `word_code` updates, 109 verification-log deletions, and 178
+  depth/moire verification-log backfills
+- post-sanitization audit checked 278 capture rows, 10 public API samples, and 3
+  download hashes with 0 findings
+
+Changes:
 
 - Add database constraints after data passes the strict audit:
   - `word_code` non-null
   - unique normalized word-code index/constraint
-  - `verified = (verification_status = 'VERIFIED')`, or remove stored
-    `verified`
+  - `verified = (verification_status = 'VERIFIED')`
 - Remove startup data backfills.
 - Remove `wordCode || threeWordCode(fileHash)` public-route fallbacks.
 - Remove legacy null-word-code lookup scanning.
