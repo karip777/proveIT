@@ -16,7 +16,6 @@
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
     "audit:verification-data": "tsx scripts/audit-verification-data.ts",
-    "sanitize:verification-data": "tsx scripts/sanitize-verification-data.ts",
     "lint": "eslint \"src/**/*.ts\"",
     "test": "jest --forceExit",
     "test:watch": "jest --watch",

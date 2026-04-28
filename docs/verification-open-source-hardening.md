@@ -35,9 +35,7 @@ tool is read-only. The sanitization tool is dry-run by default and requires
 Adds:
 
 - `npm run audit:verification-data`
-- `npm run sanitize:verification-data`
 - `backend/scripts/audit-verification-data.ts`
-- `backend/scripts/sanitize-verification-data.ts`
 
 The audit checks Supabase data and, unless skipped, executes public API calls
 against real verification records:
@@ -55,34 +53,10 @@ npm run audit:verification-data -- --api-base=https://proveit-app.com --sample-l
 npm run audit:verification-data -- --api-base=https://proveit-app.com --sample-limit=10 --download-sample-limit=3 --fail-on-findings
 ```
 
-Use `--json` to archive output before and after cleanup.
-
-The sanitization tool plans or applies deterministic data cleanup:
-
-- normalizes/backfills collision-safe `word_code`
-- syncs `verified` from `verification_status`
-- removes failed optional/non-attempted checks from verified captures
-- optionally removes legacy `hmac_signature` verification logs with
-  `--remove-hmac-logs`
-- backfills missing `depth_analysis` and `moire_analysis` logs from stored
-  capture evidence
-- optionally disables incomplete C2PA claims with
-  `--disable-incomplete-c2pa`
-
-Recommended dry-run/apply sequence:
-
-```bash
-cd backend
-npm run sanitize:verification-data -- --json
-npm run sanitize:verification-data -- --apply
-npm run audit:verification-data -- --api-base=https://proveit-app.com --sample-limit=10 --download-sample-limit=3 --fail-on-findings
-```
-
-If the sanitize dry-run reports manual review items, resolve those before
-running `--apply`. In particular, passed legacy `hmac_signature` records require
-`--remove-hmac-logs` or a quarantine/reverification decision, and incomplete
-C2PA rows require repair or `--disable-incomplete-c2pa`, before runtime fallback
-code is removed.
+Use `--json` to archive output before and after cleanup. This PR also included
+a temporary mutating sanitization script for the one-time reset. That mutator was
+removed in PR 3 after the production cleanup and runtime hardening were
+verified.
 
 ### PR 2: Runtime Contract Cleanup
 
@@ -129,7 +103,9 @@ npm run lint
 
 Runtime safety: read-only package addition plus contract tests.
 
-Expected changes:
+Branch: `codex/open-source-verifier-contract`
+
+Changes:
 
 - Add `open-source/proveit-verifier`.
 - Add public JSON schema, canonical download hash verification, word-code
@@ -139,6 +115,8 @@ Expected changes:
   word-code records.
 - Add backend fixture drift tests for `GET /api/v1/verify/{id}` shape.
 - Add package-boundary and secret-scan checks.
+- Remove the one-time mutating sanitization script now that data cleanup and
+  runtime hardening are complete.
 
 Required validation:
 
@@ -153,6 +131,8 @@ cd ../open-source/proveit-verifier
 npm install
 npm run typecheck
 npm test
+npm run check:boundary
+npm run check:secrets
 npm pack --dry-run
 ```
 
@@ -172,14 +152,5 @@ npm pack --dry-run
 - `--fail-on-findings`: exit non-zero when error findings are present.
 - `--json`: emit machine-readable output.
 
-## Sanitization Script Flags
-
-- `--apply`: mutate data. Omit for dry-run.
-- `--json`: emit machine-readable output.
-- `--max-rows=<n>`: maximum capture rows to scan. Defaults to `50000`.
-- `--remove-hmac-logs`: remove legacy `hmac_signature` verification logs. Omit
-  until the reset decision is explicit, because these rows should disappear
-  before HMAC runtime support is removed.
-- `--disable-incomplete-c2pa`: set `c2pa_enabled=false` for rows that claim
-  C2PA but lack required public C2PA fields. Omit unless those records have
-  been reviewed and cannot be repaired from media manifests.
+The one-time sanitization script was removed in PR 3 after the production
+cleanup and runtime hardening were verified.
