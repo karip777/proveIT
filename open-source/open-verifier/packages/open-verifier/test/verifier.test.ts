@@ -11,7 +11,7 @@ import {
 } from '../src/index.js';
 
 async function fixture(name: string) {
-  return JSON.parse(await readFile(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8'));
+  return JSON.parse(await readFile(new URL(`../../verification-contract/fixtures/${name}.json`, import.meta.url), 'utf8'));
 }
 
 test('exports a JSON schema for the public verification record', () => {
