@@ -2,7 +2,6 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
-import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, authPageStyles, renderNav, renderFooter, escapeHtml } from '../lib/htmlShared';
 
 export const websiteRouter = Router();
@@ -143,7 +142,10 @@ async function resolveLookupQuery(rawQuery: string): Promise<string | null> {
   const normalised = rawQuery.replace(/[\u00B7·.,\-\s]+/g, '\u00B7').toLowerCase();
   const words = normalised.split('\u00B7');
 
-  if (words.length === 3 && words.every((w: string) => w.length >= 2)) {
+  const hasWordCodeShape = words.length === 3
+    || (words.length === 4 && /^[1-9]\d*$/.test(words[3]));
+
+  if (hasWordCodeShape && words.slice(0, 3).every((w: string) => w.length >= 2)) {
     const match = await prisma.capture.findFirst({
       where: {
         wordCode: normalised,
@@ -155,27 +157,6 @@ async function resolveLookupQuery(rawQuery: string): Promise<string | null> {
     });
 
     if (match) return match.id;
-
-    const fallback = await prisma.capture.findFirst({
-      where: {
-        wordCode: null,
-        verificationStatus: 'VERIFIED',
-        ...visibleFilter,
-      },
-      select: { id: true, fileHash: true },
-    });
-    if (fallback) {
-      const allLegacy = await prisma.capture.findMany({
-        where: {
-          wordCode: null,
-          verificationStatus: 'VERIFIED',
-          ...visibleFilter,
-        },
-        select: { id: true, fileHash: true },
-      });
-      const legacyMatch = allLegacy.find((c) => threeWordCode(c.fileHash).toLowerCase() === normalised);
-      if (legacyMatch) return legacyMatch.id;
-    }
   }
 
   // ------------------------------------------------------------------

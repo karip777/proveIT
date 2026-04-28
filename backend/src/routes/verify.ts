@@ -6,7 +6,6 @@ import heicConvert from 'heic-convert';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { downloadFile, getDisplayUrl, getSignedUrl, getOriginalFilePath, fileExists } from '../lib/storage';
-import { threeWordCode } from '../lib/hashWordMapper';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
 import { isValidUuid } from '../lib/errors';
 import { blockchainService } from '../services/blockchain';
@@ -124,6 +123,7 @@ downloadRouter.get('/:id', async (req, res) => {
         filePath: true,
         mimeType: true,
         fileHash: true,
+        wordCode: true,
         verified: true,
         verificationStatus: true,
         hiddenAt: true,
@@ -145,12 +145,11 @@ downloadRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    const wordCode = threeWordCode(capture.fileHash);
     const ext = getFileExtensionForMimeType(
       capture.mimeType,
       capture.mimeType.startsWith('video/') ? 'mov' : 'jpg',
     );
-    const filename = `ProveIT-${wordCode.replace(/\u00B7/g, '-')}.${ext}`;
+    const filename = `ProveIT-${capture.wordCode.replace(/\u00B7/g, '-')}.${ext}`;
 
     // Prefer the original (pre-C2PA) file so the SHA-256 hash matches.
     // Falls back to the signed version for older captures or when C2PA wasn't applied.
@@ -251,6 +250,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
       select: {
         id: true,
         fileHash: true,
+        wordCode: true,
         filePath: true,
         fileSize: true,
         mimeType: true,
@@ -306,7 +306,6 @@ verifyPageRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    const wordCode = threeWordCode(capture.fileHash);
     const resolvedMedia = isHeifLikeMimeType(capture.mimeType)
       ? { fileUrl: buildVerifyMediaPath(capture.id), mediaAvailable: true }
       : await resolveVerifyMedia(req, capture.filePath);
@@ -326,7 +325,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
 
     res.send(renderVerificationPage({
       id: capture.id,
-      wordCode,
+      wordCode: capture.wordCode,
       fileHash: capture.fileHash,
       fileUrl: buildVerifyMediaPath(capture.id),
       mediaAvailable: resolvedMedia.mediaAvailable,
@@ -386,6 +385,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       select: {
         id: true,
         fileHash: true,
+        wordCode: true,
         filePath: true,
         fileSize: true,
         mimeType: true,
@@ -441,7 +441,6 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
       return;
     }
 
-    const wordCode = threeWordCode(capture.fileHash);
     const trustTier = deriveTrustTierFromChecks(capture.verificationStatus, capture.verificationLog);
     const failureReason = deriveFailureReasonFromChecks(capture.verificationLog);
     const capturedBy = capture.showAttribution && capture.profile
@@ -467,7 +466,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
 
     res.json({
       id: capture.id,
-      word_code: wordCode,
+      word_code: capture.wordCode,
       file_hash: capture.fileHash,
       file_url: fileUrl,
       media_available: mediaAvailable,
