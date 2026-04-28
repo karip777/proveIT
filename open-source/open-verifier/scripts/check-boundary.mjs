@@ -3,20 +3,20 @@ import path from 'node:path';
 
 const root = new URL('..', import.meta.url);
 const forbidden = [
-  '../backend',
-  '../../backend',
+  ['..', 'backend'].join('/'),
+  ['@prisma', 'client'].join('/'),
+  ['@supabase', 'supabase-js'].join('/'),
   'src/lib/prisma',
   'src/config',
-  '@prisma/client',
-  '@supabase/supabase-js',
 ];
 
 const files = await collect(root.pathname);
 const failures = [];
 
 for (const file of files) {
-  if (!/\.(ts|js|json|md)$/.test(file)) continue;
+  if (!/\.(ts|js|json|md|yml|yaml)$/.test(file)) continue;
   if (file.includes('/node_modules/') || file.includes('/dist/')) continue;
+  if (file.endsWith('/scripts/check-boundary.mjs')) continue;
   const text = await readFile(file, 'utf8');
   for (const needle of forbidden) {
     if (text.includes(needle)) failures.push(`${path.relative(root.pathname, file)} contains ${needle}`);

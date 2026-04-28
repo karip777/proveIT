@@ -1,5 +1,5 @@
 import request from 'supertest';
-import primaryFixture from '../../../../open-source/proveit-verifier/fixtures/primary.json';
+import primaryFixture from '@proveit/verification-contract/fixtures/primary.json';
 import { prismaMock } from '../helpers/mocks';
 import { createTestApp } from '../helpers/app';
 

@@ -3,24 +3,25 @@ import path from 'node:path';
 
 const root = new URL('..', import.meta.url);
 const patterns = [
-  /SUPABASE_(SERVICE|ANON|JWT|URL|KEY)/i,
-  /DATABASE_URL/i,
-  /DIRECT_URL/i,
-  /PRIVATE_KEY/i,
-  /APPLE_TEAM_ID/i,
-  /gho_[A-Za-z0-9_]+/,
-  /sk-[A-Za-z0-9_-]{20,}/,
+  { label: 'Supabase environment variable', pattern: /SUPABASE_(SERVICE|ANON|JWT|URL|KEY)/i },
+  { label: 'database URL', pattern: /DATABASE_URL/i },
+  { label: 'direct database URL', pattern: /DIRECT_URL/i },
+  { label: 'private key', pattern: /PRIVATE_KEY/i },
+  { label: 'Apple team ID', pattern: /APPLE_TEAM_ID/i },
+  { label: 'GitHub token', pattern: /gho_[A-Za-z0-9_]+/ },
+  { label: 'OpenAI API key', pattern: /sk-[A-Za-z0-9_-]{20,}/ },
 ];
 
 const files = await collect(root.pathname);
 const failures = [];
 
 for (const file of files) {
-  if (!/\.(ts|js|json|md)$/.test(file)) continue;
+  if (!/\.(ts|js|json|md|yml|yaml)$/.test(file)) continue;
   if (file.includes('/node_modules/') || file.includes('/dist/')) continue;
+  if (file.endsWith('/scripts/check-secrets.mjs')) continue;
   const text = await readFile(file, 'utf8');
-  for (const pattern of patterns) {
-    if (pattern.test(text)) failures.push(`${path.relative(root.pathname, file)} matches ${pattern}`);
+  for (const { label, pattern } of patterns) {
+    if (pattern.test(text)) failures.push(`${path.relative(root.pathname, file)} matches ${label}`);
   }
 }
 

@@ -1,4 +1,4 @@
-# ProveIT Verifier
+# @proveit/open-verifier
 
 Self-contained verifier for public ProveIT verification records.
 
@@ -20,7 +20,7 @@ npm run build
 npm run build
 node dist/cli.js https://proveit-app.com/verify/{id}
 node dist/cli.js {id} --api-base=https://proveit-app.com
-node dist/cli.js fixtures/primary.json --skip-download
+node dist/cli.js ../verification-contract/fixtures/primary.json --skip-download
 ```
 
 The CLI exits non-zero when an error-level verification check fails.
@@ -28,7 +28,7 @@ The CLI exits non-zero when an error-level verification check fails.
 ## Library
 
 ```ts
-import { verifyPayload, verifyRemoteVerification } from '@proveit/proveit-verifier';
+import { verifyPayload, verifyRemoteVerification } from '@proveit/open-verifier';
 
 const report = await verifyRemoteVerification({
   id: 'capture-id',
