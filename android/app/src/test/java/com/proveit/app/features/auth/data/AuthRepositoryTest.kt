@@ -12,6 +12,7 @@ import com.proveit.app.core.models.UserProfileResponse
 import com.proveit.app.core.models.UserStats
 import com.proveit.app.core.network.ApiService
 import com.proveit.app.core.network.DeviceRegistrationResponse
+import com.proveit.app.core.network.DeleteAccountRequest
 import com.proveit.app.core.network.RegisteredDevice
 import com.proveit.app.core.network.ReportRequest
 import com.proveit.app.core.network.ReportResponse
@@ -289,7 +290,7 @@ private class FakeApiService : ApiService {
         return Response.success(ReportResponse(id = "report-1", status = "OPEN"))
     }
 
-    override suspend fun deleteAccount(): Response<Unit> = Response.success(Unit)
+    override suspend fun deleteAccount(request: DeleteAccountRequest): Response<Unit> = Response.success(Unit)
 
     override suspend fun uploadCapture(
         file: MultipartBody.Part,

@@ -108,6 +108,8 @@ fun CameraScreen(
         hasLocationPermission = granted
         if (granted) {
             viewModel.prefetchLocationIfNeeded()
+        } else {
+            viewModel.setIncludeLocationEnabled(false)
         }
     }
 

@@ -32,6 +32,7 @@ struct LoginView: View {
     @StateObject private var viewModel = LoginViewModel()
     @FocusState private var focusedField: Field?
     @State private var showForgotPassword = false
+    @State private var isPasswordVisible = false
     
     enum Field {
         case email, password
@@ -84,12 +85,24 @@ struct LoginView: View {
                             .font(.subheadline)
                             .fontWeight(.medium)
                         
-                        SecureField("••••••••", text: $viewModel.password)
+                        HStack {
+                            Group {
+                                if isPasswordVisible {
+                                    TextField("••••••••", text: $viewModel.password)
+                                } else {
+                                    SecureField("••••••••", text: $viewModel.password)
+                                }
+                            }
                             .textContentType(.password)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                             .focused($focusedField, equals: .password)
-                            .padding()
-                            .background(Color(.systemGray6))
-                            .cornerRadius(12)
+
+                            PasswordVisibilityButton(isVisible: $isPasswordVisible)
+                        }
+                        .padding()
+                        .background(Color(.systemGray6))
+                        .cornerRadius(12)
                     }
                     
                     HStack {
@@ -289,6 +302,8 @@ struct SignUpView: View {
     @Binding var pendingConfirmationEmail: String?
     @StateObject private var viewModel = SignUpViewModel()
     @FocusState private var focusedField: Field?
+    @State private var isPasswordVisible = false
+    @State private var isConfirmPasswordVisible = false
     
     enum Field {
         case username, email, password, confirmPassword
@@ -352,12 +367,12 @@ struct SignUpView: View {
                             .font(.subheadline)
                             .fontWeight(.medium)
                         
-                        SecureField("At least 8 characters", text: $viewModel.password)
-                            .textContentType(.newPassword)
-                            .focused($focusedField, equals: .password)
-                            .padding()
-                            .background(Color(.systemGray6))
-                            .cornerRadius(12)
+                        passwordField(
+                            "At least 8 characters",
+                            text: $viewModel.password,
+                            isVisible: $isPasswordVisible,
+                            field: .password
+                        )
                     }
                     
                     // Confirm Password
@@ -366,12 +381,12 @@ struct SignUpView: View {
                             .font(.subheadline)
                             .fontWeight(.medium)
                         
-                        SecureField("Repeat password", text: $viewModel.confirmPassword)
-                            .textContentType(.newPassword)
-                            .focused($focusedField, equals: .confirmPassword)
-                            .padding()
-                            .background(Color(.systemGray6))
-                            .cornerRadius(12)
+                        passwordField(
+                            "Repeat password",
+                            text: $viewModel.confirmPassword,
+                            isVisible: $isConfirmPasswordVisible,
+                            field: .confirmPassword
+                        )
                     }
                     
                     // Error message
@@ -422,6 +437,48 @@ struct SignUpView: View {
                 pendingConfirmationEmail = viewModel.email
             }
         }
+    }
+
+    private func passwordField(
+        _ placeholder: String,
+        text: Binding<String>,
+        isVisible: Binding<Bool>,
+        field: Field
+    ) -> some View {
+        HStack {
+            Group {
+                if isVisible.wrappedValue {
+                    TextField(placeholder, text: text)
+                } else {
+                    SecureField(placeholder, text: text)
+                }
+            }
+            .textContentType(.newPassword)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focusedField, equals: field)
+
+            PasswordVisibilityButton(isVisible: isVisible)
+        }
+        .padding()
+        .background(Color(.systemGray6))
+        .cornerRadius(12)
+    }
+}
+
+struct PasswordVisibilityButton: View {
+    @Binding var isVisible: Bool
+
+    var body: some View {
+        Button {
+            isVisible.toggle()
+        } label: {
+            Image(systemName: isVisible ? "eye.slash" : "eye")
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isVisible ? "Hide password" : "Show password")
     }
 }
 
@@ -610,4 +667,3 @@ struct EmailConfirmationPendingView: View {
 #Preview {
     AuthenticationFlow()
 }
-
