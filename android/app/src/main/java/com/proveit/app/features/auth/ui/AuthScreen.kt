@@ -343,7 +343,7 @@ private fun SignUpForm(
                         } else {
                             Icons.Default.Visibility
                         },
-                        contentDescription = null
+                        contentDescription = if (passwordVisible) "Hide password" else "Show password"
                     )
                 }
             },
@@ -363,7 +363,23 @@ private fun SignUpForm(
             label = { Text("Confirm Password") },
             singleLine = true,
             enabled = !isLoading,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (passwordVisible) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            trailingIcon = {
+                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                    Icon(
+                        imageVector = if (passwordVisible) {
+                            Icons.Default.VisibilityOff
+                        } else {
+                            Icons.Default.Visibility
+                        },
+                        contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                    )
+                }
+            },
             isError = confirmPassword.isNotEmpty() && !passwordsMatch,
             supportingText = if (confirmPassword.isNotEmpty() && !passwordsMatch) {
                 { Text("Passwords don't match") }

@@ -75,6 +75,10 @@ class CameraViewModel @Inject constructor(
         }
     }
 
+    fun setIncludeLocationEnabled(enabled: Boolean) {
+        sharedPreferences.edit().putBoolean(KEY_INCLUDE_LOCATION, enabled).apply()
+    }
+
     fun capturePhoto(
         context: Context,
         imageCapture: ImageCapture,

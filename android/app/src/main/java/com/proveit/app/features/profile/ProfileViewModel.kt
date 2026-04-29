@@ -109,8 +109,8 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    suspend fun deleteAccount(): Result<Unit> {
-        return userProfileRepository.deleteAccount()
+    suspend fun deleteAccount(password: String): Result<Unit> {
+        return userProfileRepository.deleteAccount(password)
     }
 
     private fun readThemePreference(): ThemePreference {

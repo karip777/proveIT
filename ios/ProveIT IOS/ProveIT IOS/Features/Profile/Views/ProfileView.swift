@@ -1,4 +1,6 @@
 import SwiftUI
+import CoreLocation
+import UIKit
 
 /// User profile view
 struct ProfileView: View {
@@ -9,6 +11,7 @@ struct ProfileView: View {
     @State private var showingUpgradeSheet = false
     @State private var isDeleting = false
     @State private var deletePassword = ""
+    @State private var isDeletePasswordVisible = false
     
     var body: some View {
         NavigationStack {
@@ -59,16 +62,19 @@ struct ProfileView: View {
             } message: {
                 Text("Are you sure you want to log out?")
             }
-            .alert("Delete Account", isPresented: $showingDeleteAccountAlert) {
-                SecureField("Enter your password", text: $deletePassword)
-                Button("Cancel", role: .cancel) {
-                    deletePassword = ""
-                }
-                Button("Delete", role: .destructive) {
-                    deleteAccount()
-                }
-            } message: {
-                Text("Your verified captures will remain publicly viewable, but your name will be removed. Local captures on this device will be deleted. This action cannot be undone.")
+            .sheet(isPresented: $showingDeleteAccountAlert, onDismiss: resetDeletePasswordPrompt) {
+                DeleteAccountConfirmationView(
+                    password: $deletePassword,
+                    isPasswordVisible: $isDeletePasswordVisible,
+                    isDeleting: isDeleting,
+                    onCancel: {
+                        showingDeleteAccountAlert = false
+                    },
+                    onDelete: {
+                        showingDeleteAccountAlert = false
+                        deleteAccount()
+                    }
+                )
             }
             .sheet(isPresented: $showingUpgradeSheet) {
                 UpgradeAccountView()
@@ -332,6 +338,7 @@ struct ProfileView: View {
     private func deleteAccount() {
         let password = deletePassword
         deletePassword = ""
+        isDeletePasswordVisible = false
         
         guard !password.isEmpty else {
             appState.showError("Password is required to delete your account.")
@@ -356,12 +363,71 @@ struct ProfileView: View {
             }
         }
     }
+
+    private func resetDeletePasswordPrompt() {
+        guard !isDeleting else { return }
+        deletePassword = ""
+        isDeletePasswordVisible = false
+    }
+}
+
+private struct DeleteAccountConfirmationView: View {
+    @Binding var password: String
+    @Binding var isPasswordVisible: Bool
+    let isDeleting: Bool
+    let onCancel: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Your verified captures will remain publicly viewable, but your name will be removed. Local captures on this device will be deleted. This action cannot be undone.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    Group {
+                        if isPasswordVisible {
+                            TextField("Enter your password", text: $password)
+                        } else {
+                            SecureField("Enter your password", text: $password)
+                        }
+                    }
+                    .textContentType(.password)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                    PasswordVisibilityButton(isVisible: $isPasswordVisible)
+                }
+                .padding()
+                .background(Color(.systemGray6))
+                .cornerRadius(12)
+
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("Delete Account")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onCancel)
+                        .disabled(isDeleting)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Delete", role: .destructive, action: onDelete)
+                        .disabled(password.isEmpty || isDeleting)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
 }
 
 // MARK: - Settings Views
 
 struct PrivacySettingsView: View {
     @EnvironmentObject var authManager: AuthManager
+    @StateObject private var locationService = LocationService.shared
     @AppStorage("includeLocation") private var includeLocation = true
     @State private var attributionDefault: Bool = true
     @State private var isSaving = false
@@ -389,6 +455,19 @@ struct PrivacySettingsView: View {
         .navigationTitle("Privacy")
         .onAppear {
             attributionDefault = authManager.currentUser?.attributionDefault ?? true
+            disableLocationIfUnauthorized()
+        }
+        .onChange(of: locationService.authorizationStatus) { _, _ in
+            disableLocationIfUnauthorized()
+        }
+    }
+
+    private func disableLocationIfUnauthorized() {
+        switch locationService.authorizationStatus {
+        case .denied, .restricted:
+            includeLocation = false
+        default:
+            break
         }
     }
     
@@ -508,6 +587,9 @@ struct AccountSettingsView: View {
     @State private var currentPassword = ""
     @State private var newPassword = ""
     @State private var confirmNewPassword = ""
+    @State private var isCurrentPasswordVisible = false
+    @State private var isNewPasswordVisible = false
+    @State private var isConfirmNewPasswordVisible = false
     
     @State private var isSavingEmail = false
     @State private var isSavingPassword = false
@@ -605,14 +687,26 @@ struct AccountSettingsView: View {
             
             // Change Password
             Section {
-                SecureField("Current Password", text: $currentPassword)
-                    .textContentType(.password)
+                passwordField(
+                    "Current Password",
+                    text: $currentPassword,
+                    isVisible: $isCurrentPasswordVisible,
+                    contentType: .password
+                )
                 
-                SecureField("New Password", text: $newPassword)
-                    .textContentType(.newPassword)
+                passwordField(
+                    "New Password",
+                    text: $newPassword,
+                    isVisible: $isNewPasswordVisible,
+                    contentType: .newPassword
+                )
                 
-                SecureField("Confirm New Password", text: $confirmNewPassword)
-                    .textContentType(.newPassword)
+                passwordField(
+                    "Confirm New Password",
+                    text: $confirmNewPassword,
+                    isVisible: $isConfirmNewPasswordVisible,
+                    contentType: .newPassword
+                )
                 
                 if let (msg, isErr) = passwordMessage {
                     Text(msg)
@@ -703,6 +797,9 @@ struct AccountSettingsView: View {
                 currentPassword = ""
                 newPassword = ""
                 confirmNewPassword = ""
+                isCurrentPasswordVisible = false
+                isNewPasswordVisible = false
+                isConfirmNewPasswordVisible = false
                 passwordMessage = ("Password updated successfully.", false)
             } catch {
                 passwordMessage = (error.localizedDescription, true)
@@ -718,6 +815,28 @@ struct AccountSettingsView: View {
                 try await authManager.resendConfirmationEmail()
             } catch {}
             isResendingConfirmation = false
+        }
+    }
+
+    private func passwordField(
+        _ placeholder: String,
+        text: Binding<String>,
+        isVisible: Binding<Bool>,
+        contentType: UITextContentType
+    ) -> some View {
+        HStack {
+            Group {
+                if isVisible.wrappedValue {
+                    TextField(placeholder, text: text)
+                } else {
+                    SecureField(placeholder, text: text)
+                }
+            }
+            .textContentType(contentType)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+
+            PasswordVisibilityButton(isVisible: isVisible)
         }
     }
 }

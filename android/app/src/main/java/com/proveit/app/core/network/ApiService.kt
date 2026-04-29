@@ -48,8 +48,10 @@ interface ApiService {
         @Body request: ReportRequest
     ): Response<ReportResponse>
 
-    @DELETE("users/me")
-    suspend fun deleteAccount(): Response<Unit>
+    @HTTP(method = "DELETE", path = "users/me", hasBody = true)
+    suspend fun deleteAccount(
+        @Body request: DeleteAccountRequest
+    ): Response<Unit>
     
     // ==================== Captures ====================
     
@@ -106,6 +108,11 @@ data class UpdateProfileRequest(
     val username: String? = null,
     @SerializedName("attribution_default")
     val attributionDefault: Boolean? = null
+)
+
+data class DeleteAccountRequest(
+    @SerializedName("password")
+    val password: String
 )
 
 enum class ReportTargetType {

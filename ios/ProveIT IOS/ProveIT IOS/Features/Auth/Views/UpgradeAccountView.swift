@@ -16,6 +16,8 @@ struct UpgradeAccountView: View {
     @State private var showLinkChoice = false
     @State private var usernameStatus: UsernameStatus = .idle
     @State private var usernameCheckTask: Task<Void, Never>?
+    @State private var isPasswordVisible = false
+    @State private var isConfirmPasswordVisible = false
     
     @FocusState private var focusedField: Field?
     
@@ -77,9 +79,19 @@ struct UpgradeAccountView: View {
                         formField("Email", text: $email, field: .email,
                                   contentType: .emailAddress, keyboard: .emailAddress)
                         
-                        secureField("Password (8+ characters)", text: $password, field: .password)
+                        secureField(
+                            "Password (8+ characters)",
+                            text: $password,
+                            isVisible: $isPasswordVisible,
+                            field: .password
+                        )
                         
-                        secureField("Confirm Password", text: $confirmPassword, field: .confirm)
+                        secureField(
+                            "Confirm Password",
+                            text: $confirmPassword,
+                            isVisible: $isConfirmPasswordVisible,
+                            field: .confirm
+                        )
                         
                         if let error = errorMessage {
                             Text(error)
@@ -168,13 +180,30 @@ struct UpgradeAccountView: View {
         }
     }
     
-    private func secureField(_ placeholder: String, text: Binding<String>, field: Field) -> some View {
-        SecureField(placeholder, text: text)
+    private func secureField(
+        _ placeholder: String,
+        text: Binding<String>,
+        isVisible: Binding<Bool>,
+        field: Field
+    ) -> some View {
+        HStack {
+            Group {
+                if isVisible.wrappedValue {
+                    TextField(placeholder, text: text)
+                } else {
+                    SecureField(placeholder, text: text)
+                }
+            }
             .textContentType(.newPassword)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
             .focused($focusedField, equals: field)
-            .padding()
-            .background(Color(.systemGray6))
-            .cornerRadius(12)
+
+            PasswordVisibilityButton(isVisible: isVisible)
+        }
+        .padding()
+        .background(Color(.systemGray6))
+        .cornerRadius(12)
     }
     
     // MARK: - Actions

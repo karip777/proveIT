@@ -2,6 +2,7 @@ package com.proveit.app.core.data
 
 import com.proveit.app.core.models.UserProfileResponse
 import com.proveit.app.core.network.ApiService
+import com.proveit.app.core.network.DeleteAccountRequest
 import com.proveit.app.core.network.UpdateProfileRequest
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,9 +43,9 @@ class UserProfileRepository @Inject constructor(
         }
     }
 
-    suspend fun deleteAccount(): Result<Unit> {
+    suspend fun deleteAccount(password: String): Result<Unit> {
         return try {
-            val response = apiService.deleteAccount()
+            val response = apiService.deleteAccount(DeleteAccountRequest(password))
             if (response.isSuccessful) {
                 Result.success(Unit)
             } else {

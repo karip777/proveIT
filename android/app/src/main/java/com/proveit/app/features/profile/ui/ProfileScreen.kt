@@ -1,6 +1,7 @@
 package com.proveit.app.features.profile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -35,6 +38,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,6 +61,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.proveit.app.core.models.CaptureQuotaSummary
@@ -327,16 +334,14 @@ fun ProfileScreen(
     }
 
     if (showDeleteDialog) {
-        ConfirmDialog(
-            title = "Delete Account",
-            body = "Your verified captures stay public, but your attribution will be removed. This cannot be undone.",
-            confirmLabel = "Delete Account",
+        DeleteAccountDialog(
+            isDeleting = isDeletingAccount,
             onDismiss = { showDeleteDialog = false },
-            onConfirm = {
+            onConfirm = { password ->
                 showDeleteDialog = false
                 coroutineScope.launch {
                     isDeletingAccount = true
-                    deleteError = profileViewModel.deleteAccount()
+                    deleteError = profileViewModel.deleteAccount(password)
                         .exceptionOrNull()
                         ?.message
                     if (deleteError == null) {
@@ -526,6 +531,7 @@ private fun AnonymousUpgradeDialog(
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var confirmPassword by rememberSaveable { mutableStateOf("") }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
 
     val isValid = email.contains("@") && password.length >= 8 && password == confirmPassword
 
@@ -560,6 +566,19 @@ private fun AnonymousUpgradeDialog(
                     onValueChange = { password = it },
                     enabled = !isLoading,
                     label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        PasswordVisibilityIconButton(
+                            isVisible = passwordVisible,
+                            onToggle = { passwordVisible = !passwordVisible }
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -567,6 +586,19 @@ private fun AnonymousUpgradeDialog(
                     onValueChange = { confirmPassword = it },
                     enabled = !isLoading,
                     label = { Text("Confirm Password") },
+                    singleLine = true,
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        PasswordVisibilityIconButton(
+                            isVisible = passwordVisible,
+                            onToggle = { passwordVisible = !passwordVisible }
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (!error.isNullOrBlank()) {
@@ -769,6 +801,78 @@ private fun FAQRow(
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun DeleteAccountDialog(
+    isDeleting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var password by rememberSaveable { mutableStateOf("") }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!isDeleting) onDismiss()
+        },
+        title = { Text("Delete Account") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Your verified captures stay public, but your attribution will be removed. This cannot be undone.")
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    enabled = !isDeleting,
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        PasswordVisibilityIconButton(
+                            isVisible = passwordVisible,
+                            onToggle = { passwordVisible = !passwordVisible }
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(password) },
+                enabled = password.isNotBlank() && !isDeleting
+            ) {
+                Text("Delete Account", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isDeleting) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun PasswordVisibilityIconButton(
+    isVisible: Boolean,
+    onToggle: () -> Unit
+) {
+    IconButton(onClick = onToggle) {
+        Icon(
+            imageVector = if (isVisible) {
+                Icons.Default.VisibilityOff
+            } else {
+                Icons.Default.Visibility
+            },
+            contentDescription = if (isVisible) "Hide password" else "Show password"
+        )
     }
 }
 

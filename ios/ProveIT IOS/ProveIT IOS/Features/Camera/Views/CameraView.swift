@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import CoreLocation
 
 /// Main camera capture view - auto-saves like native iOS Camera
 struct CameraView: View {
@@ -752,7 +753,10 @@ struct CameraView: View {
             await requestMicrophonePermissionIfNeeded()
 
             if includeLocation {
-                _ = await locationService.requestPermissionIfNeeded()
+                let status = await locationService.requestPermissionIfNeeded()
+                if status == .denied || status == .restricted {
+                    includeLocation = false
+                }
             }
 
             setupCamera()
