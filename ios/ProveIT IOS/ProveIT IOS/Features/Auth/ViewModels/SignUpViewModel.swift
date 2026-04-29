@@ -30,7 +30,7 @@ final class SignUpViewModel: ObservableObject {
         $username
             .dropFirst()
             .removeDuplicates()
-            .sink { [weak self] _ in self?.scheduleUsernameCheck() }
+            .sink { [weak self] value in self?.scheduleUsernameCheck(value) }
             .store(in: &cancellables)
     }
     
@@ -55,20 +55,20 @@ final class SignUpViewModel: ObservableObject {
         password == confirmPassword
     }
     
-    private func scheduleUsernameCheck() {
+    private func scheduleUsernameCheck(_ value: String) {
         checkTask?.cancel()
         
-        guard !username.isEmpty else {
+        guard !value.isEmpty else {
             usernameStatus = .idle
             return
         }
-        guard isUsernameValid else {
+        guard value.wholeMatch(of: Self.usernamePattern) != nil else {
             usernameStatus = .invalid
             return
         }
         
         usernameStatus = .checking
-        let current = username
+        let current = value
         
         checkTask = Task {
             try? await Task.sleep(for: .milliseconds(500))

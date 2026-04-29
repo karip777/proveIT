@@ -139,6 +139,16 @@ final class SignUpViewModelTests: XCTestCase {
         XCTAssertFalse(result)
     }
 
+    func testUsernameStatusUsesLatestTypedValue() async {
+        let status = await MainActor.run {
+            let vm = SignUpViewModel()
+            vm.username = "proveit"
+            vm.username = "proveit-"
+            return vm.usernameStatus
+        }
+        XCTAssertEqual(status, .invalid)
+    }
+
     func testUsernameInvalidWhenEmpty() async {
         let result = await MainActor.run {
             let vm = SignUpViewModel()
