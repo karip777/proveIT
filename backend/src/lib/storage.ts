@@ -6,6 +6,15 @@ import { supabaseAdmin } from './supabase';
 import { config } from '../config';
 
 const BUCKET = config.supabase.storageBucket;
+const STORAGE_UPLOAD_RETRY_DELAYS_MS = [250, 1000];
+
+type StorageErrorLike = {
+  name?: string;
+  message?: string;
+  status?: number;
+  statusCode?: string | number;
+  originalError?: unknown;
+};
 
 /**
  * Upload a file to Supabase Storage.
@@ -15,18 +24,33 @@ export async function uploadFile(
   path: string,
   contentType: string
 ): Promise<string> {
-  const { data, error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .upload(path, buffer, {
-      contentType,
-      upsert: false,
-    });
+  let lastError: StorageErrorLike | null = null;
 
-  if (error) {
-    throw new Error(`Storage upload failed: ${error.message}`);
+  for (let attempt = 0; attempt <= STORAGE_UPLOAD_RETRY_DELAYS_MS.length; attempt += 1) {
+    const { data, error } = await supabaseAdmin.storage
+      .from(BUCKET)
+      .upload(path, buffer, {
+        contentType,
+        upsert: false,
+      });
+
+    if (!error) {
+      return data.path;
+    }
+
+    lastError = error as StorageErrorLike;
+    if (!isRetryableStorageUploadError(lastError) || attempt === STORAGE_UPLOAD_RETRY_DELAYS_MS.length) {
+      break;
+    }
+
+    const delayMs = STORAGE_UPLOAD_RETRY_DELAYS_MS[attempt];
+    console.warn(
+      `Storage upload retry ${attempt + 1}/${STORAGE_UPLOAD_RETRY_DELAYS_MS.length} for ${path}: ${describeStorageError(lastError)}`,
+    );
+    await sleep(delayMs);
   }
 
-  return data.path;
+  throw new Error(`Storage upload failed: ${lastError ? describeStorageError(lastError) : 'unknown error'}`);
 }
 
 /**
@@ -131,6 +155,50 @@ export async function getSignedUrl(
  */
 export function getCaptureFilePath(userId: string, captureId: string, extension = 'jpg'): string {
   return `captures/${userId}/${captureId}.${extension}`;
+}
+
+function isRetryableStorageUploadError(error: StorageErrorLike): boolean {
+  const status = typeof error.status === 'number'
+    ? error.status
+    : typeof error.statusCode === 'number'
+      ? error.statusCode
+      : typeof error.statusCode === 'string'
+        ? Number.parseInt(error.statusCode, 10)
+        : Number.NaN;
+
+  if (status === 408 || status === 429 || (status >= 500 && status <= 599)) {
+    return true;
+  }
+
+  return error.name === 'StorageUnknownError'
+    && /Unexpected token|not valid JSON|fetch failed|network|timeout/i.test(error.message ?? '');
+}
+
+function describeStorageError(error: StorageErrorLike): string {
+  const parts = [
+    error.name,
+    error.status ? `status=${error.status}` : null,
+    error.statusCode ? `statusCode=${error.statusCode}` : null,
+    error.message,
+    describeOriginalError(error.originalError),
+  ].filter(Boolean);
+
+  return parts.join(' ');
+}
+
+function describeOriginalError(error: unknown): string | null {
+  if (!error || typeof error !== 'object') return null;
+  const maybeError = error as { name?: unknown; message?: unknown };
+  const name = typeof maybeError.name === 'string' ? maybeError.name : null;
+  const message = typeof maybeError.message === 'string' ? maybeError.message : null;
+  if (!name && !message) return null;
+  return `original=${[name, message].filter(Boolean).join(': ')}`;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 /**
