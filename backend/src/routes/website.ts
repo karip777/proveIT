@@ -7,6 +7,9 @@ import { sharedStyles, authPageStyles, renderNav, renderFooter, escapeHtml } fro
 export const websiteRouter = Router();
 export const lookupApiRouter = Router();
 
+const SUPPORT_EMAIL = 'support@proveit-app.com';
+const BUSINESS_EMAIL = 'contact@proveit-app.com';
+
 const lookupSchema = z.object({
   q: z.string().max(256).default(''),
 });
@@ -92,6 +95,10 @@ websiteRouter.get('/privacy', (_req, res) => {
 
 websiteRouter.get('/terms', (_req, res) => {
   res.send(renderTermsOfService());
+});
+
+websiteRouter.get('/support', (_req, res) => {
+  res.send(renderSupportPage());
 });
 
 // ==================== Verification Lookup ====================
@@ -994,7 +1001,7 @@ function renderPrivacyPolicy(): string {
           <li>Disable optional permissions or features, such as certain device permissions or attribution settings, through device or app controls.</li>
           <li>Object to, restrict, or request a copy of certain processing where applicable law provides those rights.</li>
         </ul>
-        <p>We may need to verify your identity before acting on a request. To make a privacy-related request, email <a href="mailto:proveitapp.contact@gmail.com">proveitapp.contact@gmail.com</a>.</p>
+        <p>We may need to verify your identity before acting on a request. To make a privacy-related request, email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
       </section>
 
       <section class="legal-section">
@@ -1009,7 +1016,7 @@ function renderPrivacyPolicy(): string {
 
       <div class="legal-contact">
         <h2>Contact Us</h2>
-        <p>If you have questions about this Privacy Policy or want to submit a privacy-related request, contact us at <a href="mailto:proveitapp.contact@gmail.com">proveitapp.contact@gmail.com</a>.</p>
+        <p>If you have questions about this Privacy Policy or want to submit a privacy-related request, contact us at <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
       </div>
     </div>
   </div>
@@ -1155,7 +1162,68 @@ function renderTermsOfService(): string {
       <p>These Terms, together with the Privacy Policy, constitute the entire agreement between you and ProveIT regarding the Service and supersede any prior agreements or understandings.</p>
 
       <h2>21. Contact Us</h2>
-      <p>If you have questions about these Terms, please contact us at <a href="mailto:contact@proveit-app.com">contact@proveit-app.com</a>.</p>
+      <p>If you have questions about these Terms, please contact us at <a href="mailto:${BUSINESS_EMAIL}">${BUSINESS_EMAIL}</a>.</p>
+    </div>
+  </div>
+  ${renderFooter()}
+</body>
+</html>`;
+}
+
+function renderSupportPage(): string {
+  const canonicalUrl = `${config.appBaseUrl}/support`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Support — ProveIT</title>
+  <meta name="description" content="Get help with ProveIT account deletion, privacy requests, reporting content, subscriptions, and product support." />
+  <meta property="og:title" content="Support — ProveIT" />
+  <meta property="og:description" content="Contact ProveIT support and find concise help for common account, privacy, content, and billing questions." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="${canonicalUrl}" />
+  <link rel="canonical" href="${canonicalUrl}" />
+  <style>
+    ${sharedStyles()}
+    ${legalPageStyles()}
+  </style>
+</head>
+<body>
+  ${renderNav()}
+  <div class="container">
+    <div class="legal">
+      <section class="legal-hero">
+        <div class="legal-eyebrow">ProveIT Support</div>
+        <h1>Support</h1>
+        <p class="updated">Last updated: April 30, 2026</p>
+        <p class="legal-lead">Need help with ProveIT? Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>. We usually respond within 2 business days. Urgent abuse or safety reports are reviewed as quickly as possible.</p>
+      </section>
+
+      <section class="legal-section">
+        <h2>Contact</h2>
+        <ul>
+          <li><strong>Product support:</strong> <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></li>
+          <li><strong>Privacy requests:</strong> <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></li>
+          <li><strong>Business, press, or partnerships:</strong> <a href="mailto:${BUSINESS_EMAIL}">${BUSINESS_EMAIL}</a></li>
+        </ul>
+      </section>
+
+      <section class="legal-section">
+        <h2>FAQ</h2>
+        <h3>How do I delete my account?</h3>
+        <p>Open the ProveIT app, go to Profile, then choose Delete Account. You will be asked to confirm with your password.</p>
+
+        <h3>How do I report objectionable content?</h3>
+        <p>Open the public verification page or author profile and use Report this content or Report this user. You can also email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> with the verification link.</p>
+
+        <h3>How do I get help with subscriptions or billing?</h3>
+        <p>Manage or cancel subscriptions through your App Store account settings. For ProveIT billing questions, email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>.</p>
+
+        <h3>How do I make a privacy request?</h3>
+        <p>Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>. We may need to verify your identity before acting on the request.</p>
+      </section>
     </div>
   </div>
   ${renderFooter()}

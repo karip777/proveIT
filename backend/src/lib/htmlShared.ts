@@ -200,6 +200,8 @@ export function renderFooter(): string {
       <a href="/privacy">Privacy Policy</a>
       <span style="margin:0 8px;color:#333;">&middot;</span>
       <a href="/terms">Terms of Service</a>
+      <span style="margin:0 8px;color:#333;">&middot;</span>
+      <a href="/support">Support</a>
     </div>
     &copy; ${year} ProveIT. All rights reserved.
   </footer>`;

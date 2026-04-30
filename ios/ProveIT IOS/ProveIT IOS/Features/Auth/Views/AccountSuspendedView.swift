@@ -48,7 +48,7 @@ struct AccountSuspendedView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 
-                Link(destination: URL(string: "mailto:contact@proveit-app.com")!) {
+                Link(destination: URL(string: "mailto:support@proveit-app.com")!) {
                     HStack {
                         Image(systemName: "envelope.fill")
                         Text("Contact Support")
