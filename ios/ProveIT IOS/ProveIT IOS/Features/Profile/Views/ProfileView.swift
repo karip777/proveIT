@@ -290,9 +290,7 @@ struct ProfileView: View {
                 Label("Terms of Service", systemImage: "doc.text")
             }
             
-            NavigationLink {
-                HelpView()
-            } label: {
+            Link(destination: URL(string: "https://proveit-app.com/support")!) {
                 Label("Help & Support", systemImage: "questionmark.circle")
             }
         }
@@ -548,7 +546,7 @@ struct HelpView: View {
             }
             
             Section("Contact") {
-                Link(destination: URL(string: "mailto:support@proveit.app")!) {
+                Link(destination: URL(string: "mailto:support@proveit-app.com")!) {
                     Label("Email Support", systemImage: "envelope")
                 }
             }

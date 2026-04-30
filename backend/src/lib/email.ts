@@ -61,7 +61,7 @@ export async function sendSuspensionEmail(
       <p style="color:#555;line-height:1.6;">Your ProveIT account has been suspended due to a violation of our community guidelines.</p>
       ${reasonBlock}
       <p style="color:#555;line-height:1.6;">While suspended, you will not be able to upload new captures or access your account. Your existing verified captures remain on the blockchain.</p>
-      <p style="color:#555;line-height:1.6;">If you believe this was a mistake, please contact us at <a href="mailto:contact@proveit-app.com" style="color:#f7ba24;">contact@proveit-app.com</a>.</p>
+      <p style="color:#555;line-height:1.6;">If you believe this was a mistake, please contact us at <a href="mailto:support@proveit-app.com" style="color:#f7ba24;">support@proveit-app.com</a>.</p>
     </div>
     <div style="padding:16px 32px;background:#f9f9f9;text-align:center;color:#999;font-size:12px;">
       &copy; ${new Date().getFullYear()} ProveIT. All rights reserved.

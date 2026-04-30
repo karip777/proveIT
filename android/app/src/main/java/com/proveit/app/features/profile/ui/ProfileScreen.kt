@@ -264,9 +264,9 @@ fun ProfileScreen(
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
                 ActionRow(
-                    title = "Email Support",
+                    title = "Help & Support",
                     icon = { Icon(Icons.Default.Email, contentDescription = null) },
-                    onClick = { uriHandler.openUri("mailto:support@proveit.app") }
+                    onClick = { uriHandler.openUri("https://proveit-app.com/support") }
                 )
             }
 
