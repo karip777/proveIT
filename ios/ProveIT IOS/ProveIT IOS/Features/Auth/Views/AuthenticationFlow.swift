@@ -641,7 +641,7 @@ struct EmailConfirmationPendingView: View {
         
         Task {
             do {
-                try await AuthManager.shared.supabase.auth.resend(email: email, type: .signup)
+                try await AuthManager.shared.resendConfirmationEmail(email: email)
                 statusMessage = "Confirmation email sent!"
                 isError = false
                 startCooldown()
