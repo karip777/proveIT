@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { Session } from '@supabase/supabase-js';
 import { supabaseAnon } from '../../lib/supabase';
+import { config } from '../../config';
 
 export const webappAuthRouter = Router();
 
@@ -48,7 +49,12 @@ webappAuthRouter.post('/sign-up', async (req, res) => {
     return;
   }
 
-  const { data, error } = await supabaseAnon.auth.signUp(parsed.data);
+  const { data, error } = await supabaseAnon.auth.signUp({
+    ...parsed.data,
+    options: {
+      emailRedirectTo: `${config.appBaseUrl}/auth/confirmed`,
+    },
+  });
   if (error) {
     res.status(400).json({ error: error.message || 'Sign up failed' });
     return;

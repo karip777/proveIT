@@ -64,6 +64,8 @@ final class AuthManager: ObservableObject {
     
     /// Prevents overlapping post-confirmation checks from racing.
     private var isCheckingConfirmation = false
+
+    private static let emailConfirmationRedirectURL = URL(string: "https://proveit-app.com/auth/confirmed")!
     
     var accessToken: String? {
         if let token = session?.accessToken { return token }
@@ -192,7 +194,8 @@ final class AuthManager: ObservableObject {
         let response = try await supabase.auth.signUp(
             email: email,
             password: password,
-            data: displayName != nil ? ["display_name": .string(displayName!)] : nil
+            data: displayName != nil ? ["display_name": .string(displayName!)] : nil,
+            redirectTo: Self.emailConfirmationRedirectURL
         )
         let needsConfirmation = response.session == nil
         if needsConfirmation {
@@ -226,7 +229,7 @@ final class AuthManager: ObservableObject {
                 email: email,
                 password: password,
                 data: displayName != nil ? ["display_name": .string(displayName!)] : nil
-            ))
+            ), redirectTo: Self.emailConfirmationRedirectURL)
             // Anonymous users already have emailConfirmedAt set from creation,
             // so that field is unreliable. Instead check whether the email was
             // actually applied and the user is no longer anonymous.
@@ -259,7 +262,8 @@ final class AuthManager: ObservableObject {
             let response = try await supabase.auth.signUp(
                 email: email,
                 password: password,
-                data: displayName != nil ? ["display_name": .string(displayName!)] : nil
+                data: displayName != nil ? ["display_name": .string(displayName!)] : nil,
+                redirectTo: Self.emailConfirmationRedirectURL
             )
             if response.session != nil {
                 pendingConfirmationEmail = nil
@@ -319,13 +323,20 @@ final class AuthManager: ObservableObject {
     /// sends a confirmation link to the new email.
     func changeEmail(newEmail: String) async throws {
         _ = try await apiClient.request(.emailChanged, responseType: GenericOKResponse.self)
-        try await supabase.auth.update(user: UserAttributes(email: newEmail))
+        try await supabase.auth.update(
+            user: UserAttributes(email: newEmail),
+            redirectTo: Self.emailConfirmationRedirectURL
+        )
     }
     
     /// Resend the email confirmation link.
-    func resendConfirmationEmail() async throws {
-        guard let email = session?.user.email ?? pendingConfirmationEmail else { return }
-        try await supabase.auth.resend(email: email, type: .signup)
+    func resendConfirmationEmail(email emailOverride: String? = nil) async throws {
+        guard let email = emailOverride ?? session?.user.email ?? pendingConfirmationEmail else { return }
+        try await supabase.auth.resend(
+            email: email,
+            type: .signup,
+            emailRedirectTo: Self.emailConfirmationRedirectURL
+        )
     }
     
     /// Whether the current user's email is confirmed.
