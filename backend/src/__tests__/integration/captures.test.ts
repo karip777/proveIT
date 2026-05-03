@@ -530,7 +530,7 @@ describe('POST /api/v1/captures', () => {
     mockAuthenticatedUser();
     const jpegBuf = makeJpegBuffer();
     prismaMock.capture.findMany.mockResolvedValueOnce(
-      Array.from({ length: 50 }, (_, index) => ({
+      Array.from({ length: 20 }, (_, index) => ({
         uploadedAt: new Date(`2026-04-${String(index + 1).padStart(2, '0')}T00:00:00.000Z`),
         durationSeconds: null,
       })),
@@ -545,7 +545,7 @@ describe('POST /api/v1/captures', () => {
       });
 
     expect(res.status).toBe(429);
-    expect(res.body.error).toContain("You've already verified 50 photos in the last 7 days");
+    expect(res.body.error).toContain("You've already verified 20 photos in the last 7 days");
     expect(res.body.error).toContain('You can verify again on');
     expect(res.body.quota.next_reset_at).toBeTruthy();
     expect(res.body.quota.retry_after_seconds).toBeGreaterThan(0);
