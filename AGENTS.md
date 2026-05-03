@@ -49,6 +49,7 @@ Notes:
 ## Tests
 
 - iOS tests + simulator build: `./scripts/ios-test.sh`
+- iOS App Store marketing-version preflight: `node ./scripts/check-ios-marketing-version-bumped.mjs origin/main`
 - Android unit tests: `./scripts/android-test.sh`
 - Android unit tests + debug assemble: `./scripts/android-test.sh --assemble`
 - Mobile parity contract: `node ./scripts/check-mobile-parity.mjs`
@@ -65,6 +66,7 @@ Do not publish, push for review, or open a pull request until every local check 
 
 Treat this as a hard gate, not a best effort:
 
+- Every code change that will merge to `main` must bump the iOS app `MARKETING_VERSION` in `ios/ProveIT IOS/ProveIT IOS.xcodeproj/project.pbxproj`, because `main` merges can trigger App Store submission. Run `node ./scripts/check-ios-marketing-version-bumped.mjs origin/main` before publishing.
 - If Android files or the Android CI workflow are touched, run the same command path the workflow runs and require success before publishing:
   - `./scripts/android-test.sh --clean --assemble`
   - `cd android && ./gradlew lintDebug`
@@ -81,6 +83,8 @@ Treat this as a hard gate, not a best effort:
 
 Map changed paths to the checks that would run in CI for those paths. If a change spans multiple areas, all corresponding local checks must pass before a PR is published.
 
+- Any code path change intended for `main`:
+  bump iOS `MARKETING_VERSION` and run `node ./scripts/check-ios-marketing-version-bumped.mjs origin/main`.
 - `android/**`, `scripts/android-*.sh`, `.github/workflows/android-ci.yml`:
   run Android test, build, and lint locally.
 - `ios/**`, `scripts/ios-*.sh`, `.github/workflows/ios-ci.yml`:
@@ -89,6 +93,8 @@ Map changed paths to the checks that would run in CI for those paths. If a chang
   run backend test, typecheck, and lint locally.
 - Workflow edits:
   run the local commands implied by the edited workflow, even if no product code changed.
+- `.github/workflows/ios-marketing-version.yml`, `scripts/check-ios-marketing-version-bumped.mjs`:
+  run `node ./scripts/check-ios-marketing-version-bumped.mjs origin/main` locally.
 - `.github/workflows/mobile-parity.yml`, `mobile-parity/**`, `scripts/check-mobile-parity.mjs`:
   run `node ./scripts/check-mobile-parity.mjs` locally.
 
