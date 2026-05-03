@@ -158,6 +158,14 @@ Use this wrapper instead of ad hoc `xcodebuild` commands. It discovers an availa
 
 If you need a specific simulator destination, override it with `PROVEIT_IOS_TEST_DESTINATION`.
 
+The App Store marketing-version preflight runs separately:
+
+```bash
+node ./scripts/check-ios-marketing-version-bumped.mjs origin/main
+```
+
+It verifies that the checked-in iOS `MARKETING_VERSION` is greater than the base branch version. Because App Store submission runs from `main`, every PR should bump `MARKETING_VERSION`.
+
 Dependabot is configured to open weekly PRs for GitHub Actions dependency updates. Runner labels and simulator runtimes are validated by the wrapper rather than auto-edited.
 
 ### 5. One-time Android setup

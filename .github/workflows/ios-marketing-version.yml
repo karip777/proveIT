@@ -1,0 +1,28 @@
+name: iOS Marketing Version
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  marketing-version:
+    name: Marketing Version Bump
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Check iOS marketing version bump
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            node ./scripts/check-ios-marketing-version-bumped.mjs "${{ github.event.before }}"
+          else
+            git fetch origin main
+            node ./scripts/check-ios-marketing-version-bumped.mjs origin/main
+          fi
