@@ -189,21 +189,21 @@ final class CaptureModelTests: XCTestCase {
                 "quota": {
                     "window_days": 7,
                     "max_video_duration_seconds": 30,
-                    "video_duration_limit_seconds": 300,
-                    "remaining_video_duration_seconds": 298,
+                    "video_duration_limit_seconds": 60,
+                    "remaining_video_duration_seconds": 58,
                     "next_quota_refresh_at": "2026-04-17T17:08:00Z",
                     "photos": {
-                        "limit": 50,
+                        "limit": 20,
                         "used": 10,
-                        "remaining": 40,
+                        "remaining": 10,
                         "next_reset_at": "2026-04-17T17:08:00Z"
                     },
                     "videos": {
-                        "limit": 20,
+                        "limit": 5,
                         "used": 1,
-                        "remaining": 19,
+                        "remaining": 4,
                         "used_duration_seconds": 2,
-                        "remaining_duration_seconds": 298,
+                        "remaining_duration_seconds": 58,
                         "next_reset_at": "2026-04-17T17:08:00Z"
                     }
                 }
@@ -217,9 +217,9 @@ final class CaptureModelTests: XCTestCase {
 
         let response = try decoder.decode(UserProfileResponse.self, from: json)
 
-        XCTAssertEqual(response.stats?.quota?.remainingVideoDurationSeconds, 298)
+        XCTAssertEqual(response.stats?.quota?.remainingVideoDurationSeconds, 58)
         XCTAssertEqual(response.stats?.quota?.videos.usedDurationSeconds, 2)
-        XCTAssertEqual(response.stats?.quota?.videos.remainingDurationSeconds, 298)
+        XCTAssertEqual(response.stats?.quota?.videos.remainingDurationSeconds, 58)
     }
 
     // MARK: - Equatable / Hashable
