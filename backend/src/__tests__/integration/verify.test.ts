@@ -1,8 +1,12 @@
 import request from 'supertest';
 import { prismaMock } from '../helpers/mocks';
 import { createPublicTestApp, createTestApp } from '../helpers/app';
+import { downloadFile, getDisplayUrl } from '../../lib/storage';
+import { clearVerifyPerformanceCachesForTest } from '../../routes/verify';
 
 const mockHeicConvert = jest.fn();
+const mockDownloadFile = downloadFile as jest.Mock;
+const mockGetDisplayUrl = getDisplayUrl as jest.Mock;
 
 jest.mock('heic-convert', () => ({
   __esModule: true,
@@ -14,6 +18,7 @@ const publicApp = createPublicTestApp();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  clearVerifyPerformanceCachesForTest();
   prismaMock.capture.findUnique.mockReset();
   mockHeicConvert.mockResolvedValue(Buffer.from('jpeg-data'));
 });
@@ -286,6 +291,38 @@ describe('GET /verify/:id', () => {
     expect(res.text).toContain(`<img src="/verify/${VALID_UUID}/media"`);
   });
 
+  it('does not generate signed media URLs before rendering browser-native capture pages', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        filePath: 'captures/browser-native.jpg',
+        mimeType: 'image/jpeg',
+      })
+    );
+
+    const res = await request(publicApp).get(`/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(`<img src="/verify/${VALID_UUID}/media"`);
+    expect(mockGetDisplayUrl).not.toHaveBeenCalled();
+  });
+
+  it('primes media metadata while rendering the verify page', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        filePath: 'captures/primed-video.mov',
+        mimeType: 'video/quicktime',
+      })
+    );
+
+    const page = await request(publicApp).get(`/verify/${VALID_UUID}`);
+    const media = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
+
+    expect(page.status).toBe(200);
+    expect(media.status).toBe(302);
+    expect(media.headers.location).toBe('https://cdn.example.com/test.jpg');
+    expect(prismaMock.capture.findUnique).toHaveBeenCalledTimes(1);
+  });
+
   it('renders failed captures with not-verified metadata and copy', async () => {
     prismaMock.capture.findUnique.mockResolvedValue(
       mockCapture({
@@ -341,5 +378,40 @@ describe('GET /verify/:id/media', () => {
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe('https://cdn.example.com/test.jpg');
     expect(mockHeicConvert).not.toHaveBeenCalled();
+  });
+
+  it('caches display URL redirects for repeated browser-native media requests', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        filePath: 'captures/cached-browser-native.jpg',
+        mimeType: 'image/jpeg',
+      })
+    );
+
+    const first = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
+    const second = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
+
+    expect(first.status).toBe(302);
+    expect(second.status).toBe(302);
+    expect(mockGetDisplayUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('caches HEIC browser renders for repeated media requests', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(
+      mockCapture({
+        filePath: 'captures/cached-heic.heic',
+        mimeType: 'image/heic',
+      })
+    );
+
+    const first = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
+    const second = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.body).toEqual(Buffer.from('jpeg-data'));
+    expect(second.body).toEqual(Buffer.from('jpeg-data'));
+    expect(mockDownloadFile).toHaveBeenCalledTimes(1);
+    expect(mockHeicConvert).toHaveBeenCalledTimes(1);
   });
 });
