@@ -58,6 +58,23 @@ function loadProofWatermarkIconPath(): string | null {
 const proofWatermarkIconPath = loadProofWatermarkIconPath();
 const HEIF_BROWSER_JPEG_QUALITY = 0.82;
 const PUBLIC_ON_CHAIN_VERIFY_TIMEOUT_MS = 750;
+const VERIFY_MEDIA_METADATA_CACHE_TTL_MS = 30 * 1000;
+const VERIFY_DISPLAY_URL_CACHE_TTL_MS = 60 * 60 * 1000;
+const VERIFY_HEIF_RENDER_CACHE_TTL_MS = 5 * 60 * 1000;
+const VERIFY_HEIF_RENDER_CACHE_MAX_ENTRIES = 20;
+
+type VerifyMediaMetadata = {
+  filePath: string;
+  mimeType: string;
+  hiddenAt: Date | null;
+  suspendedAt: Date | null;
+};
+
+const verifyMediaMetadataCache = new Map<string, { expiresAt: number; metadata: VerifyMediaMetadata }>();
+const verifyDisplayUrlCache = new Map<string, { expiresAt: number; url: string }>();
+const verifyDisplayUrlInFlight = new Map<string, Promise<string>>();
+const verifyHeifRenderCache = new Map<string, { expiresAt: number; buffer: Buffer }>();
+const verifyHeifRenderInFlight = new Map<string, Promise<Buffer>>();
 
 function isHeifLikeMimeType(mimeType: string): boolean {
   return mimeType === 'image/heic' || mimeType === 'image/heif';
@@ -71,6 +88,116 @@ async function renderHeifForBrowser(buffer: Buffer): Promise<Buffer> {
   });
 
   return Buffer.from(converted);
+}
+
+async function getCachedVerifyDisplayUrl(filePath: string): Promise<string> {
+  const now = Date.now();
+  const cached = verifyDisplayUrlCache.get(filePath);
+  if (cached && cached.expiresAt > now) return cached.url;
+
+  const inFlight = verifyDisplayUrlInFlight.get(filePath);
+  if (inFlight) return inFlight;
+
+  const urlPromise = (async () => {
+    const url = await getDisplayUrl(filePath);
+    verifyDisplayUrlCache.set(filePath, {
+      url,
+      expiresAt: Date.now() + VERIFY_DISPLAY_URL_CACHE_TTL_MS,
+    });
+    return url;
+  })();
+
+  verifyDisplayUrlInFlight.set(filePath, urlPromise);
+  try {
+    return await urlPromise;
+  } finally {
+    verifyDisplayUrlInFlight.delete(filePath);
+  }
+}
+
+function pruneHeifRenderCache(now: number): void {
+  for (const [filePath, cached] of verifyHeifRenderCache.entries()) {
+    if (cached.expiresAt <= now) verifyHeifRenderCache.delete(filePath);
+  }
+
+  while (verifyHeifRenderCache.size > VERIFY_HEIF_RENDER_CACHE_MAX_ENTRIES) {
+    const oldestKey = verifyHeifRenderCache.keys().next().value as string | undefined;
+    if (!oldestKey) break;
+    verifyHeifRenderCache.delete(oldestKey);
+  }
+}
+
+async function getCachedHeifBrowserRender(filePath: string): Promise<Buffer> {
+  const now = Date.now();
+  const cached = verifyHeifRenderCache.get(filePath);
+  if (cached && cached.expiresAt > now) return cached.buffer;
+
+  const inFlight = verifyHeifRenderInFlight.get(filePath);
+  if (inFlight) return inFlight;
+
+  const renderPromise = (async () => {
+    const { buffer } = await downloadFile(filePath);
+    const jpeg = await renderHeifForBrowser(buffer);
+    verifyHeifRenderCache.set(filePath, {
+      buffer: jpeg,
+      expiresAt: Date.now() + VERIFY_HEIF_RENDER_CACHE_TTL_MS,
+    });
+    pruneHeifRenderCache(Date.now());
+    return jpeg;
+  })();
+
+  verifyHeifRenderInFlight.set(filePath, renderPromise);
+  try {
+    return await renderPromise;
+  } finally {
+    verifyHeifRenderInFlight.delete(filePath);
+  }
+}
+
+function rememberVerifyMediaMetadata(captureId: string, metadata: VerifyMediaMetadata): void {
+  verifyMediaMetadataCache.set(captureId, {
+    metadata,
+    expiresAt: Date.now() + VERIFY_MEDIA_METADATA_CACHE_TTL_MS,
+  });
+}
+
+async function getVerifyMediaMetadata(captureId: string): Promise<VerifyMediaMetadata | null> {
+  const cached = verifyMediaMetadataCache.get(captureId);
+  if (cached && cached.expiresAt > Date.now()) return cached.metadata;
+  verifyMediaMetadataCache.delete(captureId);
+
+  const capture = await prisma.capture.findUnique({
+    where: { id: captureId },
+    select: {
+      filePath: true,
+      mimeType: true,
+      hiddenAt: true,
+      profile: {
+        select: {
+          suspendedAt: true,
+        },
+      },
+    },
+  });
+
+  if (!capture) return null;
+
+  const metadata = {
+    filePath: capture.filePath,
+    mimeType: capture.mimeType,
+    hiddenAt: capture.hiddenAt,
+    suspendedAt: capture.profile?.suspendedAt ?? null,
+  };
+  rememberVerifyMediaMetadata(captureId, metadata);
+  return metadata;
+}
+
+export function clearVerifyPerformanceCachesForTest(): void {
+  verifyMediaMetadataCache.clear();
+  verifyDisplayUrlCache.clear();
+  verifyDisplayUrlInFlight.clear();
+  verifyHeifRenderCache.clear();
+  verifyHeifRenderInFlight.clear();
 }
 
 function isMissingStorageObjectError(error: unknown): boolean {
@@ -94,7 +221,7 @@ async function resolveVerifyMedia(
 ): Promise<{ fileUrl: string; mediaAvailable: boolean }> {
   try {
     return {
-      fileUrl: await getDisplayUrl(filePath),
+      fileUrl: await getCachedVerifyDisplayUrl(filePath),
       mediaAvailable: true,
     };
   } catch (error) {
@@ -175,38 +302,26 @@ verifyPageRouter.get('/:id/media', async (req, res) => {
   }
 
   try {
-    const capture = await prisma.capture.findUnique({
-      where: { id: req.params.id },
-      select: {
-        filePath: true,
-        mimeType: true,
-        hiddenAt: true,
-        profile: {
-          select: {
-            suspendedAt: true,
-          },
-        },
-      },
-    });
+    const capture = await getVerifyMediaMetadata(req.params.id);
 
     if (!capture) {
       res.status(404).send('Not found');
       return;
     }
 
-    if (capture.hiddenAt || capture.profile?.suspendedAt) {
+    if (capture.hiddenAt || capture.suspendedAt) {
       res.status(410).send('This content has been removed');
       return;
     }
 
     if (!isHeifLikeMimeType(capture.mimeType)) {
       const resolvedMedia = await resolveVerifyMedia(req, capture.filePath);
+      res.setHeader('Cache-Control', 'private, max-age=300');
       res.redirect(302, resolvedMedia.fileUrl);
       return;
     }
 
-    const { buffer } = await downloadFile(capture.filePath);
-    const jpeg = await renderHeifForBrowser(buffer);
+    const jpeg = await getCachedHeifBrowserRender(capture.filePath);
 
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'private, max-age=300');
@@ -306,9 +421,13 @@ verifyPageRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    const resolvedMedia = isHeifLikeMimeType(capture.mimeType)
-      ? { fileUrl: buildVerifyMediaPath(capture.id), mediaAvailable: true }
-      : await resolveVerifyMedia(req, capture.filePath);
+    rememberVerifyMediaMetadata(capture.id, {
+      filePath: capture.filePath,
+      mimeType: capture.mimeType,
+      hiddenAt: capture.hiddenAt,
+      suspendedAt: capture.profile?.suspendedAt ?? null,
+    });
+
     const isVideo = capture.mimeType.startsWith('video/');
     const isVerified = capture.verificationStatus === 'VERIFIED';
     const capturedBy = capture.showAttribution && capture.profile
@@ -328,7 +447,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
       wordCode: capture.wordCode,
       fileHash: capture.fileHash,
       fileUrl: buildVerifyMediaPath(capture.id),
-      mediaAvailable: resolvedMedia.mediaAvailable,
+      mediaAvailable: true,
       fileSize: capture.fileSize,
       isVideo,
       isVerified,
