@@ -44,27 +44,19 @@ struct VerifyView: View {
             }
         }
         .background(backgroundColor.ignoresSafeArea())
-        .onAppear {
-            scheduleSearchFocusIfNeeded()
-        }
         .task {
             #if DEBUG
             await viewModel.applyDebugLaunchArgumentsIfNeeded()
             #endif
         }
         .onChange(of: appState.selectedTab) { _, tab in
-            if tab == .verify {
-                scheduleSearchFocusIfNeeded()
-            } else {
+            if tab != .verify {
                 isSearchFieldFocused = false
             }
         }
         .onChange(of: viewModel.screenState) { _, state in
-            switch state {
-            case .detail:
+            if case .detail = state {
                 isSearchFieldFocused = false
-            case .lookup, .notFound:
-                scheduleSearchFocusIfNeeded()
             }
         }
         .sheet(
@@ -101,10 +93,6 @@ struct VerifyView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            isSearchFieldFocused = true
-        }
     }
 
     private func verifyResultPage(query: String, isError: Bool) -> some View {
@@ -158,10 +146,6 @@ struct VerifyView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            isSearchFieldFocused = true
-        }
     }
 
     private func verificationDetailPage(_ verification: PublicVerification) -> some View {
@@ -394,27 +378,6 @@ struct VerifyView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(isSearchFieldFocused ? accentColor.opacity(0.8) : borderColor, lineWidth: 1)
         )
-    }
-
-    private func scheduleSearchFocusIfNeeded() {
-        guard appState.selectedTab == .verify else { return }
-        switch viewModel.screenState {
-        case .detail:
-            return
-        case .lookup, .notFound:
-            break
-        }
-
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 150_000_000)
-            guard appState.selectedTab == .verify else { return }
-            switch viewModel.screenState {
-            case .lookup, .notFound:
-                isSearchFieldFocused = true
-            case .detail:
-                break
-            }
-        }
     }
 
     private func trustLabel(_ text: String) -> some View {
