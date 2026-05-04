@@ -17,9 +17,7 @@ ANSI_CYAN=$'\033[36m'
 
 TEAM_ID_OVERRIDE=""
 BUNDLE_ID_OVERRIDE=""
-ALLOW_DEGRADED_BACKEND="false"
 
-BACKEND_HEALTH_STATUS=""
 PUBLIC_URL=""
 API_BASE_URL=""
 TUNNEL_PROTOCOL="quic"
@@ -36,7 +34,7 @@ TUNNEL_TAIL_PID=""
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/ios-dev-up.sh [--team-id TEAM_ID] [--bundle-id BUNDLE_ID] [--allow-degraded]
+Usage: ./scripts/ios-dev-up.sh [--team-id TEAM_ID] [--bundle-id BUNDLE_ID]
 
 Starts the local HTTPS backend, opens a Cloudflare quick tunnel to it,
 and writes ios/ProveIT IOS/Secrets.xcconfig for iPhone testing.
@@ -44,7 +42,6 @@ and writes ios/ProveIT IOS/Secrets.xcconfig for iPhone testing.
 Options:
   --team-id TEAM_ID       Override PROVEIT_DEVELOPMENT_TEAM in Secrets.xcconfig
   --bundle-id BUNDLE_ID   Override PROVEIT_BUNDLE_IDENTIFIER in Secrets.xcconfig
-  --allow-degraded        Continue when /health returns 503 but the backend is serving
   --help                  Show this help message
 EOF
 }
@@ -152,12 +149,6 @@ wait_for_backend() {
     )"
 
     if [[ "$http_code" == "200" ]]; then
-      BACKEND_HEALTH_STATUS="ok"
-      return 0
-    fi
-
-    if [[ "$ALLOW_DEGRADED_BACKEND" == "true" && "$http_code" == "503" ]]; then
-      BACKEND_HEALTH_STATUS="degraded"
       return 0
     fi
 
@@ -172,9 +163,6 @@ wait_for_backend() {
 
   echo >&2
   tail -n 40 "$BACKEND_LOG" >&2 || true
-  if [[ "$ALLOW_DEGRADED_BACKEND" == "true" ]]; then
-    die "Backend readiness check failed. $HEALTH_URL did not return 200 or 503 in time."
-  fi
   die "Backend readiness check failed. $HEALTH_URL did not become ready in time."
 }
 
@@ -388,10 +376,6 @@ while [[ $# -gt 0 ]]; do
       BUNDLE_ID_OVERRIDE="$2"
       shift 2
       ;;
-    --allow-degraded)
-      ALLOW_DEGRADED_BACKEND="true"
-      shift
-      ;;
     --help|-h)
       usage
       exit 0
@@ -440,13 +424,7 @@ echo "Starting backend HTTPS dev server..."
 BACKEND_PID="$!"
 
 wait_for_backend
-if [[ "$BACKEND_HEALTH_STATUS" == "degraded" ]]; then
-  echo "Backend responding at $HEALTH_URL (degraded)"
-  echo "Warning: continuing because --allow-degraded was set."
-  echo "Warning: backend routes that depend on Postgres/Supabase may still fail."
-else
-  echo "Backend ready at $HEALTH_URL"
-fi
+echo "Backend ready at $HEALTH_URL"
 
 if ! provision_tunnel "quic"; then
   echo "Warning: Cloudflare QUIC tunnel startup failed. Falling back to HTTP/2..."

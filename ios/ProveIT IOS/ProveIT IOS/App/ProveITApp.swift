@@ -24,7 +24,7 @@ struct RootView: View {
     
     var body: some View {
         Group {
-            if authManager.isLoading || !hasMetMinimumSplashDuration {
+            if shouldShowLaunchScreen {
                 LaunchScreen()
             } else if authManager.isSuspended {
                 AccountSuspendedView(reason: authManager.suspensionReason)
@@ -48,6 +48,10 @@ struct RootView: View {
         .task(id: authManager.isLoading) {
             await attemptDebugAnonymousSignInIfNeeded()
         }
+    }
+
+    private var shouldShowLaunchScreen: Bool {
+        authManager.isLoading || (!authManager.isAuthenticated && !hasMetMinimumSplashDuration)
     }
     
     private func ensureMinimumSplashDuration() async {
