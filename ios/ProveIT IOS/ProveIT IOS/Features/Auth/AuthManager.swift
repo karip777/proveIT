@@ -27,10 +27,11 @@ final class AuthManager: ObservableObject {
     @Published private(set) var session: Session?
     @Published private(set) var isAuthenticated: Bool = false
     @Published private(set) var isAnonymous: Bool = true
+    @Published private(set) var isCompletingInitialAuthenticatedSetup: Bool = false
     
     /// `true` only during the initial session restore on app launch.
     /// Never set to `true` by individual auth actions — doing so would swap
-    /// `RootView` to `LaunchScreen` and dismiss any presented sheets.
+    /// auth flows back to their parent views and dismiss any presented sheets.
     @Published private(set) var isLoading: Bool = true
     
     /// Set when the backend returns a 403 ACCOUNT_SUSPENDED response.
@@ -53,6 +54,8 @@ final class AuthManager: ObservableObject {
     private var foregroundObserver: NSObjectProtocol?
     private var pendingUsername: String?
     private var previouslyAnonymous = true
+    private var hasStoredAuthSession = false
+    private var hasCompletedInitialAuthenticatedSetup = false
     
     /// Temporarily held credentials so we can auto-sign-in after email
     /// confirmation completes. Cleared immediately on successful sign-in
@@ -69,17 +72,38 @@ final class AuthManager: ObservableObject {
         }
         return nil
     }
+
+    var canShowAuthenticatedShellBeforeSessionRestore: Bool {
+        hasStoredAuthSession && hasCompletedInitialAuthenticatedSetup
+    }
     
     // MARK: - Initialization
     
     private init() {
-        self.keychain = KeychainService.shared
-        self.apiClient = APIClient.shared
-        
+        let keychain = KeychainService.shared
+        let apiClient = APIClient.shared
+        let storedUserId = try? keychain.loadString(forKey: AppConfiguration.StorageKeys.userId)
+        let restoredStoredSession = keychain.exists(forKey: AppConfiguration.StorageKeys.authToken) && storedUserId != nil
+        let storedSetupComplete = UserDefaults.standard.bool(
+            forKey: AppConfiguration.StorageKeys.initialAuthenticatedSetupComplete
+        )
+
+        self.keychain = keychain
+        self.apiClient = apiClient
+        self.hasStoredAuthSession = restoredStoredSession
+        self.hasCompletedInitialAuthenticatedSetup = storedSetupComplete || restoredStoredSession
+
         self.supabase = SupabaseClient(
             supabaseURL: URL(string: AppConfiguration.supabaseURL)!,
             supabaseKey: AppConfiguration.supabaseAnonKey
         )
+
+        if restoredStoredSession && !storedSetupComplete {
+            UserDefaults.standard.set(true, forKey: AppConfiguration.StorageKeys.initialAuthenticatedSetupComplete)
+        }
+        if let storedUserId {
+            LocalCaptureStore.shared.switchUser(storedUserId)
+        }
         
         setupAuthStateListener()
         setupForegroundRefresh()
@@ -122,6 +146,10 @@ final class AuthManager: ObservableObject {
         if let session = session {
             try? keychain.save(session.accessToken, forKey: AppConfiguration.StorageKeys.authToken)
             try? keychain.save(session.user.id.uuidString, forKey: AppConfiguration.StorageKeys.userId)
+            hasStoredAuthSession = true
+            if !hasCompletedInitialAuthenticatedSetup {
+                isCompletingInitialAuthenticatedSetup = true
+            }
             
             LocalCaptureStore.shared.switchUser(session.user.id.uuidString)
             
@@ -378,8 +406,16 @@ final class AuthManager: ObservableObject {
             let session = try await supabase.auth.session
             self.session = session
             self.isAuthenticated = true
+            try? keychain.save(session.accessToken, forKey: AppConfiguration.StorageKeys.authToken)
+            try? keychain.save(session.user.id.uuidString, forKey: AppConfiguration.StorageKeys.userId)
+            hasStoredAuthSession = true
+            if !hasCompletedInitialAuthenticatedSetup {
+                isCompletingInitialAuthenticatedSetup = true
+            }
+            LocalCaptureStore.shared.switchUser(session.user.id.uuidString)
             await refreshUserProfile(force: true)
             await registerDevice()
+            markInitialAuthenticatedSetupCompleteIfNeeded()
         } catch {
             clearAuthState()
         }
@@ -426,15 +462,21 @@ final class AuthManager: ObservableObject {
         isAnonymous: Bool,
         upgradedFromAnonymous: Bool
     ) {
-        postAuthTask?.cancel()
-        postAuthTask = nil
-        
         let displayName = session.user.userMetadata["display_name"]?.stringValue
         
         switch event {
         case .signedIn, .initialSession, .userUpdated:
+            postAuthTask?.cancel()
+            postAuthTask = nil
+            let shouldCompleteInitialSetup = !hasCompletedInitialAuthenticatedSetup
             postAuthTask = Task { @MainActor [weak self] in
                 guard let self else { return }
+                defer {
+                    if shouldCompleteInitialSetup && !Task.isCancelled {
+                        self.markInitialAuthenticatedSetupCompleteIfNeeded()
+                    }
+                }
+
                 async let profileRefresh: Void = self.refreshUserProfile(force: true)
                 async let deviceRegistration: Void = self.registerDevice()
 
@@ -457,6 +499,8 @@ final class AuthManager: ObservableObject {
                 _ = await deviceRegistration
             }
         case .tokenRefreshed where upgradedFromAnonymous:
+            postAuthTask?.cancel()
+            postAuthTask = nil
             postAuthTask = Task { @MainActor [weak self] in
                 guard let self else { return }
                 let syncedProfile = await self.syncProfileWithBackend(displayName: displayName, isAnonymous: false)
@@ -629,6 +673,9 @@ final class AuthManager: ObservableObject {
         isSuspended = false
         suspensionReason = nil
         previouslyAnonymous = true
+        hasStoredAuthSession = false
+        hasCompletedInitialAuthenticatedSetup = false
+        isCompletingInitialAuthenticatedSetup = false
         // Keep pendingConfirmationEmail — it survives sign-out so the
         // confirmation screen persists after startFreshAccount.
         
@@ -638,6 +685,15 @@ final class AuthManager: ObservableObject {
         try? keychain.delete(forKey: AppConfiguration.StorageKeys.authToken)
         try? keychain.delete(forKey: AppConfiguration.StorageKeys.refreshToken)
         try? keychain.delete(forKey: AppConfiguration.StorageKeys.userId)
+        UserDefaults.standard.removeObject(forKey: AppConfiguration.StorageKeys.initialAuthenticatedSetupComplete)
+    }
+
+    private func markInitialAuthenticatedSetupCompleteIfNeeded() {
+        guard !hasCompletedInitialAuthenticatedSetup || isCompletingInitialAuthenticatedSetup else { return }
+
+        UserDefaults.standard.set(true, forKey: AppConfiguration.StorageKeys.initialAuthenticatedSetupComplete)
+        hasCompletedInitialAuthenticatedSetup = true
+        isCompletingInitialAuthenticatedSetup = false
     }
 }
 
