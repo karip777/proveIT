@@ -19,8 +19,8 @@ struct ProveITApp: App {
 struct RootView: View {
     @EnvironmentObject var authManager: AuthManager
     @State private var didAttemptDebugAnonymousSignIn = false
-    @State private var hasMetMinimumSplashDuration = false
-    @State private var didStartMinimumSplashTimer = false
+    @State private var isInitialSetupSplashMinimumActive = false
+    @State private var initialSetupSplashMinimumTask: Task<Void, Never>?
     
     var body: some View {
         Group {
@@ -33,7 +33,7 @@ struct RootView: View {
                 EmailConfirmationPendingView(email: email) {
                     authManager.pendingConfirmationEmail = nil
                 }
-            } else if authManager.isAuthenticated {
+            } else if shouldShowAuthenticatedApp {
                 MainTabView()
             } else {
                 WelcomeView()
@@ -42,24 +42,38 @@ struct RootView: View {
         .animation(.easeInOut, value: authManager.isAuthenticated)
         .animation(.easeInOut, value: authManager.isSuspended)
         .animation(.easeInOut, value: authManager.pendingConfirmationEmail)
-        .task {
-            await ensureMinimumSplashDuration()
+        .onChange(of: authManager.isCompletingInitialAuthenticatedSetup, initial: true) { _, isCompleting in
+            if isCompleting {
+                startInitialSetupSplashMinimum()
+            }
         }
         .task(id: authManager.isLoading) {
             await attemptDebugAnonymousSignInIfNeeded()
         }
+        .onDisappear {
+            initialSetupSplashMinimumTask?.cancel()
+            initialSetupSplashMinimumTask = nil
+        }
     }
 
     private var shouldShowLaunchScreen: Bool {
-        authManager.isLoading || (!authManager.isAuthenticated && !hasMetMinimumSplashDuration)
+        authManager.isCompletingInitialAuthenticatedSetup || isInitialSetupSplashMinimumActive
     }
-    
-    private func ensureMinimumSplashDuration() async {
-        guard !didStartMinimumSplashTimer else { return }
-        didStartMinimumSplashTimer = true
-        
-        try? await Task.sleep(for: .milliseconds(800))
-        hasMetMinimumSplashDuration = true
+
+    private var shouldShowAuthenticatedApp: Bool {
+        authManager.isAuthenticated || authManager.canShowAuthenticatedShellBeforeSessionRestore
+    }
+
+    private func startInitialSetupSplashMinimum() {
+        guard !isInitialSetupSplashMinimumActive else { return }
+
+        isInitialSetupSplashMinimumActive = true
+        initialSetupSplashMinimumTask?.cancel()
+        initialSetupSplashMinimumTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            isInitialSetupSplashMinimumActive = false
+            initialSetupSplashMinimumTask = nil
+        }
     }
 
     private func attemptDebugAnonymousSignInIfNeeded() async {

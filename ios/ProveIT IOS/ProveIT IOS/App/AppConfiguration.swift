@@ -165,5 +165,6 @@ enum AppConfiguration {
         static let deviceId = "device_id"
         static let signingKey = "signing_key"
         static let userId = "user_id"
+        static let initialAuthenticatedSetupComplete = "initial_authenticated_setup_complete"
     }
 }
