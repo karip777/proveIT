@@ -2,16 +2,16 @@ import { Router } from 'express';
 import type { Request } from 'express';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import heicConvert from 'heic-convert';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
-import { downloadFile, getDisplayUrl, getSignedUrl, getOriginalFilePath, fileExists } from '../lib/storage';
+import { getDisplayUrl, getSignedUrl, getOriginalFilePath, fileExists } from '../lib/storage';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
 import { isValidUuid } from '../lib/errors';
 import { blockchainService } from '../services/blockchain';
 import { deriveTrustTierFromChecks, toPublicTrustTier } from '../lib/trustTier';
-import { getFileExtensionForMimeType } from '../lib/media';
+import { getBrowserDisplayDerivativePath, getFileExtensionForMimeType, isHeifLikeMimeType } from '../lib/media';
 import { deriveFailureReasonFromChecks } from '../lib/verificationFailure';
+import { getOrCreateHeifBrowserDisplayDerivativePath } from '../services/browserDisplayDerivative';
 
 // ==================== HTML Verification Page ====================
 // Mounted at /verify/:id (app-level, serves HTML)
@@ -56,12 +56,9 @@ function loadProofWatermarkIconPath(): string | null {
 }
 
 const proofWatermarkIconPath = loadProofWatermarkIconPath();
-const HEIF_BROWSER_JPEG_QUALITY = 0.82;
 const PUBLIC_ON_CHAIN_VERIFY_TIMEOUT_MS = 750;
 const VERIFY_MEDIA_METADATA_CACHE_TTL_MS = 30 * 1000;
 const VERIFY_DISPLAY_URL_CACHE_TTL_MS = 60 * 60 * 1000;
-const VERIFY_HEIF_RENDER_CACHE_TTL_MS = 5 * 60 * 1000;
-const VERIFY_HEIF_RENDER_CACHE_MAX_ENTRIES = 20;
 
 type VerifyMediaMetadata = {
   filePath: string;
@@ -73,22 +70,6 @@ type VerifyMediaMetadata = {
 const verifyMediaMetadataCache = new Map<string, { expiresAt: number; metadata: VerifyMediaMetadata }>();
 const verifyDisplayUrlCache = new Map<string, { expiresAt: number; url: string }>();
 const verifyDisplayUrlInFlight = new Map<string, Promise<string>>();
-const verifyHeifRenderCache = new Map<string, { expiresAt: number; buffer: Buffer }>();
-const verifyHeifRenderInFlight = new Map<string, Promise<Buffer>>();
-
-function isHeifLikeMimeType(mimeType: string): boolean {
-  return mimeType === 'image/heic' || mimeType === 'image/heif';
-}
-
-async function renderHeifForBrowser(buffer: Buffer): Promise<Buffer> {
-  const converted = await heicConvert({
-    buffer,
-    format: 'JPEG',
-    quality: HEIF_BROWSER_JPEG_QUALITY,
-  });
-
-  return Buffer.from(converted);
-}
 
 async function getCachedVerifyDisplayUrl(filePath: string): Promise<string> {
   const now = Date.now();
@@ -112,45 +93,6 @@ async function getCachedVerifyDisplayUrl(filePath: string): Promise<string> {
     return await urlPromise;
   } finally {
     verifyDisplayUrlInFlight.delete(filePath);
-  }
-}
-
-function pruneHeifRenderCache(now: number): void {
-  for (const [filePath, cached] of verifyHeifRenderCache.entries()) {
-    if (cached.expiresAt <= now) verifyHeifRenderCache.delete(filePath);
-  }
-
-  while (verifyHeifRenderCache.size > VERIFY_HEIF_RENDER_CACHE_MAX_ENTRIES) {
-    const oldestKey = verifyHeifRenderCache.keys().next().value as string | undefined;
-    if (!oldestKey) break;
-    verifyHeifRenderCache.delete(oldestKey);
-  }
-}
-
-async function getCachedHeifBrowserRender(filePath: string): Promise<Buffer> {
-  const now = Date.now();
-  const cached = verifyHeifRenderCache.get(filePath);
-  if (cached && cached.expiresAt > now) return cached.buffer;
-
-  const inFlight = verifyHeifRenderInFlight.get(filePath);
-  if (inFlight) return inFlight;
-
-  const renderPromise = (async () => {
-    const { buffer } = await downloadFile(filePath);
-    const jpeg = await renderHeifForBrowser(buffer);
-    verifyHeifRenderCache.set(filePath, {
-      buffer: jpeg,
-      expiresAt: Date.now() + VERIFY_HEIF_RENDER_CACHE_TTL_MS,
-    });
-    pruneHeifRenderCache(Date.now());
-    return jpeg;
-  })();
-
-  verifyHeifRenderInFlight.set(filePath, renderPromise);
-  try {
-    return await renderPromise;
-  } finally {
-    verifyHeifRenderInFlight.delete(filePath);
   }
 }
 
@@ -196,8 +138,6 @@ export function clearVerifyPerformanceCachesForTest(): void {
   verifyMediaMetadataCache.clear();
   verifyDisplayUrlCache.clear();
   verifyDisplayUrlInFlight.clear();
-  verifyHeifRenderCache.clear();
-  verifyHeifRenderInFlight.clear();
 }
 
 function isMissingStorageObjectError(error: unknown): boolean {
@@ -234,6 +174,30 @@ async function resolveVerifyMedia(
 
     throw error;
   }
+}
+
+async function resolveHeifBrowserDisplayMedia(
+  req: Request,
+  filePath: string,
+  mimeType: string,
+): Promise<{ fileUrl: string; mediaAvailable: boolean }> {
+  const derivativePath = getBrowserDisplayDerivativePath(filePath);
+
+  try {
+    return {
+      fileUrl: await getCachedVerifyDisplayUrl(derivativePath),
+      mediaAvailable: true,
+    };
+  } catch (error) {
+    if (!isMissingStorageObjectError(error)) throw error;
+  }
+
+  const createdDerivativePath = await getOrCreateHeifBrowserDisplayDerivativePath(filePath, mimeType);
+  if (!createdDerivativePath) {
+    throw new Error(`Unable to create browser display derivative for ${filePath}`);
+  }
+
+  return resolveVerifyMedia(req, createdDerivativePath);
 }
 
 downloadRouter.get('/:id', async (req, res) => {
@@ -314,18 +278,12 @@ verifyPageRouter.get('/:id/media', async (req, res) => {
       return;
     }
 
-    if (!isHeifLikeMimeType(capture.mimeType)) {
-      const resolvedMedia = await resolveVerifyMedia(req, capture.filePath);
-      res.setHeader('Cache-Control', 'private, max-age=300');
-      res.redirect(302, resolvedMedia.fileUrl);
-      return;
-    }
+    const resolvedMedia = isHeifLikeMimeType(capture.mimeType)
+      ? await resolveHeifBrowserDisplayMedia(req, capture.filePath, capture.mimeType)
+      : await resolveVerifyMedia(req, capture.filePath);
 
-    const jpeg = await getCachedHeifBrowserRender(capture.filePath);
-
-    res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'private, max-age=300');
-    res.send(jpeg);
+    res.redirect(302, resolvedMedia.fileUrl);
   } catch (error) {
     if (config.nodeEnv === 'development' && error instanceof Error && error.message.includes('Object not found')) {
       res.setHeader('Content-Type', 'image/svg+xml');

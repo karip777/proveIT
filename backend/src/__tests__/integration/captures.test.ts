@@ -1,6 +1,13 @@
 import request from 'supertest';
 import crypto from 'crypto';
-import { prismaMock, mockAuthenticatedUser, mockVerifyToken, mockGetUserProfile, blockchainServiceMock } from '../helpers/mocks';
+import {
+  browserDisplayDerivativeMock,
+  prismaMock,
+  mockAuthenticatedUser,
+  mockVerifyToken,
+  mockGetUserProfile,
+  blockchainServiceMock,
+} from '../helpers/mocks';
 import { createTestApp } from '../helpers/app';
 import { isC2PAEnabled, signAsset } from '../../services/c2pa';
 import { uploadFile, getCaptureFilePath } from '../../lib/storage';
@@ -37,6 +44,7 @@ beforeEach(() => {
   verifyAssertionMock.mockReset();
   buildAndroidUploadRequestHashMock.mockReset();
   buildAndroidUploadRequestHashMock.mockReturnValue('android-upload-hash');
+  browserDisplayDerivativeMock.scheduleHeifBrowserDisplayDerivative.mockReset();
   uploadFileMock.mockResolvedValue('captures/test-upload.dat');
   jest.mocked(getCaptureFilePath).mockReset();
   jest.mocked(getCaptureFilePath).mockImplementation((userId: string, captureId: string, extension = 'jpg') => (
@@ -54,6 +62,17 @@ function makeJpegBuffer(): Buffer {
   const header = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]);
   const padding = Buffer.alloc(64);
   return Buffer.concat([header, padding]);
+}
+
+function makeHeicBuffer(): Buffer {
+  const ftyp = Buffer.alloc(24);
+  ftyp.writeUInt32BE(24, 0);
+  ftyp.write('ftyp', 4, 'ascii');
+  ftyp.write('heic', 8, 'ascii');
+  ftyp.writeUInt32BE(0, 12);
+  ftyp.write('heic', 16, 'ascii');
+  ftyp.write('mif1', 20, 'ascii');
+  return Buffer.concat([ftyp, Buffer.alloc(64)]);
 }
 
 function makeMp4Buffer(brand = 'isom'): Buffer {
@@ -237,6 +256,55 @@ describe('POST /api/v1/captures', () => {
       expect.objectContaining({ checkName: 'device_signature', passed: false }),
       expect.objectContaining({ checkName: 'c2pa_signing', passed: false }),
     ]));
+    expect(browserDisplayDerivativeMock.scheduleHeifBrowserDisplayDerivative).not.toHaveBeenCalled();
+  });
+
+  it('schedules HEIC browser-display derivative generation after verified uploads', async () => {
+    const { userId } = mockAuthenticatedUser();
+    const heicBuf = makeHeicBuffer();
+    const hash = hashBuffer(heicBuf);
+    const now = new Date();
+
+    prismaMock.device.findFirst.mockResolvedValue(null);
+    prismaMock.capture.create.mockResolvedValue({
+      id: 'cap-heic',
+      userId,
+      filePath: 'captures/user-1/cap-heic.heic',
+      fileHash: hash,
+      fileSize: heicBuf.length,
+      mimeType: 'image/heic',
+      capturedAt: now,
+      uploadedAt: now,
+      verified: true,
+      verificationStatus: 'VERIFIED',
+      latitude: null,
+      longitude: null,
+      deviceId: null,
+      device: null,
+    });
+    prismaMock.verificationLog.createMany.mockResolvedValue({ count: 1 });
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', heicBuf, {
+        filename: 'test.heic',
+        contentType: 'image/heic',
+      })
+      .field('metadata', JSON.stringify({ client_hash: hash }));
+
+    expect(res.status).toBe(201);
+    expect(getCaptureFilePath).toHaveBeenCalledWith(userId, expect.any(String), 'heic');
+    expect(uploadFileMock).toHaveBeenCalledWith(
+      heicBuf,
+      expect.stringMatching(/^captures\/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\/.+\.heic$/),
+      'image/heic',
+    );
+    expect(browserDisplayDerivativeMock.scheduleHeifBrowserDisplayDerivative).toHaveBeenCalledWith(
+      expect.stringMatching(/^captures\/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\/.+\.heic$/),
+      'image/heic',
+      heicBuf,
+    );
   });
 
   it('persists depth and moire checks when scene evidence is submitted', async () => {
