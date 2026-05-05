@@ -25,9 +25,11 @@ import {
   ALLOWED_CAPTURE_MIME_TYPES,
   getAllowedNativeCaptureMimeTypes,
   getFileExtensionForMimeType,
+  isHeifLikeMimeType,
   isAllowedNativeCaptureMimeType,
 } from '../lib/media';
 import { extractVideoDurationSeconds } from '../lib/videoDuration';
+import { scheduleHeifBrowserDisplayDerivative } from '../services/browserDisplayDerivative';
 import {
   CAPTURE_QUOTA_WINDOW_DAYS,
   getUserMediaQuotaSnapshot,
@@ -839,6 +841,10 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           : 'DISABLED',
       },
     });
+
+    if (verified && isHeifLikeMimeType(normalizedMimeType)) {
+      scheduleHeifBrowserDisplayDerivative(filePath, normalizedMimeType, uploadBuffer);
+    }
 
     // Blockchain on-chain registration always happens asynchronously so uploads
     // return promptly even when the chain or tunnel is slow.

@@ -22,7 +22,8 @@ type StorageErrorLike = {
 export async function uploadFile(
   buffer: Buffer,
   path: string,
-  contentType: string
+  contentType: string,
+  options: { upsert?: boolean } = {},
 ): Promise<string> {
   let lastError: StorageErrorLike | null = null;
 
@@ -31,7 +32,7 @@ export async function uploadFile(
       .from(BUCKET)
       .upload(path, buffer, {
         contentType,
-        upsert: false,
+        upsert: options.upsert ?? false,
       });
 
     if (!error) {

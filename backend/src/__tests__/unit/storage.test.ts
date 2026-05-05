@@ -61,4 +61,29 @@ describe('storage uploadFile', () => {
       .toThrow('Storage upload failed: StorageApiError status=400 statusCode=400 The resource already exists');
     expect(uploadMock).toHaveBeenCalledTimes(1);
   });
+
+  it('passes upsert through to Supabase uploads when requested', async () => {
+    uploadMock.mockResolvedValueOnce({
+      data: { path: 'captures/user/capture.display.jpg' },
+      error: null,
+    });
+
+    await expect(uploadFile(
+      Buffer.from('jpeg'),
+      'captures/user/capture.display.jpg',
+      'image/jpeg',
+      { upsert: true },
+    ))
+      .resolves
+      .toBe('captures/user/capture.display.jpg');
+
+    expect(uploadMock).toHaveBeenCalledWith(
+      'captures/user/capture.display.jpg',
+      Buffer.from('jpeg'),
+      {
+        contentType: 'image/jpeg',
+        upsert: true,
+      },
+    );
+  });
 });

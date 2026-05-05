@@ -30,6 +30,16 @@ export function getFileExtensionForMimeType(
   return MIME_TYPE_TO_EXTENSION[mimeType.toLowerCase()] || fallback;
 }
 
+export function isHeifLikeMimeType(mimeType: string): boolean {
+  return mimeType === 'image/heic' || mimeType === 'image/heif';
+}
+
+export function getBrowserDisplayDerivativePath(filePath: string): string {
+  const dotIdx = filePath.lastIndexOf('.');
+  if (dotIdx === -1) return `${filePath}.display.jpg`;
+  return `${filePath.slice(0, dotIdx)}.display.jpg`;
+}
+
 export function getAllowedNativeCaptureMimeTypes(platform?: string): Set<string> | null {
   const normalizedPlatform = platform?.toLowerCase();
 

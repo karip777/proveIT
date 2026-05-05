@@ -1,17 +1,10 @@
 import request from 'supertest';
-import { prismaMock } from '../helpers/mocks';
+import { browserDisplayDerivativeMock, prismaMock } from '../helpers/mocks';
 import { createPublicTestApp, createTestApp } from '../helpers/app';
-import { downloadFile, getDisplayUrl } from '../../lib/storage';
+import { getDisplayUrl } from '../../lib/storage';
 import { clearVerifyPerformanceCachesForTest } from '../../routes/verify';
 
-const mockHeicConvert = jest.fn();
-const mockDownloadFile = downloadFile as jest.Mock;
 const mockGetDisplayUrl = getDisplayUrl as jest.Mock;
-
-jest.mock('heic-convert', () => ({
-  __esModule: true,
-  default: (...args: unknown[]) => mockHeicConvert(...args),
-}));
 
 const app = createTestApp();
 const publicApp = createPublicTestApp();
@@ -20,7 +13,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   clearVerifyPerformanceCachesForTest();
   prismaMock.capture.findUnique.mockReset();
-  mockHeicConvert.mockResolvedValue(Buffer.from('jpeg-data'));
+  browserDisplayDerivativeMock.getOrCreateHeifBrowserDisplayDerivativePath.mockResolvedValue('captures/test.display.jpg');
 });
 
 const VALID_UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -350,7 +343,7 @@ describe('GET /verify/:id', () => {
 });
 
 describe('GET /verify/:id/media', () => {
-  it('converts HEIC captures to JPEG for browser rendering', async () => {
+  it('redirects HEIC captures to a browser-display JPEG derivative', async () => {
     prismaMock.capture.findUnique.mockResolvedValue(
       mockCapture({
         filePath: 'captures/test.heic',
@@ -360,14 +353,10 @@ describe('GET /verify/:id/media', () => {
 
     const res = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
 
-    expect(res.status).toBe(200);
-    expect(res.headers['content-type']).toContain('image/jpeg');
-    expect(res.body).toEqual(Buffer.from('jpeg-data'));
-    expect(mockHeicConvert).toHaveBeenCalledWith({
-      buffer: expect.any(Buffer),
-      format: 'JPEG',
-      quality: 0.82,
-    });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('https://cdn.example.com/test.jpg');
+    expect(mockGetDisplayUrl).toHaveBeenCalledWith('captures/test.display.jpg');
+    expect(browserDisplayDerivativeMock.getOrCreateHeifBrowserDisplayDerivativePath).not.toHaveBeenCalled();
   });
 
   it('redirects browser-native image formats to the display URL', async () => {
@@ -377,7 +366,7 @@ describe('GET /verify/:id/media', () => {
 
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe('https://cdn.example.com/test.jpg');
-    expect(mockHeicConvert).not.toHaveBeenCalled();
+    expect(browserDisplayDerivativeMock.getOrCreateHeifBrowserDisplayDerivativePath).not.toHaveBeenCalled();
   });
 
   it('caches display URL redirects for repeated browser-native media requests', async () => {
@@ -396,10 +385,13 @@ describe('GET /verify/:id/media', () => {
     expect(mockGetDisplayUrl).toHaveBeenCalledTimes(1);
   });
 
-  it('caches HEIC browser renders for repeated media requests', async () => {
+  it('creates a missing HEIC browser-display derivative once on demand', async () => {
+    mockGetDisplayUrl
+      .mockRejectedValueOnce(new Error('Failed to create display URL: Object not found'))
+      .mockResolvedValue('https://cdn.example.com/test.jpg');
     prismaMock.capture.findUnique.mockResolvedValue(
       mockCapture({
-        filePath: 'captures/cached-heic.heic',
+        filePath: 'captures/missing-display.heic',
         mimeType: 'image/heic',
       })
     );
@@ -407,11 +399,12 @@ describe('GET /verify/:id/media', () => {
     const first = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
     const second = await request(publicApp).get(`/verify/${VALID_UUID}/media`);
 
-    expect(first.status).toBe(200);
-    expect(second.status).toBe(200);
-    expect(first.body).toEqual(Buffer.from('jpeg-data'));
-    expect(second.body).toEqual(Buffer.from('jpeg-data'));
-    expect(mockDownloadFile).toHaveBeenCalledTimes(1);
-    expect(mockHeicConvert).toHaveBeenCalledTimes(1);
+    expect(first.status).toBe(302);
+    expect(second.status).toBe(302);
+    expect(browserDisplayDerivativeMock.getOrCreateHeifBrowserDisplayDerivativePath).toHaveBeenCalledTimes(1);
+    expect(browserDisplayDerivativeMock.getOrCreateHeifBrowserDisplayDerivativePath).toHaveBeenCalledWith(
+      'captures/missing-display.heic',
+      'image/heic',
+    );
   });
 });

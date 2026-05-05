@@ -1,7 +1,9 @@
 import {
   getAllowedNativeCaptureMimeTypes,
+  getBrowserDisplayDerivativePath,
   getFileExtensionForMimeType,
   isAllowedNativeCaptureMimeType,
+  isHeifLikeMimeType,
 } from '../../lib/media';
 
 describe('getFileExtensionForMimeType', () => {
@@ -42,5 +44,20 @@ describe('native capture mime policies', () => {
     expect(isAllowedNativeCaptureMimeType('ios', 'video/mp4')).toBe(false);
     expect(isAllowedNativeCaptureMimeType('android', 'video/mp4')).toBe(true);
     expect(isAllowedNativeCaptureMimeType('android', 'video/quicktime')).toBe(false);
+  });
+});
+
+describe('browser display derivatives', () => {
+  it('identifies HEIC-like image mime types', () => {
+    expect(isHeifLikeMimeType('image/heic')).toBe(true);
+    expect(isHeifLikeMimeType('image/heif')).toBe(true);
+    expect(isHeifLikeMimeType('image/jpeg')).toBe(false);
+  });
+
+  it('derives stable JPEG display paths', () => {
+    expect(getBrowserDisplayDerivativePath('captures/user/capture.heic'))
+      .toBe('captures/user/capture.display.jpg');
+    expect(getBrowserDisplayDerivativePath('captures/user/capture'))
+      .toBe('captures/user/capture.display.jpg');
   });
 });

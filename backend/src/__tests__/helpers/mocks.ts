@@ -183,6 +183,14 @@ jest.mock('../../services/blockchain', () => ({
   blockchainService: blockchainServiceMock,
 }));
 
+// ── Browser display derivative mock ──────────────────────────────
+export const browserDisplayDerivativeMock = {
+  getOrCreateHeifBrowserDisplayDerivativePath: jest.fn().mockResolvedValue('captures/test.display.jpg'),
+  scheduleHeifBrowserDisplayDerivative: jest.fn(),
+};
+
+jest.mock('../../services/browserDisplayDerivative', () => browserDisplayDerivativeMock);
+
 // ── Image Fingerprint mock ───────────────────────────────────────
 export const mockComputePerceptualHash = jest.fn().mockResolvedValue('abcdef0123456789');
 
