@@ -22,7 +22,7 @@ Together, these allow anyone — journalists, editors, courts, the public — to
 |---|---|
 | **ProveIT iOS App** | Captures the photo, computes SHA-256 hash on-device, signs with device key |
 | **ProveIT Backend** | Verifies the device signature, computes pHash, embeds C2PA credentials, registers hash on blockchain |
-| **ProveITRegistry Smart Contract** | Solidity contract deployed on Base Sepolia (testnet). Stores hashes and metadata permanently |
+| **ProveITRegistry Smart Contract** | Solidity contract deployed on Base Sepolia for testing and Base mainnet for production. Stores hashes and metadata permanently |
 | **Base L2 Blockchain** | Ethereum Layer 2 network by Coinbase. Public, decentralized, immutable ledger |
 | **Basescan** | Public block explorer where anyone can read on-chain data |
 
@@ -396,7 +396,7 @@ PENDING  → SUBMITTED → CONFIRMED
 
 ## Network Information
 
-### Base Sepolia (Current — Testnet)
+### Base Sepolia (Testing)
 
 | Field | Value |
 |---|---|
@@ -405,16 +405,18 @@ PENDING  → SUBMITTED → CONFIRMED
 | Block Explorer | https://sepolia.basescan.org |
 | Currency | ETH (testnet, no real value) |
 
-### Base Mainnet (Future — Production)
+### Base Mainnet (Production)
 
 | Field | Value |
 |---|---|
 | Chain ID | 8453 |
-| RPC URL | https://mainnet.base.org |
+| RPC URL | Use a production provider endpoint, for example Alchemy Base mainnet |
 | Block Explorer | https://basescan.org |
 | Currency | ETH (real value, very low transaction fees on L2) |
 
 Migrating from Sepolia to Mainnet requires:
 1. Deploying the same contract to Base Mainnet
 2. Funding the wallet with real ETH (Base L2 fees are typically $0.001–$0.01 per transaction)
-3. Updating `BLOCKCHAIN_NETWORK`, `BLOCKCHAIN_RPC_URL`, and `BLOCKCHAIN_CONTRACT_ADDRESS` in production environment variables
+3. Authorizing the production backend submitter wallet on the mainnet contract
+4. Updating `BLOCKCHAIN_NETWORK`, `BLOCKCHAIN_RPC_URL`, `BLOCKCHAIN_PRIVATE_KEY`, and `BLOCKCHAIN_CONTRACT_ADDRESS` in production secrets
+5. Enabling batch mode in production with `BLOCKCHAIN_BATCH_ENABLED=true`

@@ -1,10 +1,32 @@
 import { HardhatUserConfig } from "hardhat/config";
 import "@nomicfoundation/hardhat-toolbox";
 import * as dotenv from "dotenv";
+import path from "path";
 
-dotenv.config({ path: "../.env" });
+dotenv.config({ path: path.resolve(__dirname, "../.env") });
+dotenv.config({ path: path.resolve(__dirname, ".env") });
 
-const DEPLOYER_PRIVATE_KEY = process.env.BLOCKCHAIN_PRIVATE_KEY || "";
+const SEPOLIA_DEPLOYER_PRIVATE_KEY =
+  process.env.BASE_SEPOLIA_DEPLOYER_PRIVATE_KEY ||
+  process.env.SEPOLIA_DEPLOYER_PRIVATE_KEY ||
+  process.env.BLOCKCHAIN_PRIVATE_KEY ||
+  "";
+const MAINNET_DEPLOYER_PRIVATE_KEY =
+  process.env.BASE_MAINNET_DEPLOYER_PRIVATE_KEY ||
+  process.env.MAINNET_DEPLOYER_PRIVATE_KEY ||
+  process.env.BLOCKCHAIN_MAINNET_DEPLOYER_PRIVATE_KEY ||
+  process.env.BLOCKCHAIN_PRIVATE_KEY ||
+  "";
+const BASE_SEPOLIA_RPC_URL =
+  process.env.BASE_SEPOLIA_RPC_URL ||
+  process.env.SEPOLIA_RPC_URL ||
+  (process.env.BLOCKCHAIN_NETWORK !== "base-mainnet" ? process.env.BLOCKCHAIN_RPC_URL : undefined) ||
+  "https://sepolia.base.org";
+const BASE_MAINNET_RPC_URL =
+  process.env.BASE_MAINNET_RPC_URL ||
+  process.env.MAINNET_RPC_URL ||
+  (process.env.BLOCKCHAIN_NETWORK === "base-mainnet" ? process.env.BLOCKCHAIN_RPC_URL : undefined) ||
+  "https://mainnet.base.org";
 const BASESCAN_API_KEY = process.env.BASESCAN_API_KEY || "";
 
 const config: HardhatUserConfig = {
@@ -27,14 +49,14 @@ const config: HardhatUserConfig = {
     },
     // Base Sepolia Testnet
     "base-sepolia": {
-      url: "https://sepolia.base.org",
-      accounts: DEPLOYER_PRIVATE_KEY ? [DEPLOYER_PRIVATE_KEY] : [],
+      url: BASE_SEPOLIA_RPC_URL,
+      accounts: SEPOLIA_DEPLOYER_PRIVATE_KEY ? [SEPOLIA_DEPLOYER_PRIVATE_KEY] : [],
       chainId: 84532,
     },
     // Base Mainnet
     "base-mainnet": {
-      url: "https://mainnet.base.org",
-      accounts: DEPLOYER_PRIVATE_KEY ? [DEPLOYER_PRIVATE_KEY] : [],
+      url: BASE_MAINNET_RPC_URL,
+      accounts: MAINNET_DEPLOYER_PRIVATE_KEY ? [MAINNET_DEPLOYER_PRIVATE_KEY] : [],
       chainId: 8453,
     },
   },
@@ -68,4 +90,3 @@ const config: HardhatUserConfig = {
 };
 
 export default config;
-

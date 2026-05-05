@@ -137,6 +137,22 @@ if (config.nodeEnv === 'production') {
         'Provide both values or set BLOCKCHAIN_ENABLED=false.'
       );
     }
+    if (!['base-sepolia', 'base-mainnet'].includes(config.blockchain.network)) {
+      throw new Error(
+        `Unsupported BLOCKCHAIN_NETWORK=${config.blockchain.network}. ` +
+        'Use base-sepolia or base-mainnet.'
+      );
+    }
+    if (config.blockchain.network === 'base-mainnet' && /sepolia/i.test(config.blockchain.rpcUrl)) {
+      throw new Error(
+        'BLOCKCHAIN_NETWORK=base-mainnet but BLOCKCHAIN_RPC_URL appears to point at Sepolia.'
+      );
+    }
+    if (config.blockchain.network === 'base-sepolia' && /mainnet/i.test(config.blockchain.rpcUrl)) {
+      throw new Error(
+        'BLOCKCHAIN_NETWORK=base-sepolia but BLOCKCHAIN_RPC_URL appears to point at mainnet.'
+      );
+    }
   }
 
   if (config.playIntegrity.enabled) {
