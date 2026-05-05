@@ -278,6 +278,9 @@ See `backend/.env.example` for all available configuration. Key variables:
 | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account private key for Play Integrity decoding |
 | `C2PA_ENABLED` | Enable C2PA content credential signing |
 | `BLOCKCHAIN_ENABLED` | Enable Base L2 hash registration |
+| `BLOCKCHAIN_NETWORK` | `base-sepolia` for testing or `base-mainnet` for production |
+| `BLOCKCHAIN_RPC_URL` | Base JSON-RPC endpoint; use a production provider for mainnet |
+| `BLOCKCHAIN_BATCH_ENABLED` | Enable async batch registration worker for production writes |
 
 ---
 

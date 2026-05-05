@@ -9,6 +9,8 @@
     "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
     "deploy:base-sepolia": "hardhat run scripts/deploy.ts --network base-sepolia",
     "deploy:base-mainnet": "hardhat run scripts/deploy.ts --network base-mainnet",
+    "authorize:base-mainnet": "hardhat run scripts/authorizeSubmitter.ts --network base-mainnet",
+    "check:base-mainnet": "hardhat run scripts/checkMainnetSetup.ts --network base-mainnet",
     "verify:base-sepolia": "hardhat verify --network base-sepolia",
     "verify:base-mainnet": "hardhat verify --network base-mainnet",
     "node": "hardhat node",
@@ -30,4 +32,3 @@
     "typescript": "^5.4.5"
   }
 }
-

@@ -232,14 +232,37 @@ npm install
 
 ### 2. Configure Environment
 
-Create `contracts/.env`:
+Create `contracts/.env` for local deployment commands, or export the same
+values from your secret store before running Hardhat:
 
 ```bash
-BLOCKCHAIN_PRIVATE_KEY=your_deployer_private_key
+BASE_MAINNET_RPC_URL=https://base-mainnet.g.alchemy.com/v2/...
+MAINNET_DEPLOYER_PRIVATE_KEY=your_deployer_private_key
+MAINNET_DEPLOYER_ADDRESS=0x...
+MAINNET_BACKEND_SUBMITTER_ADDRESS=0x...
 BASESCAN_API_KEY=your_basescan_api_key  # For verification
 ```
 
-### 3. Deploy to Testnet
+For Sepolia, use `BASE_SEPOLIA_RPC_URL` and either
+`BASE_SEPOLIA_DEPLOYER_PRIVATE_KEY` or `BLOCKCHAIN_PRIVATE_KEY`.
+
+### 3. Check Mainnet Readiness
+
+After funding the deployer and backend submitter wallets on Base mainnet:
+
+```bash
+cd contracts
+npm run check:base-mainnet
+```
+
+This confirms:
+- the configured RPC is Base mainnet (`chainId` 8453)
+- deployer and backend submitter addresses are valid
+- any provided private keys derive the expected addresses
+- both wallets have nonzero Base ETH
+- if `BLOCKCHAIN_CONTRACT_ADDRESS` is already set, the contract exists and the backend submitter is authorized
+
+### 4. Deploy to Testnet
 
 ```bash
 # Deploy to Base Sepolia
@@ -249,23 +272,48 @@ npm run deploy:base-sepolia
 npm run verify:base-sepolia <CONTRACT_ADDRESS>
 ```
 
-### 4. Authorize Backend Wallet
+### 5. Deploy to Mainnet
+
+```bash
+# Deploy to Base mainnet.
+# If MAINNET_BACKEND_SUBMITTER_ADDRESS is set, the deploy script authorizes it automatically.
+npm run deploy:base-mainnet
+
+# Verify contract on Basescan
+npm run verify:base-mainnet <CONTRACT_ADDRESS>
+```
+
+### 6. Authorize Backend Wallet
 
 After deployment, authorize your backend wallet to submit records:
 
 ```bash
-npx hardhat console --network base-sepolia
+npm run authorize:base-mainnet
+```
+
+Or manually:
+
+```bash
+npx hardhat console --network base-mainnet
 
 > const registry = await ethers.getContractAt("ProveITRegistry", "CONTRACT_ADDRESS")
 > await registry.authorizeSubmitter("BACKEND_WALLET_ADDRESS")
 ```
 
-### 5. Update Backend Config
+### 7. Update Backend Config
 
-Add the deployed contract address to your backend `.env`:
+For production, store these values in the ECS-backed AWS Secrets Manager
+secret, not in source-controlled files:
 
 ```bash
-BLOCKCHAIN_CONTRACT_ADDRESS=0x...
+BLOCKCHAIN_ENABLED=true
+BLOCKCHAIN_NETWORK=base-mainnet
+BLOCKCHAIN_RPC_URL=https://base-mainnet.g.alchemy.com/v2/...
+BLOCKCHAIN_PRIVATE_KEY=<backend submitter private key>
+BLOCKCHAIN_CONTRACT_ADDRESS=<mainnet ProveITRegistry address>
+BLOCKCHAIN_BATCH_ENABLED=true
+BLOCKCHAIN_BATCH_SIZE=10
+BLOCKCHAIN_BATCH_INTERVAL_MS=60000
 ```
 
 ## Gas Costs (Estimated)
@@ -377,4 +425,3 @@ Image Hash (SHA-256)
 - [ ] NFT minting for verified captures
 - [ ] DAO governance for trust anchors
 - [ ] Zero-knowledge proofs for privacy-preserving verification
-
