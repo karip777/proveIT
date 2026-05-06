@@ -32,12 +32,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -59,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.toArgb
@@ -94,6 +97,10 @@ private data class VerifyColors(
     val muted: Color,
     val softMuted: Color,
     val hint: Color,
+    val pageMuted: Color,
+    val pageHint: Color,
+    val detailMuted: Color,
+    val detailHint: Color,
     val blue: Color,
     val warning: Color,
 )
@@ -111,6 +118,10 @@ private val LocalVerifyColors = staticCompositionLocalOf {
         muted = Color(0xFFA3A3A3),
         softMuted = Color(0xFF737373),
         hint = Color(0xFF525252),
+        pageMuted = Color(0xFFA3A3A3),
+        pageHint = Color(0xFF525252),
+        detailMuted = Color(0xFFA3A3A3),
+        detailHint = Color(0xFF737373),
         blue = Color(0xFF3B82F6),
         warning = Color(0xFFEAB308),
     )
@@ -119,6 +130,7 @@ private val LocalVerifyColors = staticCompositionLocalOf {
 @Composable
 private fun verifyColors(): VerifyColors {
     val scheme = MaterialTheme.colorScheme
+    val isLight = scheme.background.luminance() > 0.5f
     return VerifyColors(
         background = scheme.background,
         card = scheme.surface,
@@ -131,6 +143,10 @@ private fun verifyColors(): VerifyColors {
         muted = scheme.onSurfaceVariant,
         softMuted = scheme.onSurfaceVariant.copy(alpha = 0.78f),
         hint = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+        pageMuted = if (isLight) scheme.onSurface else scheme.onSurfaceVariant,
+        pageHint = if (isLight) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.68f),
+        detailMuted = if (isLight) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.78f),
+        detailHint = if (isLight) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.68f),
         blue = Color(0xFF3B82F6),
         warning = Color(0xFFEAB308),
     )
@@ -230,7 +246,7 @@ private fun VerifyLookupPage(
             Spacer(modifier = Modifier.height(20.dp))
             Text(
                 text = "ProveIT uses cryptographic verification to prove photos and videos haven't been tampered with. Verify any capture instantly.",
-                color = colors.muted,
+                color = colors.pageMuted,
                 fontSize = 17.sp,
                 lineHeight = 28.sp,
                 textAlign = TextAlign.Center,
@@ -247,7 +263,7 @@ private fun VerifyLookupPage(
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "Try: room-tooled-macro  |  room tooled macro  |  room,tooled,macro  |  a SHA-256 hash",
-                color = colors.hint,
+                color = colors.pageHint,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 textAlign = TextAlign.Center,
@@ -305,7 +321,7 @@ private fun VerifyNotFoundPage(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = resultQuery,
-                color = colors.muted,
+                color = colors.pageMuted,
                 fontSize = 13.sp,
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier
@@ -320,7 +336,7 @@ private fun VerifyNotFoundPage(
                 } else {
                     "We couldn't find a verified capture matching your query. Make sure you're entering a valid three-word code, SHA-256 hash, or verification link."
                 },
-                color = colors.softMuted,
+                color = colors.pageMuted,
                 fontSize = 14.sp,
                 lineHeight = 22.sp,
                 textAlign = TextAlign.Center
@@ -353,25 +369,7 @@ private fun VerifyDetailPage(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 16.dp)
     ) {
-        TextButton(
-            onClick = onBack,
-            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-            modifier = Modifier.height(36.dp)
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.size(6.dp))
-            Text(
-                text = "New search",
-                color = colors.accent,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+        VerifyNewSearchTile(onClick = onBack)
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -397,7 +395,7 @@ private fun VerifyDetailPage(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = verification.subtitleText,
-                    color = colors.softMuted,
+                    color = colors.detailMuted,
                     fontSize = 13.sp
                 )
 
@@ -443,7 +441,7 @@ private fun VerifyDetailPage(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "SHA-256: ${verification.fileHash}",
-                    color = colors.muted,
+                    color = colors.detailMuted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier
@@ -469,7 +467,7 @@ private fun VerifyDetailPage(
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "This ${if (verification.isVideo) "video" else "image"} contains an embedded C2PA manifest verifiable by Adobe Content Authenticity tools.",
-                            color = colors.hint,
+                            color = colors.detailHint,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -505,7 +503,7 @@ private fun VerifyDetailPage(
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "This capture's SHA-256 hash is permanently recorded on the Base blockchain, providing tamper-proof proof of existence.",
-                            color = colors.hint,
+                            color = colors.detailHint,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -519,7 +517,7 @@ private fun VerifyDetailPage(
                     ) {
                         Text(
                             text = "This capture is queued for on-chain registration. It will be recorded on the Base blockchain shortly.",
-                            color = colors.hint,
+                            color = colors.detailHint,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -535,12 +533,24 @@ private fun VerifyDetailPage(
                 ) {
                     Text(
                         text = "\uD83D\uDEA9 Report this content",
-                        color = colors.hint,
+                        color = colors.detailHint,
                         fontSize = 12.sp
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VerifyNewSearchTile(onClick: () -> Unit) {
+    Button(onClick = onClick) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = null,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("New search")
     }
 }
 
@@ -709,7 +719,7 @@ private fun VerifySearchForm(
             val editText = EditText(context).apply {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 setTextColor(colors.text.toArgb())
-                setHintTextColor(colors.hint.toArgb())
+                setHintTextColor(colors.pageHint.toArgb())
                 setPadding(horizontalPaddingPx, verticalPaddingPx, horizontalPaddingPx, verticalPaddingPx)
                 setSingleLine(true)
                 imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -814,7 +824,7 @@ private fun VerifySearchForm(
             view.background = backgroundDrawable
             holder.button.background = buttonDrawable
             holder.editText.setTextColor(colors.text.toArgb())
-            holder.editText.setHintTextColor(colors.hint.toArgb())
+            holder.editText.setHintTextColor(colors.pageHint.toArgb())
             holder.buttonText.setTextColor(colors.onAccent.toArgb())
             if (holder.editText.text?.toString() != query) {
                 holder.editText.setText(query)
@@ -846,7 +856,7 @@ private fun VerifyTrustLabel(label: String) {
         )
         Text(
             text = label,
-            color = colors.hint,
+            color = colors.pageHint,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.sp
@@ -961,7 +971,7 @@ private fun VerifyDetailRow(label: String, value: String) {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, color = colors.softMuted, fontSize = 13.sp)
+        Text(text = label, color = colors.detailMuted, fontSize = 13.sp)
         Text(
             text = value,
             color = colors.text,
@@ -981,10 +991,10 @@ private fun VerifyBadgeRow(label: String, badgeText: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top
     ) {
-        Text(text = label, color = colors.softMuted, fontSize = 13.sp)
+        Text(text = label, color = colors.detailMuted, fontSize = 13.sp)
         Text(
             text = "✅ $badgeText",
-            color = colors.muted,
+            color = colors.detailMuted,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier
@@ -1017,7 +1027,7 @@ private fun VerifyWarningCard(title: String, note: String) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = note,
-                color = colors.muted,
+                color = colors.detailMuted,
                 fontSize = 11.sp,
                 lineHeight = 16.sp
             )
@@ -1138,7 +1148,7 @@ private fun VerifyLinkRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, color = colors.softMuted, fontSize = 13.sp)
+        Text(text = label, color = colors.detailMuted, fontSize = 13.sp)
         Text(
             text = value,
             color = color,
