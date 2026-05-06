@@ -9,20 +9,21 @@ struct VerifyView: View {
     @State private var reportTargetId: String?
     @FocusState private var isSearchFieldFocused: Bool
 
-    private let backgroundColor = Color(red: 10.0 / 255.0, green: 10.0 / 255.0, blue: 10.0 / 255.0)
-    private let fieldColor = Color(red: 23.0 / 255.0, green: 23.0 / 255.0, blue: 23.0 / 255.0)
-    private let borderColor = Color(red: 51.0 / 255.0, green: 51.0 / 255.0, blue: 51.0 / 255.0)
-    private let cardBorderColor = Color(red: 38.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0)
-    private let accentColor = Color(red: 247.0 / 255.0, green: 186.0 / 255.0, blue: 36.0 / 255.0)
-    private let accentHoverColor = Color(red: 229.0 / 255.0, green: 168.0 / 255.0, blue: 15.0 / 255.0)
-    private let accentSoftColor = Color(red: 247.0 / 255.0, green: 186.0 / 255.0, blue: 36.0 / 255.0, opacity: 0.14)
-    private let accentBorderColor = Color(red: 247.0 / 255.0, green: 186.0 / 255.0, blue: 36.0 / 255.0, opacity: 0.32)
-    private let subtitleColor = Color(red: 163.0 / 255.0, green: 163.0 / 255.0, blue: 163.0 / 255.0)
-    private let mutedColor = Color(red: 115.0 / 255.0, green: 115.0 / 255.0, blue: 115.0 / 255.0)
-    private let hintColor = Color(red: 82.0 / 255.0, green: 82.0 / 255.0, blue: 82.0 / 255.0)
-    private let buttonTextColor = Color(red: 5.0 / 255.0, green: 5.0 / 255.0, blue: 5.0 / 255.0)
-    private let blueColor = Color(red: 59.0 / 255.0, green: 130.0 / 255.0, blue: 246.0 / 255.0)
-    private let warningColor = Color(red: 234.0 / 255.0, green: 179.0 / 255.0, blue: 8.0 / 255.0)
+    private var backgroundColor: Color { Theme.Colors.background }
+    private var fieldColor: Color { Theme.Colors.secondaryBackground }
+    private var borderColor: Color { Theme.Colors.divider }
+    private var cardBorderColor: Color { Theme.Colors.divider }
+    private var accentColor: Color { Theme.Colors.brandYellow }
+    private var accentHoverColor: Color { Color(red: 229.0 / 255.0, green: 168.0 / 255.0, blue: 15.0 / 255.0) }
+    private var accentSoftColor: Color { accentColor.opacity(0.14) }
+    private var accentBorderColor: Color { accentColor.opacity(0.32) }
+    private var subtitleColor: Color { Theme.Colors.textSecondary }
+    private var mutedColor: Color { Theme.Colors.textTertiary }
+    private var hintColor: Color { Theme.Colors.textTertiary }
+    private var buttonTextColor: Color { Theme.Colors.onPrimary }
+    private var textColor: Color { Theme.Colors.textPrimary }
+    private var blueColor: Color { Theme.Colors.info }
+    private var warningColor: Color { Theme.Colors.warning }
 
     private var compactPageSpacing: CGFloat {
         screenLayout.isCompactHeight ? 16 : 28
@@ -107,7 +108,7 @@ struct VerifyView: View {
 
                 Text(isError ? "Something went wrong" : "No match found")
                     .font(.system(size: screenLayout.isCompactHeight ? 20 : 22, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(textColor)
 
                 Spacer(minLength: 8)
 
@@ -151,6 +152,8 @@ struct VerifyView: View {
     private func verificationDetailPage(_ verification: PublicVerification) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                verifyBackButton
+
                 VStack(spacing: 0) {
                     mediaView(for: verification)
 
@@ -160,7 +163,7 @@ struct VerifyView: View {
 
                         Text(verification.wordCode)
                             .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(textColor)
                             .padding(.top, 12)
 
                         Text(verification.subtitleText)
@@ -248,20 +251,18 @@ struct VerifyView: View {
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
-        .overlay(alignment: .topLeading) {
-            Button {
-                viewModel.resetToLookup()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.left")
-                    Text("Back")
-                }
+    }
+
+    private var verifyBackButton: some View {
+        Button {
+            viewModel.resetToLookup()
+        } label: {
+            Label("New search", systemImage: "chevron.left")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
-            }
-            .padding(.leading, 24)
-            .padding(.top, 8)
+                .foregroundStyle(Theme.Colors.primary)
+                .frame(minHeight: 36)
         }
+        .buttonStyle(.plain)
     }
 
     private var shieldIcon: some View {
@@ -291,13 +292,14 @@ struct VerifyView: View {
     private var heroTitle: some View {
         (
             Text("Verify any photo or\nvideo is ")
-                .foregroundStyle(.white)
+                .foregroundStyle(textColor)
             + Text("real")
                 .foregroundStyle(accentColor)
         )
         .font(.system(size: screenLayout.isCompactHeight ? 24 : 28, weight: .heavy))
         .multilineTextAlignment(.center)
         .lineSpacing(-2)
+        .foregroundStyle(textColor)
     }
 
     private var heroSubtitle: some View {
@@ -340,7 +342,7 @@ struct VerifyView: View {
                 )
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(textColor)
                     .focused($isSearchFieldFocused)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -430,7 +432,7 @@ struct VerifyView: View {
                             }
                         }
                 } placeholder: {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(accentColor)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(maxHeight: 400)
@@ -467,7 +469,7 @@ struct VerifyView: View {
 
             Text(value)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(red: 212.0 / 255.0, green: 212.0 / 255.0, blue: 212.0 / 255.0))
+                .foregroundStyle(textColor)
                 .multilineTextAlignment(.trailing)
         }
     }
@@ -542,7 +544,7 @@ struct VerifyView: View {
             }
         }
         .padding(14)
-        .background(Color(red: 26.0 / 255.0, green: 23.0 / 255.0, blue: 8.0 / 255.0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(warningColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(warningColor.opacity(0.31), lineWidth: 1)
@@ -617,7 +619,7 @@ struct VerifyView: View {
                     .lineSpacing(3)
             }
             .padding(14)
-            .background(Color(red: 12.0 / 255.0, green: 15.0 / 255.0, blue: 26.0 / 255.0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(blueColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(blueColor.opacity(0.18), lineWidth: 1)
@@ -628,7 +630,7 @@ struct VerifyView: View {
                     Text("⏳")
                     Text("Blockchain Registration Pending")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(warningColor)
                         .textCase(.uppercase)
                 }
 
@@ -638,10 +640,10 @@ struct VerifyView: View {
                     .lineSpacing(3)
             }
             .padding(14)
-            .background(Color(red: 26.0 / 255.0, green: 23.0 / 255.0, blue: 8.0 / 255.0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(warningColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.yellow.opacity(0.18), lineWidth: 1)
+                    .stroke(warningColor.opacity(0.18), lineWidth: 1)
             )
         }
     }

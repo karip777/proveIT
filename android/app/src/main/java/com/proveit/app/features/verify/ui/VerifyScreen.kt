@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,14 +40,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -76,15 +82,59 @@ import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-private val VerifyBackground = Color(0xFF0A0A0A)
-private val VerifyCard = Color(0xFF171717)
-private val VerifyBorder = Color(0xFF333333)
-private val VerifyCardBorder = Color(0xFF262626)
-private val VerifyAccent = Color(0xFF22C55E)
-private val VerifyMuted = Color(0xFFA3A3A3)
-private val VerifySoftMuted = Color(0xFF737373)
-private val VerifyHint = Color(0xFF525252)
-private val VerifyBlue = Color(0xFF3B82F6)
+private data class VerifyColors(
+    val background: Color,
+    val card: Color,
+    val field: Color,
+    val border: Color,
+    val cardBorder: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val text: Color,
+    val muted: Color,
+    val softMuted: Color,
+    val hint: Color,
+    val blue: Color,
+    val warning: Color,
+)
+
+private val LocalVerifyColors = staticCompositionLocalOf {
+    VerifyColors(
+        background = Color(0xFF0A0A0A),
+        card = Color(0xFF171717),
+        field = Color(0xFF171717),
+        border = Color(0xFF333333),
+        cardBorder = Color(0xFF262626),
+        accent = Color(0xFF2563EB),
+        onAccent = Color.White,
+        text = Color.White,
+        muted = Color(0xFFA3A3A3),
+        softMuted = Color(0xFF737373),
+        hint = Color(0xFF525252),
+        blue = Color(0xFF3B82F6),
+        warning = Color(0xFFEAB308),
+    )
+}
+
+@Composable
+private fun verifyColors(): VerifyColors {
+    val scheme = MaterialTheme.colorScheme
+    return VerifyColors(
+        background = scheme.background,
+        card = scheme.surface,
+        field = scheme.surfaceVariant,
+        border = scheme.outline.copy(alpha = 0.72f),
+        cardBorder = scheme.outlineVariant,
+        accent = scheme.primary,
+        onAccent = scheme.onPrimary,
+        text = scheme.onSurface,
+        muted = scheme.onSurfaceVariant,
+        softMuted = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+        hint = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+        blue = Color(0xFF3B82F6),
+        warning = Color(0xFFEAB308),
+    )
+}
 
 @Composable
 fun VerifyScreen(
@@ -93,48 +143,50 @@ fun VerifyScreen(
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
 
-    when (val screen = state.screen) {
-        VerifyScreenState.Lookup -> {
-            VerifyLookupPage(
-                query = state.query,
-                isLoading = state.isLoading,
-                placeholder = "Enter word code, hash, or verification link...",
-                onQueryChange = viewModel::updateQuery,
-                onSubmit = viewModel::submit
-            )
+    CompositionLocalProvider(LocalVerifyColors provides verifyColors()) {
+        when (val screen = state.screen) {
+            VerifyScreenState.Lookup -> {
+                VerifyLookupPage(
+                    query = state.query,
+                    isLoading = state.isLoading,
+                    placeholder = "Enter word code, hash, or verification link...",
+                    onQueryChange = viewModel::updateQuery,
+                    onSubmit = viewModel::submit
+                )
+            }
+
+            is VerifyScreenState.NotFound -> {
+                VerifyNotFoundPage(
+                    query = state.query,
+                    resultQuery = screen.query,
+                    isLoading = state.isLoading,
+                    isError = screen.isError,
+                    onQueryChange = viewModel::updateQuery,
+                    onSubmit = viewModel::submit
+                )
+            }
+
+            is VerifyScreenState.Detail -> {
+                VerifyDetailPage(
+                    verification = screen.verification,
+                    onBack = viewModel::resetToLookup,
+                    onOpenUrl = { url ->
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    },
+                    onReport = viewModel::openReportDialog
+                )
+            }
         }
 
-        is VerifyScreenState.NotFound -> {
-            VerifyNotFoundPage(
-                query = state.query,
-                resultQuery = screen.query,
-                isLoading = state.isLoading,
-                isError = screen.isError,
-                onQueryChange = viewModel::updateQuery,
-                onSubmit = viewModel::submit
+        if (state.reportDialog.isVisible) {
+            ReportCaptureDialog(
+                state = state.reportDialog,
+                onDismiss = viewModel::dismissReportDialog,
+                onReasonChange = viewModel::updateReportReason,
+                onDetailsChange = viewModel::updateReportDetails,
+                onSubmit = viewModel::submitReport
             )
         }
-
-        is VerifyScreenState.Detail -> {
-            VerifyDetailPage(
-                verification = screen.verification,
-                onBack = viewModel::resetToLookup,
-                onOpenUrl = { url ->
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                },
-                onReport = viewModel::openReportDialog
-            )
-        }
-    }
-
-    if (state.reportDialog.isVisible) {
-        ReportCaptureDialog(
-            state = state.reportDialog,
-            onDismiss = viewModel::dismissReportDialog,
-            onReasonChange = viewModel::updateReportReason,
-            onDetailsChange = viewModel::updateReportDetails,
-            onSubmit = viewModel::submitReport
-        )
     }
 }
 
@@ -146,10 +198,12 @@ private fun VerifyLookupPage(
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit
 ) {
+    val colors = LocalVerifyColors.current
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(VerifyBackground)
+            .background(colors.background)
     ) {
         Column(
             modifier = Modifier
@@ -163,11 +217,11 @@ private fun VerifyLookupPage(
             Text(
                 text = buildAnnotatedString {
                     append("Verify any photo or\nvideo is ")
-                    pushStyle(SpanStyle(color = VerifyAccent))
+                    pushStyle(SpanStyle(color = colors.accent))
                     append("real")
                     pop()
                 },
-                color = Color.White,
+                color = colors.text,
                 fontSize = 28.sp,
                 lineHeight = 31.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -176,7 +230,7 @@ private fun VerifyLookupPage(
             Spacer(modifier = Modifier.height(20.dp))
             Text(
                 text = "ProveIT uses cryptographic verification to prove photos and videos haven't been tampered with. Verify any capture instantly.",
-                color = VerifyMuted,
+                color = colors.muted,
                 fontSize = 17.sp,
                 lineHeight = 28.sp,
                 textAlign = TextAlign.Center,
@@ -193,7 +247,7 @@ private fun VerifyLookupPage(
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "Try: room-tooled-macro  |  room tooled macro  |  room,tooled,macro  |  a SHA-256 hash",
-                color = VerifyHint,
+                color = colors.hint,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 textAlign = TextAlign.Center,
@@ -222,10 +276,12 @@ private fun VerifyNotFoundPage(
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit
 ) {
+    val colors = LocalVerifyColors.current
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(VerifyBackground)
+            .background(colors.background)
     ) {
         Column(
             modifier = Modifier
@@ -241,7 +297,7 @@ private fun VerifyNotFoundPage(
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = if (isError) "Something went wrong" else "No match found",
-                color = Color.White,
+                color = colors.text,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
@@ -249,12 +305,12 @@ private fun VerifyNotFoundPage(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = resultQuery,
-                color = VerifyMuted,
+                color = colors.muted,
                 fontSize = 13.sp,
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier
-                    .background(VerifyCard, RoundedCornerShape(8.dp))
-                    .border(1.dp, VerifyCardBorder, RoundedCornerShape(8.dp))
+                    .background(colors.card, RoundedCornerShape(8.dp))
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(8.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             )
             Spacer(modifier = Modifier.height(24.dp))
@@ -264,7 +320,7 @@ private fun VerifyNotFoundPage(
                 } else {
                     "We couldn't find a verified capture matching your query. Make sure you're entering a valid three-word code, SHA-256 hash, or verification link."
                 },
-                color = VerifySoftMuted,
+                color = colors.softMuted,
                 fontSize = 14.sp,
                 lineHeight = 22.sp,
                 textAlign = TextAlign.Center
@@ -288,34 +344,42 @@ private fun VerifyDetailPage(
     onOpenUrl: (String) -> Unit,
     onReport: () -> Unit
 ) {
-    val backInteractionSource = remember { MutableInteractionSource() }
+    val colors = LocalVerifyColors.current
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VerifyBackground)
+            .background(colors.background)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 16.dp)
     ) {
-        Text(
-            text = "Back",
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.clickable(
-                interactionSource = backInteractionSource,
-                indication = null,
-                onClick = onBack
+        TextButton(
+            onClick = onBack,
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+            modifier = Modifier.height(36.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(18.dp)
             )
-        )
+            Spacer(modifier = Modifier.size(6.dp))
+            Text(
+                text = "New search",
+                color = colors.accent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(VerifyCard, RoundedCornerShape(16.dp))
-                .border(1.dp, VerifyCardBorder, RoundedCornerShape(16.dp))
+                .background(colors.card, RoundedCornerShape(16.dp))
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp))
         ) {
             VerifyMedia(verification = verification)
 
@@ -326,14 +390,14 @@ private fun VerifyDetailPage(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = verification.wordCode,
-                    color = Color.White,
+                    color = colors.text,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = verification.subtitleText,
-                    color = VerifySoftMuted,
+                    color = colors.softMuted,
                     fontSize = 13.sp
                 )
 
@@ -346,7 +410,7 @@ private fun VerifyDetailPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(VerifyCardBorder)
+                            .background(colors.cardBorder)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     verification.capturedBy?.let {
@@ -379,13 +443,13 @@ private fun VerifyDetailPage(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "SHA-256: ${verification.fileHash}",
-                    color = VerifyMuted,
+                    color = colors.muted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(VerifyBackground, RoundedCornerShape(8.dp))
-                        .border(1.dp, VerifyCardBorder, RoundedCornerShape(8.dp))
+                        .background(colors.background, RoundedCornerShape(8.dp))
+                        .border(1.dp, colors.cardBorder, RoundedCornerShape(8.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
 
@@ -393,9 +457,9 @@ private fun VerifyDetailPage(
                     Spacer(modifier = Modifier.height(16.dp))
                     VerifySectionCard(
                         title = "CONTENT CREDENTIALS (C2PA)",
-                        tint = VerifyAccent,
-                        background = Color(0xFF0C1A12),
-                        border = Color(0x4D22C55E)
+                        tint = colors.accent,
+                        background = colors.accent.copy(alpha = 0.10f),
+                        border = colors.accent.copy(alpha = 0.30f)
                     ) {
                         VerifyDetailRow("Signed by", verification.c2pa.claimGenerator ?: "ProveIT")
                         VerifyDetailRow("Certificate", verification.c2pa.certIssuer ?: "Self-signed (dev)")
@@ -405,7 +469,7 @@ private fun VerifyDetailPage(
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "This ${if (verification.isVideo) "video" else "image"} contains an embedded C2PA manifest verifiable by Adobe Content Authenticity tools.",
-                            color = VerifyHint,
+                            color = colors.hint,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -417,15 +481,15 @@ private fun VerifyDetailPage(
                 if (txHash != null) {
                     VerifySectionCard(
                         title = "ON-CHAIN PROOF (BASE L2)",
-                        tint = VerifyBlue,
-                        background = Color(0xFF0C0F1A),
-                        border = Color(0x4D3B82F6)
+                        tint = colors.blue,
+                        background = colors.blue.copy(alpha = 0.10f),
+                        border = colors.blue.copy(alpha = 0.30f)
                     ) {
                         if (verification.blockchain.explorerUrl != null) {
                             VerifyLinkRow(
                                 label = "Transaction",
                                 value = "${txHash.take(10)}...${txHash.takeLast(8)}",
-                                color = VerifyBlue,
+                                color = colors.blue,
                                 onClick = { onOpenUrl(verification.blockchain.explorerUrl) }
                             )
                         } else {
@@ -441,7 +505,7 @@ private fun VerifyDetailPage(
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "This capture's SHA-256 hash is permanently recorded on the Base blockchain, providing tamper-proof proof of existence.",
-                            color = VerifyHint,
+                            color = colors.hint,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -449,13 +513,13 @@ private fun VerifyDetailPage(
                 } else if (verification.blockchain.status == "pending") {
                     VerifySectionCard(
                         title = "BLOCKCHAIN REGISTRATION PENDING",
-                        tint = Color(0xFFEAB308),
-                        background = Color(0xFF1A1708),
-                        border = Color(0x4DEAB308)
+                        tint = colors.warning,
+                        background = colors.warning.copy(alpha = 0.12f),
+                        border = colors.warning.copy(alpha = 0.30f)
                     ) {
                         Text(
                             text = "This capture is queued for on-chain registration. It will be recorded on the Base blockchain shortly.",
-                            color = VerifyHint,
+                            color = colors.hint,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -471,7 +535,7 @@ private fun VerifyDetailPage(
                 ) {
                     Text(
                         text = "\uD83D\uDEA9 Report this content",
-                        color = VerifyHint,
+                        color = colors.hint,
                         fontSize = 12.sp
                     )
                 }
@@ -488,6 +552,8 @@ private fun ReportCaptureDialog(
     onDetailsChange: (String) -> Unit,
     onSubmit: () -> Unit
 ) {
+    val colors = LocalVerifyColors.current
+
     AlertDialog(
         onDismissRequest = {
             if (!state.isSubmitting) {
@@ -517,12 +583,12 @@ private fun ReportCaptureDialog(
                         ) {
                             Text(
                                 text = reason.displayName,
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = if (state.reason == reason) "Selected" else "",
-                                color = VerifyAccent,
+                                color = colors.accent,
                                 fontSize = 12.sp
                             )
                         }
@@ -583,12 +649,14 @@ private fun ReportCaptureDialog(
 
 @Composable
 private fun VerifyShield() {
+    val colors = LocalVerifyColors.current
+
     Box(
         modifier = Modifier
             .size(72.dp)
             .background(
                 brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFF22C55E), Color(0xFF16A34A))
+                    colors = listOf(colors.accent, colors.accent.copy(alpha = 0.78f))
                 ),
                 shape = RoundedCornerShape(18.dp)
             ),
@@ -606,6 +674,7 @@ private fun VerifySearchForm(
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit
 ) {
+    val colors = LocalVerifyColors.current
     val onQueryChangeState = rememberUpdatedState(onQueryChange)
     val onSubmitState = rememberUpdatedState(onSubmit)
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -623,8 +692,8 @@ private fun VerifySearchForm(
             val backgroundDrawable = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 cornerRadius = cornerRadiusPx
-                setColor(VerifyCard.toArgb())
-                setStroke(strokeWidthPx, VerifyBorder.toArgb())
+                setColor(colors.field.toArgb())
+                setStroke(strokeWidthPx, colors.border.toArgb())
             }
             val buttonDrawable = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
@@ -634,13 +703,13 @@ private fun VerifySearchForm(
                     cornerRadiusPx, cornerRadiusPx,
                     0f, 0f
                 )
-                setColor(VerifyAccent.toArgb())
+                setColor(colors.accent.toArgb())
             }
 
             val editText = EditText(context).apply {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                setTextColor(android.graphics.Color.WHITE)
-                setHintTextColor(VerifyHint.toArgb())
+                setTextColor(colors.text.toArgb())
+                setHintTextColor(colors.hint.toArgb())
                 setPadding(horizontalPaddingPx, verticalPaddingPx, horizontalPaddingPx, verticalPaddingPx)
                 setSingleLine(true)
                 imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -669,7 +738,7 @@ private fun VerifySearchForm(
 
             val buttonText = AndroidTextView(context).apply {
                 text = "Verify"
-                setTextColor(Color(0xFF041305).toArgb())
+                setTextColor(colors.onAccent.toArgb())
                 textSize = 15f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 gravity = Gravity.CENTER
@@ -726,6 +795,27 @@ private fun VerifySearchForm(
         },
         update = { view ->
             val holder = view.tag as VerifySearchFormHolder
+            val backgroundDrawable = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = cornerRadiusPx
+                setColor(colors.field.toArgb())
+                setStroke(strokeWidthPx, colors.border.toArgb())
+            }
+            val buttonDrawable = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadii = floatArrayOf(
+                    0f, 0f,
+                    cornerRadiusPx, cornerRadiusPx,
+                    cornerRadiusPx, cornerRadiusPx,
+                    0f, 0f
+                )
+                setColor(colors.accent.toArgb())
+            }
+            view.background = backgroundDrawable
+            holder.button.background = buttonDrawable
+            holder.editText.setTextColor(colors.text.toArgb())
+            holder.editText.setHintTextColor(colors.hint.toArgb())
+            holder.buttonText.setTextColor(colors.onAccent.toArgb())
             if (holder.editText.text?.toString() != query) {
                 holder.editText.setText(query)
                 holder.editText.setSelection(query.length)
@@ -742,6 +832,8 @@ private fun VerifySearchForm(
 
 @Composable
 private fun VerifyTrustLabel(label: String) {
+    val colors = LocalVerifyColors.current
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -750,11 +842,11 @@ private fun VerifyTrustLabel(label: String) {
         Box(
             modifier = Modifier
                 .size(6.dp)
-                .background(VerifyAccent, CircleShape)
+                .background(colors.accent, CircleShape)
         )
         Text(
             text = label,
-            color = VerifyHint,
+            color = colors.hint,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.sp
@@ -789,7 +881,7 @@ private fun VerifyMedia(verification: PublicVerification) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Verification metadata loaded, but the storage object was not found for this local environment.",
-                    color = VerifyMuted,
+                    color = Color.White.copy(alpha = 0.72f),
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center
                 )
@@ -841,7 +933,8 @@ private data class VerifySearchFormHolder(
 
 @Composable
 private fun VerifyStatusBadge(verified: Boolean) {
-    val tint = if (verified) VerifyAccent else Color(0xFFEF4444)
+    val colors = LocalVerifyColors.current
+    val tint = if (verified) colors.accent else MaterialTheme.colorScheme.error
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -862,14 +955,16 @@ private fun VerifyStatusBadge(verified: Boolean) {
 
 @Composable
 private fun VerifyDetailRow(label: String, value: String) {
+    val colors = LocalVerifyColors.current
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, color = VerifySoftMuted, fontSize = 13.sp)
+        Text(text = label, color = colors.softMuted, fontSize = 13.sp)
         Text(
             text = value,
-            color = Color(0xFFD4D4D4),
+            color = colors.text,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.End
@@ -879,19 +974,21 @@ private fun VerifyDetailRow(label: String, value: String) {
 
 @Composable
 private fun VerifyBadgeRow(label: String, badgeText: String) {
+    val colors = LocalVerifyColors.current
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top
     ) {
-        Text(text = label, color = VerifySoftMuted, fontSize = 13.sp)
+        Text(text = label, color = colors.softMuted, fontSize = 13.sp)
         Text(
             text = "✅ $badgeText",
-            color = VerifyMuted,
+            color = colors.muted,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier
-                .background(VerifyCardBorder, RoundedCornerShape(6.dp))
+                .background(colors.cardBorder, RoundedCornerShape(6.dp))
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
@@ -899,11 +996,13 @@ private fun VerifyBadgeRow(label: String, badgeText: String) {
 
 @Composable
 private fun VerifyWarningCard(title: String, note: String) {
+    val colors = LocalVerifyColors.current
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF1A1708), RoundedCornerShape(10.dp))
-            .border(1.dp, Color(0x4FEAB308), RoundedCornerShape(10.dp))
+            .background(colors.warning.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+            .border(1.dp, colors.warning.copy(alpha = 0.31f), RoundedCornerShape(10.dp))
             .padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -911,14 +1010,14 @@ private fun VerifyWarningCard(title: String, note: String) {
         Column {
             Text(
                 text = title,
-                color = Color(0xFFEAB308),
+                color = colors.warning,
                 fontSize = 13.sp,
                 lineHeight = 18.sp
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = note,
-                color = VerifyMuted,
+                color = colors.muted,
                 fontSize = 11.sp,
                 lineHeight = 16.sp
             )
@@ -969,9 +1068,11 @@ private fun VerifyProofWatermark(wordCode: String, mediaWidthDp: androidx.compos
 
 @Composable
 private fun VerifyProofIcon(modifier: Modifier = Modifier) {
+    val colors = LocalVerifyColors.current
+
     androidx.compose.foundation.Canvas(modifier = modifier) {
         drawRoundRect(
-            color = VerifyAccent,
+            color = colors.accent,
             cornerRadius = CornerRadius(size.minDimension * 0.22f, size.minDimension * 0.22f)
         )
 
@@ -1030,13 +1131,14 @@ private fun VerifyLinkRow(
     color: Color,
     onClick: () -> Unit
 ) {
+    val colors = LocalVerifyColors.current
     val linkInteractionSource = remember { MutableInteractionSource() }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, color = VerifySoftMuted, fontSize = 13.sp)
+        Text(text = label, color = colors.softMuted, fontSize = 13.sp)
         Text(
             text = value,
             color = color,
