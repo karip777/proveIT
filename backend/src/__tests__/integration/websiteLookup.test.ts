@@ -49,15 +49,15 @@ describe('public markdown pages', () => {
     expect(res.text).toContain('# ProveIT Privacy Policy');
   });
 
-  it('content-negotiates markdown from canonical pages', async () => {
+  it('keeps canonical pages as HTML even when markdown is accepted', async () => {
     const res = await request(app)
       .get('/support')
       .set('Accept', 'text/markdown');
 
     expect(res.status).toBe(200);
-    expect(res.headers['content-type']).toContain('text/markdown');
-    expect(res.headers.vary).toContain('Accept');
-    expect(res.text).toContain('# ProveIT Support');
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.text).toContain('<title>Support — ProveIT</title>');
+    expect(res.text).toContain('href="https://proveit-app.com/support.md"');
   });
 
   it('keeps canonical pages as HTML for normal browser accepts', async () => {

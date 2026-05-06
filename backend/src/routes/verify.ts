@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { getDisplayUrl, getSignedUrl, getOriginalFilePath, fileExists } from '../lib/storage';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
-import { escapeMarkdown, prefersMarkdown, sendMarkdown } from '../lib/markdownResponses';
+import { escapeMarkdown, sendMarkdown } from '../lib/markdownResponses';
 import { isValidUuid } from '../lib/errors';
 import { blockchainService } from '../services/blockchain';
 import { deriveTrustTierFromChecks, toPublicTrustTier } from '../lib/trustTier';
@@ -313,17 +313,19 @@ verifyPageRouter.get('/_/missing-media', (_req, res) => {
 });
 
 verifyPageRouter.get('/:id.md', async (req, res) => {
-  await handleVerifyPageRequest(req, res, true);
+  await handleVerifyPageRequest(req, res, 'markdown');
 });
 
 verifyPageRouter.get('/:id', async (req, res) => {
-  res.vary('Accept');
-  await handleVerifyPageRequest(req, res, false);
+  await handleVerifyPageRequest(req, res, 'html');
 });
 
-async function handleVerifyPageRequest(req: Request, res: Response, forceMarkdown: boolean): Promise<void> {
+async function handleVerifyPageRequest(
+  req: Request,
+  res: Response,
+  format: 'html' | 'markdown',
+): Promise<void> {
   const captureId = req.params.id;
-  const renderMarkdown = forceMarkdown || prefersMarkdown(req);
 
   if (!isValidUuid(captureId)) {
     res.status(404).send(renderNotFoundPage());
@@ -453,7 +455,7 @@ async function handleVerifyPageRequest(req: Request, res: Response, forceMarkdow
       cspNonce: res.locals.cspNonce,
     };
 
-    if (renderMarkdown) {
+    if (format === 'markdown') {
       sendMarkdown(res, renderVerificationMarkdown(pageData));
       return;
     }
