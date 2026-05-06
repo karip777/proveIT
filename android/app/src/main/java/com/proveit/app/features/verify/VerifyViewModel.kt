@@ -28,7 +28,7 @@ class VerifyViewModel @Inject constructor(
     }
 
     fun resetToLookup() {
-        _state.update { it.copy(screen = VerifyScreenState.Lookup) }
+        _state.update { it.copy(query = "", screen = VerifyScreenState.Lookup) }
     }
 
     fun openReportDialog() {

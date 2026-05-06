@@ -5,6 +5,7 @@ struct VerifyView: View {
     @StateObject private var viewModel = VerifyViewModel()
     @Environment(\.openURL) private var openURL
     @Environment(\.screenLayout) private var screenLayout
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var appState: AppState
     @State private var reportTargetId: String?
     @FocusState private var isSearchFieldFocused: Bool
@@ -22,6 +23,12 @@ struct VerifyView: View {
     private var hintColor: Color { Theme.Colors.textTertiary }
     private var buttonTextColor: Color { Theme.Colors.onPrimary }
     private var textColor: Color { Theme.Colors.textPrimary }
+    private var pageSecondaryColor: Color { colorScheme == .light ? Theme.Colors.textPrimary : subtitleColor }
+    private var pageMutedColor: Color { colorScheme == .light ? Theme.Colors.textPrimary : mutedColor }
+    private var pageHintColor: Color { colorScheme == .light ? Theme.Colors.textPrimary : hintColor }
+    private var detailSecondaryColor: Color { colorScheme == .light ? Theme.Colors.textPrimary : subtitleColor }
+    private var detailMutedColor: Color { colorScheme == .light ? Theme.Colors.textPrimary : mutedColor }
+    private var detailHintColor: Color { colorScheme == .light ? Theme.Colors.textPrimary : hintColor }
     private var blueColor: Color { Theme.Colors.info }
     private var warningColor: Color { Theme.Colors.warning }
 
@@ -114,7 +121,7 @@ struct VerifyView: View {
 
                 Text(query)
                     .font(.system(size: 13, design: .monospaced))
-                    .foregroundStyle(subtitleColor)
+                    .foregroundStyle(pageSecondaryColor)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .background(fieldColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -131,7 +138,7 @@ struct VerifyView: View {
                         : "We couldn't find a verified capture matching your query. Make sure you're entering a valid three-word code, SHA-256 hash, or verification link."
                 )
                 .font(.system(size: 14))
-                .foregroundStyle(mutedColor)
+                .foregroundStyle(pageMutedColor)
                 .multilineTextAlignment(.center)
                 .lineSpacing(6)
                 .frame(maxWidth: 420)
@@ -168,7 +175,7 @@ struct VerifyView: View {
 
                         Text(verification.subtitleText)
                             .font(.system(size: 13))
-                            .foregroundStyle(mutedColor)
+                            .foregroundStyle(detailMutedColor)
                             .padding(.top, 4)
 
                         VStack(spacing: 10) {
@@ -207,7 +214,7 @@ struct VerifyView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("SHA-256: \(verification.fileHash)")
                                 .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(subtitleColor)
+                                .foregroundStyle(detailSecondaryColor)
                                 .lineSpacing(1)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -234,7 +241,7 @@ struct VerifyView: View {
                         } label: {
                             Text("🚩 Report this content")
                                 .font(.system(size: 12))
-                                .foregroundStyle(hintColor)
+                                .foregroundStyle(detailHintColor)
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 16)
                         }
@@ -258,11 +265,8 @@ struct VerifyView: View {
             viewModel.resetToLookup()
         } label: {
             Label("New search", systemImage: "chevron.left")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.Colors.primary)
-                .frame(minHeight: 36)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderedProminent)
     }
 
     private var shieldIcon: some View {
@@ -305,7 +309,7 @@ struct VerifyView: View {
     private var heroSubtitle: some View {
         Text("ProveIT uses cryptographic verification to prove photos and videos haven't been tampered with. Verify any capture instantly.")
             .font(.system(size: screenLayout.isCompactHeight ? 15 : 17))
-            .foregroundStyle(subtitleColor)
+            .foregroundStyle(pageSecondaryColor)
             .multilineTextAlignment(.center)
             .lineSpacing(6)
             .frame(maxWidth: 540)
@@ -314,7 +318,7 @@ struct VerifyView: View {
     private var hintText: some View {
         Text("Try: room-tooled-macro  |  room tooled macro  |  room,tooled,macro  |  a SHA-256 hash")
             .font(.system(size: 12))
-            .foregroundStyle(hintColor)
+            .foregroundStyle(pageHintColor)
             .multilineTextAlignment(.center)
             .lineSpacing(3)
     }
@@ -338,7 +342,7 @@ struct VerifyView: View {
                 TextField(
                     "",
                     text: $viewModel.query,
-                    prompt: Text(placeholder).foregroundStyle(hintColor)
+                    prompt: Text(placeholder).foregroundStyle(pageHintColor)
                 )
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
@@ -391,7 +395,7 @@ struct VerifyView: View {
             Text(text)
                 .font(.system(size: 11, weight: .semibold))
                 .tracking(1.2)
-                .foregroundStyle(hintColor)
+                .foregroundStyle(pageHintColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.95)
         }
@@ -463,7 +467,7 @@ struct VerifyView: View {
         HStack(alignment: .top) {
             Text(label)
                 .font(.system(size: 13))
-                .foregroundStyle(mutedColor)
+                .foregroundStyle(detailMutedColor)
 
             Spacer(minLength: 12)
 
@@ -478,13 +482,13 @@ struct VerifyView: View {
         HStack(alignment: .top) {
             Text(label)
                 .font(.system(size: 13))
-                .foregroundStyle(mutedColor)
+                .foregroundStyle(detailMutedColor)
 
             Spacer(minLength: 12)
 
             Text("✅ \(badgeText)")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(subtitleColor)
+                .foregroundStyle(detailSecondaryColor)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(cardBorderColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -539,7 +543,7 @@ struct VerifyView: View {
 
                 Text(note)
                     .font(.system(size: 11))
-                    .foregroundStyle(subtitleColor)
+                    .foregroundStyle(detailSecondaryColor)
                     .lineSpacing(3)
             }
         }
@@ -570,7 +574,7 @@ struct VerifyView: View {
 
             Text("This \(verification.isVideo ? "video" : "image") contains an embedded C2PA manifest verifiable by Adobe Content Authenticity tools.")
                 .font(.system(size: 11))
-                .foregroundStyle(hintColor)
+                .foregroundStyle(detailHintColor)
                 .lineSpacing(3)
         }
         .padding(14)
@@ -615,7 +619,7 @@ struct VerifyView: View {
 
                 Text("This capture's SHA-256 hash is permanently recorded on the Base blockchain, providing tamper-proof proof of existence.")
                     .font(.system(size: 11))
-                    .foregroundStyle(hintColor)
+                    .foregroundStyle(detailHintColor)
                     .lineSpacing(3)
             }
             .padding(14)
@@ -636,7 +640,7 @@ struct VerifyView: View {
 
                 Text("This capture is queued for on-chain registration. It will be recorded on the Base blockchain shortly.")
                     .font(.system(size: 11))
-                    .foregroundStyle(hintColor)
+                    .foregroundStyle(detailHintColor)
                     .lineSpacing(3)
             }
             .padding(14)
@@ -652,7 +656,7 @@ struct VerifyView: View {
         HStack(alignment: .top) {
             Text(label)
                 .font(.system(size: 13))
-                .foregroundStyle(mutedColor)
+                .foregroundStyle(detailMutedColor)
 
             Spacer(minLength: 12)
 

@@ -51,6 +51,7 @@ final class VerifyViewModel: ObservableObject {
     }
 
     func resetToLookup() {
+        query = ""
         screenState = .lookup
     }
 
