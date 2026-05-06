@@ -270,6 +270,30 @@ describe('GET /verify/:id', () => {
     expect(res.text).toContain('proveit-app.com');
   });
 
+  it('keeps the canonical verify URL as HTML even when markdown is accepted', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(mockCapture());
+
+    const res = await request(publicApp)
+      .get(`/verify/${VALID_UUID}`)
+      .set('Accept', 'text/markdown');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.text).toContain('Verified by ProveIT');
+    expect(res.text).toContain(`href="https://proveit-app.com/verify/${VALID_UUID}.md"`);
+  });
+
+  it('serves explicit markdown verify alternates', async () => {
+    prismaMock.capture.findUnique.mockResolvedValue(mockCapture());
+
+    const res = await request(publicApp).get(`/verify/${VALID_UUID}.md`);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/markdown');
+    expect(res.text).toContain(`- Public page: https://proveit-app.com/verify/${VALID_UUID}`);
+    expect(res.text).toContain('- SHA-256: a1b2c3d4e5f6');
+  });
+
   it('uses the verify media route for HEIC captures so browsers receive a renderable image', async () => {
     prismaMock.capture.findUnique.mockResolvedValue(
       mockCapture({

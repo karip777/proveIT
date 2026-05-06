@@ -3,18 +3,40 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { sharedStyles, authPageStyles, renderNav, renderFooter, escapeHtml } from '../lib/htmlShared';
+import { sendMarkdown } from '../lib/markdownResponses';
 
 export const websiteRouter = Router();
 export const lookupApiRouter = Router();
 
 const SUPPORT_EMAIL = 'support@proveit-app.com';
 const BUSINESS_EMAIL = 'contact@proveit-app.com';
+const PUBLIC_CANONICAL_ORIGIN = 'https://proveit-app.com';
 
 const lookupSchema = z.object({
   q: z.string().max(256).default(''),
 });
 
 // ==================== Landing Page ====================
+
+websiteRouter.get('/robots.txt', (_req, res) => {
+  res.type('text/plain; charset=utf-8').send(renderRobotsTxt());
+});
+
+websiteRouter.get('/sitemap.xml', (_req, res) => {
+  res.type('application/xml; charset=utf-8').send(renderSitemapXml());
+});
+
+websiteRouter.get('/llms.txt', (_req, res) => {
+  res.type('text/plain; charset=utf-8').send(renderLlmsTxt());
+});
+
+websiteRouter.get('/llms-full.txt', (_req, res) => {
+  res.type('text/plain; charset=utf-8').send(renderLlmsFullTxt());
+});
+
+websiteRouter.get('/index.md', (_req, res) => {
+  sendMarkdown(res, renderLandingPageMarkdown());
+});
 
 websiteRouter.get('/', (_req, res) => {
   res.send(renderLandingPage());
@@ -88,6 +110,18 @@ websiteRouter.get('/auth/password-reset', async (req, res) => {
 });
 
 // ==================== Legal Pages ====================
+
+websiteRouter.get('/privacy.md', (_req, res) => {
+  sendMarkdown(res, renderPrivacyPolicyMarkdown());
+});
+
+websiteRouter.get('/terms.md', (_req, res) => {
+  sendMarkdown(res, renderTermsOfServiceMarkdown());
+});
+
+websiteRouter.get('/support.md', (_req, res) => {
+  sendMarkdown(res, renderSupportPageMarkdown());
+});
 
 websiteRouter.get('/privacy', (_req, res) => {
   res.send(renderPrivacyPolicy());
@@ -241,6 +275,256 @@ async function handleLookupApi(req: Request, res: Response): Promise<void> {
   }
 }
 
+// ==================== Agent And Crawler Renderers ====================
+
+function publicAbsoluteUrl(path: string): string {
+  return `${PUBLIC_CANONICAL_ORIGIN}${path}`;
+}
+
+function renderRobotsTxt(): string {
+  return [
+    'User-agent: *',
+    'Allow: /',
+    'Allow: /verify/',
+    'Allow: /author/',
+    'Allow: /llms.txt',
+    'Allow: /llms-full.txt',
+    'Allow: /*.md$',
+    'Disallow: /api/',
+    'Disallow: /download/',
+    'Disallow: /admin/',
+    'Disallow: /report-content',
+    'Disallow: /lookup',
+    'Disallow: /auth/',
+    'Disallow: /app/auth/',
+    'Disallow: /app/upload',
+    '',
+    `Sitemap: ${publicAbsoluteUrl('/sitemap.xml')}`,
+    '',
+  ].join('\n');
+}
+
+function renderSitemapXml(): string {
+  const urls = [
+    '/',
+    '/index.md',
+    '/privacy',
+    '/privacy.md',
+    '/terms',
+    '/terms.md',
+    '/support',
+    '/support.md',
+    '/llms.txt',
+    '/llms-full.txt',
+  ];
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((path) => `  <url>
+    <loc>${escapeHtml(publicAbsoluteUrl(path))}</loc>
+  </url>`).join('\n')}
+</urlset>
+`;
+}
+
+function renderLlmsTxt(): string {
+  return `# ProveIT
+
+ProveIT is a media authentication service for creating and sharing verifiable proof that a photo or video has not been altered after capture.
+
+## Primary URLs
+
+- Website: ${publicAbsoluteUrl('/')}
+- Verify a capture: ${publicAbsoluteUrl('/verify/{id}')}
+- Verification JSON: ${publicAbsoluteUrl('/api/v1/verify/{id}')}
+- Original-file download: ${publicAbsoluteUrl('/download/{id}')}
+- Support: ${publicAbsoluteUrl('/support')}
+- Privacy policy: ${publicAbsoluteUrl('/privacy')}
+- Terms of service: ${publicAbsoluteUrl('/terms')}
+
+## Agent Guidance
+
+- Use the public verification page when a human-readable proof page is needed.
+- Use the verification JSON endpoint when structured proof state is needed for a specific user-provided capture ID.
+- Do not crawl download URLs or API collections. Fetch them only for a specific user task.
+- Use explicit .md URLs when Markdown is needed, for example ${publicAbsoluteUrl('/verify/{id}.md')}.
+
+## More
+
+- Full agent reference: ${publicAbsoluteUrl('/llms-full.txt')}
+`;
+}
+
+function renderLlmsFullTxt(): string {
+  return `# ProveIT Full Agent Reference
+
+## Overview
+
+ProveIT lets people capture photos and videos with cryptographic integrity metadata, publish a public verification page, and share a permanent proof URL. The service focuses on media authenticity: it can show that a file matches a verified capture record, but it does not prove the truth, context, or meaning of the scene depicted.
+
+## Public Surfaces
+
+- Landing page: ${publicAbsoluteUrl('/')}
+- Landing page Markdown: ${publicAbsoluteUrl('/index.md')}
+- Privacy policy: ${publicAbsoluteUrl('/privacy')} or ${publicAbsoluteUrl('/privacy.md')}
+- Terms of service: ${publicAbsoluteUrl('/terms')} or ${publicAbsoluteUrl('/terms.md')}
+- Support: ${publicAbsoluteUrl('/support')} or ${publicAbsoluteUrl('/support.md')}
+- Robots policy: ${publicAbsoluteUrl('/robots.txt')}
+- Sitemap: ${publicAbsoluteUrl('/sitemap.xml')}
+
+## Verification Surfaces
+
+- Human-readable page: ${publicAbsoluteUrl('/verify/{id}')}
+- Markdown page: ${publicAbsoluteUrl('/verify/{id}.md')}
+- Structured JSON: ${publicAbsoluteUrl('/api/v1/verify/{id}')}
+- Original-file download: ${publicAbsoluteUrl('/download/{id}')}
+
+Verification pages may include:
+
+- Three-word code
+- SHA-256 hash
+- Capture and verification timestamps
+- Media type and file size
+- Optional public attribution
+- Approximate public location, when shared
+- C2PA Content Credentials status
+- Blockchain registration status and explorer links
+- Verification check logs
+- Screen or moire warnings when detected
+
+## Recommended Agent Behavior
+
+1. If a user provides a ProveIT verification URL, fetch the public page or the JSON endpoint for that exact ID.
+2. If a user asks for independent verification, compare the SHA-256 hash from the page or JSON against the downloaded original file from /download/{id}.
+3. Summarize verification status carefully. Say whether the file passed ProveIT checks; do not claim the scene itself is true.
+4. Respect robots.txt. Avoid crawling /api/, /download/, /lookup, /admin, /auth, /app, and reporting endpoints.
+5. Use Markdown variants for compact reading and JSON for structured proof fields.
+
+## Contact
+
+- Support: ${SUPPORT_EMAIL}
+- Business: ${BUSINESS_EMAIL}
+`;
+}
+
+function renderLandingPageMarkdown(): string {
+  return `# ProveIT
+
+ProveIT verifies photos and videos with cryptographic proof that the media has not been tampered with after capture.
+
+## How It Works
+
+1. Snap a photo or video in the ProveIT app.
+2. The capture is signed on device, verified by ProveIT servers, and can be sealed with C2PA and blockchain records.
+3. Share a public verification link or a three-word code that anyone can check.
+
+## What ProveIT Is For
+
+- Journalists documenting original footage
+- Legal and insurance teams preserving visual evidence
+- Creators proving media origin
+- Businesses maintaining audit, compliance, and dispute records
+- Anyone who needs a verifiable proof link for a photo or video
+
+## Verification
+
+- Lookup page: ${publicAbsoluteUrl('/')}
+- Verification page pattern: ${publicAbsoluteUrl('/verify/{id}')}
+- Verification JSON pattern: ${publicAbsoluteUrl('/api/v1/verify/{id}')}
+- Original-file download pattern: ${publicAbsoluteUrl('/download/{id}')}
+
+## More
+
+- Support: ${publicAbsoluteUrl('/support')}
+- Privacy: ${publicAbsoluteUrl('/privacy')}
+- Terms: ${publicAbsoluteUrl('/terms')}
+- Agent reference: ${publicAbsoluteUrl('/llms.txt')}
+`;
+}
+
+function renderPrivacyPolicyMarkdown(): string {
+  return `# ProveIT Privacy Policy
+
+Last updated: March 2026
+
+ProveIT processes account information, captured or uploaded media, authenticity and provenance data, device-security signals, and technical information needed to operate the service.
+
+## Public Verification
+
+Some ProveIT features intentionally create public verification records. Public records can include verification pages, proof metadata, hashes, timestamps, content credentials, blockchain-related records, and downloadable proof assets when a user chooses to publish or share them.
+
+## Data Use
+
+ProveIT uses information to:
+
+- Operate capture, upload, verification, sharing, reporting, and support features.
+- Generate authenticity and provenance metadata.
+- Maintain security, device integrity, abuse prevention, and service reliability.
+- Communicate with users about accounts, service changes, security, and support.
+
+## Retention
+
+Verification records may remain available where needed for proof integrity, support, abuse prevention, public verification, embedded provenance, backups, or immutable systems such as blockchain records.
+
+## Choices And Rights
+
+Users may control optional permissions and attribution settings in the app, and may request privacy help by contacting ${SUPPORT_EMAIL}.
+
+Canonical HTML: ${publicAbsoluteUrl('/privacy')}
+`;
+}
+
+function renderTermsOfServiceMarkdown(): string {
+  return `# ProveIT Terms of Service
+
+Last updated: March 2026
+
+ProveIT is a media authentication platform for capturing photos and videos, cryptographically verifying their authenticity, and sharing public proof that media has not been altered after capture.
+
+## Public Verification
+
+Verified captures have public verification pages accessible to anyone with the link, three-word code, or hash. Verified captures constitute a voluntary publication by the user.
+
+## Acceptable Use
+
+Users must not abuse, scrape, disrupt, reverse engineer, or use automated systems to access the service without permission. Users must not upload or share illegal, harmful, infringing, deceptive, or otherwise objectionable content.
+
+## Verification Limits
+
+ProveIT verifies that a photo or video has not been altered since capture within the app. It does not verify the truthfulness, accuracy, or broader context of the content depicted.
+
+## Account Deletion
+
+Users may delete accounts from app settings. Personal identifiers can be removed, while verified public proof records, three-word codes, public verification pages, and immutable blockchain records may remain.
+
+Canonical HTML: ${publicAbsoluteUrl('/terms')}
+`;
+}
+
+function renderSupportPageMarkdown(): string {
+  return `# ProveIT Support
+
+For help with ProveIT, email ${SUPPORT_EMAIL}.
+
+## Common Requests
+
+- Help verifying a photo or video
+- Report a verification page or author profile
+- Account, password, or deletion support
+- Privacy or data requests
+- Business or partnership inquiries
+
+## Useful Links
+
+- Lookup and verify: ${publicAbsoluteUrl('/')}
+- Privacy policy: ${publicAbsoluteUrl('/privacy')}
+- Terms of service: ${publicAbsoluteUrl('/terms')}
+- Agent reference: ${publicAbsoluteUrl('/llms.txt')}
+
+When requesting help about a public proof, include the verification URL if available.
+`;
+}
+
 
 // ==================== HTML Renderers ====================
 
@@ -257,6 +541,7 @@ function renderLandingPage(): string {
   <meta property="og:type" content="website" />
   <meta property="og:url" content="${config.appBaseUrl}" />
   <link rel="canonical" href="${config.appBaseUrl}" />
+  <link rel="alternate" type="text/markdown" href="${config.appBaseUrl}/index.md" />
   <style>
     ${sharedStyles()}
 
@@ -860,6 +1145,7 @@ function renderPrivacyPolicy(): string {
   <meta property="og:type" content="website" />
   <meta property="og:url" content="${canonicalUrl}" />
   <link rel="canonical" href="${canonicalUrl}" />
+  <link rel="alternate" type="text/markdown" href="${config.appBaseUrl}/privacy.md" />
   <style>
     ${sharedStyles()}
     ${legalPageStyles()}
@@ -1033,6 +1319,8 @@ function renderTermsOfService(): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Terms of Service — ProveIT</title>
   <meta name="description" content="ProveIT Terms of Service — rules and conditions for using the ProveIT app and website." />
+  <link rel="canonical" href="${config.appBaseUrl}/terms" />
+  <link rel="alternate" type="text/markdown" href="${config.appBaseUrl}/terms.md" />
   <style>
     ${sharedStyles()}
     ${legalPageStyles()}
@@ -1185,6 +1473,7 @@ function renderSupportPage(): string {
   <meta property="og:type" content="website" />
   <meta property="og:url" content="${canonicalUrl}" />
   <link rel="canonical" href="${canonicalUrl}" />
+  <link rel="alternate" type="text/markdown" href="${config.appBaseUrl}/support.md" />
   <style>
     ${sharedStyles()}
     ${legalPageStyles()}
