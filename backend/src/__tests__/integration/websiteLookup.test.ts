@@ -8,6 +8,69 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
+describe('public agent and crawler documents', () => {
+  it('serves llms.txt with canonical verification guidance', async () => {
+    const res = await request(app).get('/llms.txt');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/plain');
+    expect(res.text).toContain('# ProveIT');
+    expect(res.text).toContain('/api/v1/verify/{id}');
+    expect(res.text).toContain('/llms-full.txt');
+  });
+
+  it('serves robots.txt with crawl policy and sitemap location', async () => {
+    const res = await request(app).get('/robots.txt');
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('Allow: /verify/');
+    expect(res.text).toContain('Disallow: /api/');
+    expect(res.text).toContain('Disallow: /download/');
+    expect(res.text).toContain('Sitemap: https://proveit-app.com/sitemap.xml');
+  });
+
+  it('serves a sitemap for public static and markdown pages', async () => {
+    const res = await request(app).get('/sitemap.xml');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('application/xml');
+    expect(res.text).toContain('<loc>https://proveit-app.com/</loc>');
+    expect(res.text).toContain('<loc>https://proveit-app.com/privacy.md</loc>');
+    expect(res.text).toContain('<loc>https://proveit-app.com/llms.txt</loc>');
+  });
+});
+
+describe('public markdown pages', () => {
+  it('serves explicit markdown alternates for public pages', async () => {
+    const res = await request(app).get('/privacy.md');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/markdown');
+    expect(res.text).toContain('# ProveIT Privacy Policy');
+  });
+
+  it('content-negotiates markdown from canonical pages', async () => {
+    const res = await request(app)
+      .get('/support')
+      .set('Accept', 'text/markdown');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/markdown');
+    expect(res.headers.vary).toContain('Accept');
+    expect(res.text).toContain('# ProveIT Support');
+  });
+
+  it('keeps canonical pages as HTML for normal browser accepts', async () => {
+    const res = await request(app)
+      .get('/')
+      .set('Accept', 'text/html');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.text).toContain('<link rel="alternate" type="text/markdown"');
+  });
+});
+
 describe('GET /lookup', () => {
   it('looks up three-word codes against VERIFIED captures only', async () => {
     prismaMock.capture.findFirst.mockResolvedValue({
