@@ -1,11 +1,12 @@
 import { Router } from 'express';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { getDisplayUrl, getSignedUrl, getOriginalFilePath, fileExists } from '../lib/storage';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatFileSize, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
+import { escapeMarkdown, prefersMarkdown, sendMarkdown } from '../lib/markdownResponses';
 import { isValidUuid } from '../lib/errors';
 import { blockchainService } from '../services/blockchain';
 import { deriveTrustTierFromChecks, toPublicTrustTier } from '../lib/trustTier';
@@ -311,15 +312,27 @@ verifyPageRouter.get('/_/missing-media', (_req, res) => {
   res.send(verifyMediaPlaceholderSvg);
 });
 
+verifyPageRouter.get('/:id.md', async (req, res) => {
+  await handleVerifyPageRequest(req, res, true);
+});
+
 verifyPageRouter.get('/:id', async (req, res) => {
-  if (!isValidUuid(req.params.id)) {
+  res.vary('Accept');
+  await handleVerifyPageRequest(req, res, false);
+});
+
+async function handleVerifyPageRequest(req: Request, res: Response, forceMarkdown: boolean): Promise<void> {
+  const captureId = req.params.id;
+  const renderMarkdown = forceMarkdown || prefersMarkdown(req);
+
+  if (!isValidUuid(captureId)) {
     res.status(404).send(renderNotFoundPage());
     return;
   }
 
   try {
     const capture = await prisma.capture.findUnique({
-      where: { id: req.params.id },
+      where: { id: captureId },
       select: {
         id: true,
         fileHash: true,
@@ -400,7 +413,7 @@ verifyPageRouter.get('/:id', async (req, res) => {
       ? 'https://basescan.org'
       : 'https://sepolia.basescan.org';
 
-    res.send(renderVerificationPage({
+    const pageData: VerificationPageData = {
       id: capture.id,
       wordCode: capture.wordCode,
       fileHash: capture.fileHash,
@@ -438,12 +451,19 @@ verifyPageRouter.get('/:id', async (req, res) => {
         network: blockchainNetwork,
       } : undefined,
       cspNonce: res.locals.cspNonce,
-    }));
+    };
+
+    if (renderMarkdown) {
+      sendMarkdown(res, renderVerificationMarkdown(pageData));
+      return;
+    }
+
+    res.send(renderVerificationPage(pageData));
   } catch (error) {
     console.error('Verify page error:', error);
     res.status(500).send(renderErrorPage());
   }
-});
+}
 
 // ==================== JSON Verification API ====================
 // Mounted at /api/v1/verify/:id
@@ -656,6 +676,102 @@ interface VerificationPageData {
   cspNonce?: string;
 }
 
+function renderVerificationMarkdown(data: VerificationPageData): string {
+  const mediaType = data.isVideo ? 'Video' : 'Photo';
+  const statusText = data.isVerified ? 'Verified' : 'Not verified';
+  const subtitleText = data.isVerified
+    ? `Cryptographically verified ${mediaType.toLowerCase()}`
+    : `${mediaType} failed verification checks`;
+  const canonicalUrl = `${config.appBaseUrl}/verify/${data.id}`;
+  const jsonUrl = `${config.appBaseUrl}/api/v1/verify/${data.id}`;
+  const downloadUrl = `${config.appBaseUrl}/download/${data.id}`;
+  const lines = [
+    `# ProveIT Verification: ${escapeMarkdown(data.wordCode)}`,
+    '',
+    `Status: ${statusText}`,
+    '',
+    subtitleText,
+    '',
+    '## Canonical URLs',
+    '',
+    `- Public page: ${canonicalUrl}`,
+    `- Markdown page: ${canonicalUrl}.md`,
+    `- Verification JSON: ${jsonUrl}`,
+    ...(data.isVerified ? [`- Original-file download: ${downloadUrl}`] : []),
+    '',
+    '## Capture',
+    '',
+    `- ID: ${data.id}`,
+    `- Three-word code: ${escapeMarkdown(data.wordCode)}`,
+    `- SHA-256: ${data.fileHash}`,
+    `- Type: ${mediaType}`,
+    `- Size: ${formatFileSize(data.fileSize)}`,
+    `- Captured: ${formatDate(data.capturedAt)}`,
+    `- Verified: ${formatDate(data.uploadedAt)}`,
+    ...(data.capturedBy ? [`- Captured by: ${escapeMarkdown(data.capturedBy)}`] : []),
+    ...(data.latitude !== null && data.longitude !== null ? [`- Approximate location: ${data.latitude.toFixed(2)}, ${data.longitude.toFixed(2)}`] : []),
+    '',
+  ];
+
+  if (data.screenDetected || data.moireDetected) {
+    lines.push('## Media Warning', '');
+    if (data.screenDetected) {
+      lines.push(`- Screen detected: this may be a ${data.isVideo ? 'recording' : 'photo'} of a display.`);
+    } else if (data.moireDetected) {
+      lines.push(`- Moire pattern detected: this may be a ${data.isVideo ? 'recording' : 'photo'} of a screen.`);
+    }
+    lines.push('');
+  }
+
+  if (data.depthCapability && !data.screenDetected) {
+    lines.push('## Scene Analysis', '', `- Natural scene depth: ${escapeMarkdown(data.depthCapability)}`, '');
+  }
+
+  if (data.c2pa?.enabled) {
+    lines.push(
+      '## Content Credentials (C2PA)',
+      '',
+      `- Signed by: ${escapeMarkdown(data.c2pa.claimGenerator || 'ProveIT')}`,
+      `- Certificate: ${escapeMarkdown(data.c2pa.certIssuer || 'Self-signed (dev)')}`,
+      ...(data.c2pa.timestamp ? [`- Signed at: ${formatDate(data.c2pa.timestamp)}`] : []),
+      '- This media contains an embedded C2PA manifest verifiable by compatible Content Authenticity tools.',
+      '',
+    );
+  }
+
+  if (data.blockchain?.txHash) {
+    lines.push(
+      '## On-Chain Proof',
+      '',
+      `- Transaction: ${data.blockchain.txHash}`,
+      ...(data.blockchain.explorerUrl ? [`- Explorer: ${data.blockchain.explorerUrl}`] : []),
+      ...(data.blockchain.blockNumber ? [`- Block: ${data.blockchain.blockNumber}`] : []),
+      `- Network: ${data.blockchain.network === 'base-mainnet' ? 'Base (Mainnet)' : 'Base Sepolia (Testnet)'}`,
+      ...(data.blockchain.timestamp ? [`- Registered: ${formatDate(data.blockchain.timestamp)}`] : []),
+      '',
+    );
+  } else if (data.blockchain?.status === 'pending') {
+    lines.push('## On-Chain Proof', '', '- Blockchain registration is pending.', `- Network: ${data.blockchain.network}`, '');
+  }
+
+  if (data.checks.length > 0) {
+    lines.push('## Verification Checks', '');
+    data.checks.forEach((check) => {
+      lines.push(`- ${escapeMarkdown(check.checkName)}: ${check.passed ? 'passed' : 'failed'} (${formatDate(check.checkedAt)})`);
+    });
+    lines.push('');
+  }
+
+  lines.push(
+    '## Interpretation',
+    '',
+    'ProveIT verification indicates whether the media matches a verified capture record and related integrity checks. It does not prove the truthfulness, accuracy, or broader context of the scene depicted.',
+    '',
+  );
+
+  return `${lines.join('\n')}\n`;
+}
+
 function renderVerificationPage(data: VerificationPageData): string {
   const statusColor = data.isVerified ? 'var(--brand)' : '#ef4444';
   const statusBackground = data.isVerified ? 'var(--brand-soft)' : '#ef444420';
@@ -697,6 +813,8 @@ function renderVerificationPage(data: VerificationPageData): string {
   <meta name="twitter:title" content="${escapeHtml(socialTitle)}" />
   <meta name="twitter:description" content="${escapeHtml(twitterDescription)}" />
   <meta name="twitter:image" content="${escapeHtml(data.fileUrl)}" />
+  <link rel="canonical" href="${config.appBaseUrl}/verify/${data.id}" />
+  <link rel="alternate" type="text/markdown" href="${config.appBaseUrl}/verify/${data.id}.md" />
   <style>
     ${sharedStyles()}
     .verify-container {
