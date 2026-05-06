@@ -10,6 +10,7 @@ export const lookupApiRouter = Router();
 
 const SUPPORT_EMAIL = 'support@proveit-app.com';
 const BUSINESS_EMAIL = 'contact@proveit-app.com';
+const PUBLIC_CANONICAL_ORIGIN = 'https://proveit-app.com';
 
 const lookupSchema = z.object({
   q: z.string().max(256).default(''),
@@ -276,8 +277,8 @@ async function handleLookupApi(req: Request, res: Response): Promise<void> {
 
 // ==================== Agent And Crawler Renderers ====================
 
-function absoluteUrl(path: string): string {
-  return `${config.appBaseUrl}${path}`;
+function publicAbsoluteUrl(path: string): string {
+  return `${PUBLIC_CANONICAL_ORIGIN}${path}`;
 }
 
 function renderRobotsTxt(): string {
@@ -298,7 +299,7 @@ function renderRobotsTxt(): string {
     'Disallow: /app/auth/',
     'Disallow: /app/upload',
     '',
-    `Sitemap: ${absoluteUrl('/sitemap.xml')}`,
+    `Sitemap: ${publicAbsoluteUrl('/sitemap.xml')}`,
     '',
   ].join('\n');
 }
@@ -320,7 +321,7 @@ function renderSitemapXml(): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((path) => `  <url>
-    <loc>${escapeHtml(absoluteUrl(path))}</loc>
+    <loc>${escapeHtml(publicAbsoluteUrl(path))}</loc>
   </url>`).join('\n')}
 </urlset>
 `;
@@ -333,24 +334,24 @@ ProveIT is a media authentication service for creating and sharing verifiable pr
 
 ## Primary URLs
 
-- Website: ${absoluteUrl('/')}
-- Verify a capture: ${absoluteUrl('/verify/{id}')}
-- Verification JSON: ${absoluteUrl('/api/v1/verify/{id}')}
-- Original-file download: ${absoluteUrl('/download/{id}')}
-- Support: ${absoluteUrl('/support')}
-- Privacy policy: ${absoluteUrl('/privacy')}
-- Terms of service: ${absoluteUrl('/terms')}
+- Website: ${publicAbsoluteUrl('/')}
+- Verify a capture: ${publicAbsoluteUrl('/verify/{id}')}
+- Verification JSON: ${publicAbsoluteUrl('/api/v1/verify/{id}')}
+- Original-file download: ${publicAbsoluteUrl('/download/{id}')}
+- Support: ${publicAbsoluteUrl('/support')}
+- Privacy policy: ${publicAbsoluteUrl('/privacy')}
+- Terms of service: ${publicAbsoluteUrl('/terms')}
 
 ## Agent Guidance
 
 - Use the public verification page when a human-readable proof page is needed.
 - Use the verification JSON endpoint when structured proof state is needed for a specific user-provided capture ID.
 - Do not crawl download URLs or API collections. Fetch them only for a specific user task.
-- Use explicit .md URLs when Markdown is needed, for example ${absoluteUrl('/verify/{id}.md')}.
+- Use explicit .md URLs when Markdown is needed, for example ${publicAbsoluteUrl('/verify/{id}.md')}.
 
 ## More
 
-- Full agent reference: ${absoluteUrl('/llms-full.txt')}
+- Full agent reference: ${publicAbsoluteUrl('/llms-full.txt')}
 `;
 }
 
@@ -363,20 +364,20 @@ ProveIT lets people capture photos and videos with cryptographic integrity metad
 
 ## Public Surfaces
 
-- Landing page: ${absoluteUrl('/')}
-- Landing page Markdown: ${absoluteUrl('/index.md')}
-- Privacy policy: ${absoluteUrl('/privacy')} or ${absoluteUrl('/privacy.md')}
-- Terms of service: ${absoluteUrl('/terms')} or ${absoluteUrl('/terms.md')}
-- Support: ${absoluteUrl('/support')} or ${absoluteUrl('/support.md')}
-- Robots policy: ${absoluteUrl('/robots.txt')}
-- Sitemap: ${absoluteUrl('/sitemap.xml')}
+- Landing page: ${publicAbsoluteUrl('/')}
+- Landing page Markdown: ${publicAbsoluteUrl('/index.md')}
+- Privacy policy: ${publicAbsoluteUrl('/privacy')} or ${publicAbsoluteUrl('/privacy.md')}
+- Terms of service: ${publicAbsoluteUrl('/terms')} or ${publicAbsoluteUrl('/terms.md')}
+- Support: ${publicAbsoluteUrl('/support')} or ${publicAbsoluteUrl('/support.md')}
+- Robots policy: ${publicAbsoluteUrl('/robots.txt')}
+- Sitemap: ${publicAbsoluteUrl('/sitemap.xml')}
 
 ## Verification Surfaces
 
-- Human-readable page: ${absoluteUrl('/verify/{id}')}
-- Markdown page: ${absoluteUrl('/verify/{id}.md')}
-- Structured JSON: ${absoluteUrl('/api/v1/verify/{id}')}
-- Original-file download: ${absoluteUrl('/download/{id}')}
+- Human-readable page: ${publicAbsoluteUrl('/verify/{id}')}
+- Markdown page: ${publicAbsoluteUrl('/verify/{id}.md')}
+- Structured JSON: ${publicAbsoluteUrl('/api/v1/verify/{id}')}
+- Original-file download: ${publicAbsoluteUrl('/download/{id}')}
 
 Verification pages may include:
 
@@ -427,17 +428,17 @@ ProveIT verifies photos and videos with cryptographic proof that the media has n
 
 ## Verification
 
-- Lookup page: ${absoluteUrl('/')}
-- Verification page pattern: ${absoluteUrl('/verify/{id}')}
-- Verification JSON pattern: ${absoluteUrl('/api/v1/verify/{id}')}
-- Original-file download pattern: ${absoluteUrl('/download/{id}')}
+- Lookup page: ${publicAbsoluteUrl('/')}
+- Verification page pattern: ${publicAbsoluteUrl('/verify/{id}')}
+- Verification JSON pattern: ${publicAbsoluteUrl('/api/v1/verify/{id}')}
+- Original-file download pattern: ${publicAbsoluteUrl('/download/{id}')}
 
 ## More
 
-- Support: ${absoluteUrl('/support')}
-- Privacy: ${absoluteUrl('/privacy')}
-- Terms: ${absoluteUrl('/terms')}
-- Agent reference: ${absoluteUrl('/llms.txt')}
+- Support: ${publicAbsoluteUrl('/support')}
+- Privacy: ${publicAbsoluteUrl('/privacy')}
+- Terms: ${publicAbsoluteUrl('/terms')}
+- Agent reference: ${publicAbsoluteUrl('/llms.txt')}
 `;
 }
 
@@ -469,7 +470,7 @@ Verification records may remain available where needed for proof integrity, supp
 
 Users may control optional permissions and attribution settings in the app, and may request privacy help by contacting ${SUPPORT_EMAIL}.
 
-Canonical HTML: ${absoluteUrl('/privacy')}
+Canonical HTML: ${publicAbsoluteUrl('/privacy')}
 `;
 }
 
@@ -496,7 +497,7 @@ ProveIT verifies that a photo or video has not been altered since capture within
 
 Users may delete accounts from app settings. Personal identifiers can be removed, while verified public proof records, three-word codes, public verification pages, and immutable blockchain records may remain.
 
-Canonical HTML: ${absoluteUrl('/terms')}
+Canonical HTML: ${publicAbsoluteUrl('/terms')}
 `;
 }
 
@@ -515,10 +516,10 @@ For help with ProveIT, email ${SUPPORT_EMAIL}.
 
 ## Useful Links
 
-- Lookup and verify: ${absoluteUrl('/')}
-- Privacy policy: ${absoluteUrl('/privacy')}
-- Terms of service: ${absoluteUrl('/terms')}
-- Agent reference: ${absoluteUrl('/llms.txt')}
+- Lookup and verify: ${publicAbsoluteUrl('/')}
+- Privacy policy: ${publicAbsoluteUrl('/privacy')}
+- Terms of service: ${publicAbsoluteUrl('/terms')}
+- Agent reference: ${publicAbsoluteUrl('/llms.txt')}
 
 When requesting help about a public proof, include the verification URL if available.
 `;
