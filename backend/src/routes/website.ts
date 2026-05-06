@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { sharedStyles, authPageStyles, renderNav, renderFooter, escapeHtml } from '../lib/htmlShared';
-import { prefersMarkdown, sendMarkdown } from '../lib/markdownResponses';
+import { sendMarkdown } from '../lib/markdownResponses';
 
 export const websiteRouter = Router();
 export const lookupApiRouter = Router();
@@ -37,13 +37,7 @@ websiteRouter.get('/index.md', (_req, res) => {
   sendMarkdown(res, renderLandingPageMarkdown());
 });
 
-websiteRouter.get('/', (req, res) => {
-  res.vary('Accept');
-  if (prefersMarkdown(req)) {
-    sendMarkdown(res, renderLandingPageMarkdown());
-    return;
-  }
-
+websiteRouter.get('/', (_req, res) => {
   res.send(renderLandingPage());
 });
 
@@ -128,33 +122,15 @@ websiteRouter.get('/support.md', (_req, res) => {
   sendMarkdown(res, renderSupportPageMarkdown());
 });
 
-websiteRouter.get('/privacy', (req, res) => {
-  res.vary('Accept');
-  if (prefersMarkdown(req)) {
-    sendMarkdown(res, renderPrivacyPolicyMarkdown());
-    return;
-  }
-
+websiteRouter.get('/privacy', (_req, res) => {
   res.send(renderPrivacyPolicy());
 });
 
-websiteRouter.get('/terms', (req, res) => {
-  res.vary('Accept');
-  if (prefersMarkdown(req)) {
-    sendMarkdown(res, renderTermsOfServiceMarkdown());
-    return;
-  }
-
+websiteRouter.get('/terms', (_req, res) => {
   res.send(renderTermsOfService());
 });
 
-websiteRouter.get('/support', (req, res) => {
-  res.vary('Accept');
-  if (prefersMarkdown(req)) {
-    sendMarkdown(res, renderSupportPageMarkdown());
-    return;
-  }
-
+websiteRouter.get('/support', (_req, res) => {
   res.send(renderSupportPage());
 });
 
@@ -370,7 +346,7 @@ ProveIT is a media authentication service for creating and sharing verifiable pr
 - Use the public verification page when a human-readable proof page is needed.
 - Use the verification JSON endpoint when structured proof state is needed for a specific user-provided capture ID.
 - Do not crawl download URLs or API collections. Fetch them only for a specific user task.
-- Public verification pages can also be requested as Markdown with Accept: text/markdown, or by appending .md to the verification URL.
+- Use explicit .md URLs when Markdown is needed, for example ${absoluteUrl('/verify/{id}.md')}.
 
 ## More
 
@@ -399,7 +375,6 @@ ProveIT lets people capture photos and videos with cryptographic integrity metad
 
 - Human-readable page: ${absoluteUrl('/verify/{id}')}
 - Markdown page: ${absoluteUrl('/verify/{id}.md')}
-- Content-negotiated Markdown: request ${absoluteUrl('/verify/{id}')} with Accept: text/markdown.
 - Structured JSON: ${absoluteUrl('/api/v1/verify/{id}')}
 - Original-file download: ${absoluteUrl('/download/{id}')}
 

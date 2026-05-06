@@ -270,7 +270,7 @@ describe('GET /verify/:id', () => {
     expect(res.text).toContain('proveit-app.com');
   });
 
-  it('serves markdown when requested from the canonical verify URL', async () => {
+  it('keeps the canonical verify URL as HTML even when markdown is accepted', async () => {
     prismaMock.capture.findUnique.mockResolvedValue(mockCapture());
 
     const res = await request(publicApp)
@@ -278,10 +278,9 @@ describe('GET /verify/:id', () => {
       .set('Accept', 'text/markdown');
 
     expect(res.status).toBe(200);
-    expect(res.headers['content-type']).toContain('text/markdown');
-    expect(res.headers.vary).toContain('Accept');
-    expect(res.text).toContain('# ProveIT Verification: stored');
-    expect(res.text).toContain(`- Verification JSON: https://proveit-app.com/api/v1/verify/${VALID_UUID}`);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.text).toContain('Verified by ProveIT');
+    expect(res.text).toContain(`href="https://proveit-app.com/verify/${VALID_UUID}.md"`);
   });
 
   it('serves explicit markdown verify alternates', async () => {
