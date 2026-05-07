@@ -16,6 +16,7 @@ describe('GET /api/v1/verify/:id public contract fixture', () => {
       id: primaryFixture.id,
       fileHash: primaryFixture.file_hash,
       wordCode: primaryFixture.word_code,
+      wordCodeVersion: 1,
       filePath: 'captures/fixture.jpg',
       fileSize: primaryFixture.file_size,
       mimeType: primaryFixture.mime_type,
@@ -53,11 +54,12 @@ describe('GET /api/v1/verify/:id public contract fixture', () => {
     const res = await request(app).get(`/api/v1/verify/${primaryFixture.id}`);
 
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body).sort()).toEqual(Object.keys(primaryFixture).sort());
+    expect(Object.keys(res.body).sort()).toEqual([...Object.keys(primaryFixture), 'word_code_version'].sort());
     expect(Object.keys(res.body.c2pa).sort()).toEqual(Object.keys(primaryFixture.c2pa).sort());
     expect(Object.keys(res.body.blockchain).sort()).toEqual(Object.keys(primaryFixture.blockchain).sort());
     expect(Object.keys(res.body.trust).sort()).toEqual(Object.keys(primaryFixture.trust).sort());
     expect(res.body.word_code).toBe(primaryFixture.word_code);
+    expect(res.body.word_code_version).toBe(1);
     expect(res.body.file_hash).toBe(primaryFixture.file_hash);
     expect(res.body.verification_checks.map((check: { check: string }) => check.check)).toEqual(
       primaryFixture.verification_checks.map((check) => check.check),

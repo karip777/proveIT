@@ -194,6 +194,8 @@ interface CaptureRecord {
   signatureAlgorithm?: string | null;
   device?: { deviceName: string | null } | null;
   perceptualHash?: string | null;
+  wordCode?: string | null;
+  wordCodeVersion?: number | null;
   blockchainEnabled?: boolean;
   blockchainStatus?: string;
   blockchainTxHash?: string | null;
@@ -227,6 +229,8 @@ async function formatCapture(capture: CaptureRecord, displayUrl?: string) {
     device_id: capture.deviceId,
     device_name: capture.device?.deviceName || null,
     perceptual_hash: capture.perceptualHash || null,
+    word_code: capture.wordCode || null,
+    word_code_version: capture.wordCodeVersion || null,
     trust: toPublicTrustTier(trustTier),
   };
 
@@ -799,7 +803,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     // Generate a collision-resistant three-word code
     const wordCode = await uniqueThreeWordCode(serverHash, async (code) => {
       const existing = await prisma.capture.findFirst({ where: { wordCode: code }, select: { id: true } });
-      return existing !== null;
+      return existing != null;
     });
 
     // Create capture record in database
@@ -827,7 +831,8 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         moireScore,
         moireDetected,
         screenDetected,
-        wordCode,
+        wordCode: wordCode.code,
+        wordCodeVersion: wordCode.version,
         perceptualHash,
         c2paEnabled,
         c2paManifestHash,

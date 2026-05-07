@@ -29,9 +29,9 @@ final class VideoWatermarkRenderer {
     /// Create a watermarked copy of a video file
     /// - Parameters:
     ///   - sourceURL: URL of the original video file
-    ///   - hash: The SHA-256 hash string for generating the word code
+    ///   - wordCode: The server-issued word code to display
     /// - Returns: URL of the watermarked video file (in temp directory)
-    static func watermarkVideo(sourceURL: URL, hash: String) async throws -> URL {
+    static func watermarkVideo(sourceURL: URL, wordCode: String) async throws -> URL {
         let asset = AVURLAsset(url: sourceURL)
         
         // Load tracks
@@ -74,7 +74,7 @@ final class VideoWatermarkRenderer {
         }
         
         // Create watermark overlay layer
-        let watermarkLayer = createWatermarkLayer(videoSize: videoSize, hash: hash)
+        let watermarkLayer = createWatermarkLayer(videoSize: videoSize, wordCode: wordCode)
         
         // Build video composition with overlay
         let videoComposition = AVMutableVideoComposition()
@@ -149,8 +149,7 @@ final class VideoWatermarkRenderer {
     
     /// Create the watermark CALayer to overlay on the video.
     /// Shows: shield icon + three-word code + proveit-app.com
-    private static func createWatermarkLayer(videoSize: CGSize, hash: String) -> CALayer {
-        let wordCode = HashWordMapper.threeWordCode(from: hash)
+    private static func createWatermarkLayer(videoSize: CGSize, wordCode: String) -> CALayer {
         let urlString = "proveit-app.com"
         
         // Scale factors relative to video size

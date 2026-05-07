@@ -128,7 +128,8 @@ model Capture {
   perceptualHash String? @map("perceptual_hash")
 
   // Three-word lookup code derived from fileHash (e.g. "ocean·bright·summit")
-  wordCode String @unique @map("word_code")
+  wordCode        String @unique @map("word_code")
+  wordCodeVersion Int    @default(1) @map("word_code_version")
 
   // Moderation — set when hidden by admin/moderator
   hiddenAt DateTime? @map("hidden_at")

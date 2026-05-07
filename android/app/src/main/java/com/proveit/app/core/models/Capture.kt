@@ -17,6 +17,10 @@ data class Capture(
     val fileUrl: String,
     @SerializedName("file_hash")
     val fileHash: String,
+    @SerializedName("word_code")
+    val wordCode: String? = null,
+    @SerializedName("word_code_version")
+    val wordCodeVersion: Int? = null,
     @SerializedName("file_size")
     val fileSize: Int,
     @SerializedName("mime_type")

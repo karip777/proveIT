@@ -8,7 +8,7 @@ ProveIT uses a multi-layered verification system to prove that photos are authen
 2. **Perceptual Hashing (pHash)** — A visual fingerprint that survives compression, screenshots, and resizing (fuzzy match)
 3. **Base L2 Blockchain** — An immutable public record that nobody can alter or delete
 4. **C2PA Content Credentials** — Industry-standard provenance metadata embedded in the image
-5. **Three-Word Code** — A human-readable lookup code derived from the SHA-256 hash (e.g., "ocean·bright·summit")
+5. **Three-Word Code** — A human-readable lookup code generated server-side from the SHA-256 hash and current word-set version (e.g., "time·new·good")
 
 Together, these allow anyone — journalists, editors, courts, the public — to independently verify that a photo is real, unmodified, and was captured at a specific time, without trusting ProveIT.
 
@@ -288,7 +288,8 @@ curl -X POST https://proveit-app.com/api/v1/search/by-image \
     {
       "id": "db2b494c-ec84-4aa5-96ba-e653c8bbb49b",
       "distance": 2,
-      "word_code": "ocean·bright·summit",
+      "word_code": "time·new·good",
+      "word_code_version": 1,
       "file_hash": "a43f150afb87e052...",
       "captured_at": "2026-03-14T16:03:00.000Z",
       "verified": true,
@@ -319,7 +320,7 @@ pHash encodes visual structure and is partially reversible (a blurry approximati
 | Capture ID (UUID) | Yes | Yes |
 | Device platform | Yes | Yes |
 | Submitter wallet address | Yes | No |
-| Three-word code | No | Yes (derived from SHA-256) |
+| Three-word code | No | Yes (server-generated from SHA-256) |
 | **The actual photo** | **No** | **Yes (Supabase Storage)** |
 | User identity | No | Yes |
 | GPS location | No | Yes |

@@ -216,6 +216,7 @@ downloadRouter.get('/:id', async (req, res) => {
         mimeType: true,
         fileHash: true,
         wordCode: true,
+        wordCodeVersion: true,
         verified: true,
         verificationStatus: true,
         hiddenAt: true,
@@ -339,6 +340,7 @@ async function handleVerifyPageRequest(
         id: true,
         fileHash: true,
         wordCode: true,
+        wordCodeVersion: true,
         filePath: true,
         fileSize: true,
         mimeType: true,
@@ -418,6 +420,7 @@ async function handleVerifyPageRequest(
     const pageData: VerificationPageData = {
       id: capture.id,
       wordCode: capture.wordCode,
+      wordCodeVersion: capture.wordCodeVersion,
       fileHash: capture.fileHash,
       fileUrl: buildVerifyMediaPath(capture.id),
       mediaAvailable: true,
@@ -485,6 +488,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
         id: true,
         fileHash: true,
         wordCode: true,
+        wordCodeVersion: true,
         filePath: true,
         fileSize: true,
         mimeType: true,
@@ -566,6 +570,7 @@ verifyApiRouter.get('/:id', async (req, res, next) => {
     res.json({
       id: capture.id,
       word_code: capture.wordCode,
+      word_code_version: capture.wordCodeVersion,
       file_hash: capture.fileHash,
       file_url: fileUrl,
       media_available: mediaAvailable,
@@ -643,6 +648,7 @@ async function resolvePublicOnChainVerification(
 interface VerificationPageData {
   id: string;
   wordCode: string;
+  wordCodeVersion: number;
   fileHash: string;
   fileUrl: string;
   mediaAvailable: boolean;

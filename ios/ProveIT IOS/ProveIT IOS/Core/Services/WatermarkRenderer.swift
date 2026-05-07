@@ -21,13 +21,12 @@ enum WatermarkRenderer {
     
     // MARK: - Public API
     
-    /// Render a watermark onto an image using its verification hash
+    /// Render a watermark onto an image using the server-issued word code.
     static func watermark(
         image: UIImage,
-        hash: String,
+        wordCode: String,
         style: Style = Style()
     ) -> UIImage {
-        let wordCode = HashWordMapper.threeWordCode(from: hash)
         return renderWatermark(on: image, wordCode: wordCode, style: style)
     }
     

@@ -214,6 +214,8 @@ final class VerificationService: ObservableObject {
                 status: .verified,
                 verificationId: response.capture.id,
                 fileHash: response.capture.fileHash,
+                wordCode: response.capture.wordCode,
+                wordCodeVersion: response.capture.wordCodeVersion,
                 remoteUrl: response.capture.fileUrl
             )
             AuthManager.shared.recordVerifiedCapture(
@@ -392,10 +394,9 @@ final class VerificationService: ObservableObject {
     /// For videos: returns a watermarked video file URL + verification URL.
     func getShareContent(for capture: LocalCapture) async -> ShareContent? {
         guard capture.status == .verified,
-              let hash = capture.fileHash else { return nil }
+              let wordCode = capture.wordCode else { return nil }
 
         let verifyURL = getShareableLink(for: capture)
-        let wordCode = HashWordMapper.threeWordCode(from: hash)
         let shareTitle = "\(wordCode) — Verified by ProveIT"
 
         if capture.isVideo {
@@ -403,7 +404,7 @@ final class VerificationService: ObservableObject {
             do {
                 let watermarkedURL = try await VideoWatermarkRenderer.watermarkVideo(
                     sourceURL: videoURL,
-                    hash: hash
+                    wordCode: wordCode
                 )
                 return ShareContent(title: shareTitle, text: "Verified by ProveIT", url: verifyURL, videoURL: watermarkedURL)
             } catch {
@@ -414,15 +415,14 @@ final class VerificationService: ObservableObject {
             }
         } else {
             guard let originalImage = captureStore.getImage(for: capture) else { return nil }
-            let watermarkedImage = WatermarkRenderer.watermark(image: originalImage, hash: hash)
+            let watermarkedImage = WatermarkRenderer.watermark(image: originalImage, wordCode: wordCode)
             return ShareContent(title: shareTitle, text: "Verified by ProveIT", url: verifyURL, image: watermarkedImage)
         }
     }
     
     /// Get the three-word code for a verified capture
     func getWordCode(for capture: LocalCapture) -> String? {
-        guard let hash = capture.fileHash else { return nil }
-        return HashWordMapper.threeWordCode(from: hash)
+        capture.wordCode
     }
 
     private func formatQuotaLimitMessage(from quota: QuotaErrorResponse) -> String {
@@ -596,6 +596,8 @@ private struct VerificationResponse: Codable {
     struct CaptureInfo: Codable {
         let id: String
         let fileHash: String
+        let wordCode: String
+        let wordCodeVersion: Int
         let fileUrl: String
         let verificationStatus: VerificationStatus
     }

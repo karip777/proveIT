@@ -1,0 +1,1 @@
+ALTER TABLE "captures" ADD COLUMN IF NOT EXISTS "word_code_version" INTEGER NOT NULL DEFAULT 1;

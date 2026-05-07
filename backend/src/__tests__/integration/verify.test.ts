@@ -23,6 +23,7 @@ function mockCapture(overrides: Record<string, unknown> = {}) {
     id: VALID_UUID,
     fileHash: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
     wordCode: 'stored·word·code',
+    wordCodeVersion: 1,
     filePath: 'captures/test.jpg',
     fileSize: 2048,
     mimeType: 'image/jpeg',
@@ -65,6 +66,7 @@ describe('GET /api/v1/verify/:id', () => {
     expect(res.body.verified).toBe(true);
     expect(res.body.file_hash).toBeDefined();
     expect(res.body.word_code).toBe('stored·word·code');
+    expect(res.body.word_code_version).toBe(1);
     expect(res.body.blockchain).toBeDefined();
     expect(res.body.blockchain.status).toBe('confirmed');
     expect(res.body.blockchain.tx_hash).toBe('0xabc123def456');

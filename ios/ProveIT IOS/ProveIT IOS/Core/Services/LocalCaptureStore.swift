@@ -335,6 +335,8 @@ final class LocalCaptureStore: ObservableObject {
         status: CaptureStatus,
         verificationId: String? = nil,
         fileHash: String? = nil,
+        wordCode: String? = nil,
+        wordCodeVersion: Int? = nil,
         remoteUrl: String? = nil
     ) {
         guard let index = captures.firstIndex(where: { $0.id == id }) else { return }
@@ -342,6 +344,8 @@ final class LocalCaptureStore: ObservableObject {
         captures[index].status = status
         captures[index].verificationId = verificationId
         captures[index].fileHash = fileHash
+        captures[index].wordCode = wordCode
+        captures[index].wordCodeVersion = wordCodeVersion
         captures[index].remoteUrl = remoteUrl
         
         if status == .verified {
@@ -773,6 +777,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
     var verifiedAt: Date?
     var verificationId: String?
     var fileHash: String?
+    var wordCode: String?
+    var wordCodeVersion: Int?
     var remoteUrl: String?
     
     // Processing flags for background finalization
@@ -795,7 +801,7 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         case id, fileName, fileSize, capturedAt, latitude, longitude, status
         case createdAt, mediaType, duration
         case depthCapability, depthVariance, flatSurfaceRatio, moireScore, moireDetected, screenDetected
-        case verifiedAt, verificationId, fileHash, remoteUrl
+        case verifiedAt, verificationId, fileHash, wordCode, wordCodeVersion, remoteUrl
         case isLocationPending, didLocationLookupFail
         // Legacy key for backwards compatibility with existing metadata.json
         case localPath
@@ -865,6 +871,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         verifiedAt = try container.decodeIfPresent(Date.self, forKey: .verifiedAt)
         verificationId = try container.decodeIfPresent(String.self, forKey: .verificationId)
         fileHash = try container.decodeIfPresent(String.self, forKey: .fileHash)
+        wordCode = try container.decodeIfPresent(String.self, forKey: .wordCode)
+        wordCodeVersion = try container.decodeIfPresent(Int.self, forKey: .wordCodeVersion)
         remoteUrl = try container.decodeIfPresent(String.self, forKey: .remoteUrl)
         isLocationPending = try container.decodeIfPresent(Bool.self, forKey: .isLocationPending) ?? false
         didLocationLookupFail = try container.decodeIfPresent(Bool.self, forKey: .didLocationLookupFail) ?? false
@@ -900,6 +908,8 @@ struct LocalCapture: Identifiable, Codable, Equatable {
         try container.encodeIfPresent(verifiedAt, forKey: .verifiedAt)
         try container.encodeIfPresent(verificationId, forKey: .verificationId)
         try container.encodeIfPresent(fileHash, forKey: .fileHash)
+        try container.encodeIfPresent(wordCode, forKey: .wordCode)
+        try container.encodeIfPresent(wordCodeVersion, forKey: .wordCodeVersion)
         try container.encodeIfPresent(remoteUrl, forKey: .remoteUrl)
         try container.encode(isLocationPending, forKey: .isLocationPending)
         try container.encode(didLocationLookupFail, forKey: .didLocationLookupFail)

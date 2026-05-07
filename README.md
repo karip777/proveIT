@@ -319,7 +319,7 @@ User takes photo
 
 ### Three-Word Codes
 
-Every verified capture is assigned a unique three-word code derived from its SHA-256 hash (e.g., `ocean·bright·summit`). Anyone can verify a capture by entering the three words at [proveit-app.com/verify](https://proveit-app.com/verify).
+Every verified capture is assigned a unique backend-generated three-word code from the current fixed word-set version (e.g., `time·new·good`). Clients display the code returned by the API. Anyone can verify a capture by entering the three words at [proveit-app.com/verify](https://proveit-app.com/verify).
 
 ### C2PA Content Credentials
 

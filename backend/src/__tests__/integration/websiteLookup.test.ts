@@ -113,19 +113,11 @@ describe('GET /api/v1/lookup', () => {
     expect(prismaMock.capture.findMany).not.toHaveBeenCalled();
   });
 
-  it('supports numeric suffix word-code disambiguators', async () => {
-    prismaMock.capture.findFirst.mockResolvedValue({
-      id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
-    });
+  it('does not treat numeric suffixes as three-word codes', async () => {
+    prismaMock.capture.findFirst.mockResolvedValue(null);
 
     const res = await request(app).get('/api/v1/lookup').query({ q: 'ocean bright summit 2' });
 
-    expect(res.status).toBe(200);
-    expect(prismaMock.capture.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        wordCode: 'ocean·bright·summit·2',
-        verificationStatus: 'VERIFIED',
-      }),
-    }));
+    expect(res.status).toBe(404);
   });
 });

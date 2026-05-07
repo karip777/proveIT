@@ -45,7 +45,7 @@ The core value proposition: **"This photo is real, unaltered, and was taken at t
 1. Gallery tab (`GalleryView`) shows a grid of local captures with status badges
 2. Three states: `.local` (not yet verified), `.verifying` (upload in progress), `.verified`
 3. Tapping a capture opens `LocalCaptureDetailView` with full metadata
-4. Three-word codes (e.g. "matte·bare·lithograph") generated from the SHA-256 hash via `HashWordMapper`
+4. Three-word codes are generated server-side from the SHA-256 hash using the current fixed word-set version; clients only display API-returned codes.
 
 ### Verify & Share
 1. User taps "Verify & Share" on a `.local` capture
@@ -454,7 +454,6 @@ ios/ProveIT IOS/ProveIT IOS/
 │       ├── LocalCaptureStore.swift       — Encrypted local file storage + metadata
 │       ├── LocationService.swift         — CoreLocation with 10s timeout
 │       ├── ImageCache.swift              — NSCache + disk cache for remote images
-│       ├── HashWordMapper.swift          — SHA-256 → three-word code (mirrors backend)
 │       ├── WatermarkRenderer.swift       — Burns shield + word code onto photos
 │       └── VideoWatermarkRenderer.swift  — AVAssetExportSession video watermarking
 ├── Features/
@@ -526,7 +525,7 @@ backend/src/
     ├── storage.ts          — Supabase Storage helpers (upload, signed URLs, delete)
     ├── errors.ts           — ApiError class with HTTP status helpers
     ├── email.ts            — Nodemailer transporter and send helpers
-    ├── hashWordMapper.ts   — SHA-256 → three-word code with collision resistance
+    ├── hashWordMapper.ts   — server-owned SHA-256 → three-word code generation with word-set versioning
     └── htmlShared.ts       — Shared HTML components for server-rendered pages
 ```
 
@@ -562,7 +561,7 @@ backend/src/
 - C2PA: c2paEnabled, c2paClaimGenerator, c2paCertIssuer, c2paTimestamp, c2paManifestHash
 - Blockchain: blockchainEnabled, blockchainTxHash, blockchainBlockNum, blockchainTimestamp, blockchainNetwork, blockchainStatus (PENDING/SUBMITTED/CONFIRMED/FAILED), blockchainRetries
 - Moderation: hiddenAt, hiddenReason
-- Attribution: showAttribution, wordCode (three-word code, unique)
+- Attribution: showAttribution, wordCode (three-word code, unique), wordCodeVersion
 - Reverse lookup: perceptualHash
 
 **VerificationLog** — Individual check results per capture
