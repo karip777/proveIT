@@ -183,8 +183,7 @@ async function resolveLookupQuery(rawQuery: string): Promise<string | null> {
   const normalised = rawQuery.replace(/[\u00B7·.,\-\s]+/g, '\u00B7').toLowerCase();
   const words = normalised.split('\u00B7');
 
-  const hasWordCodeShape = words.length === 3
-    || (words.length === 4 && /^[1-9]\d*$/.test(words[3]));
+  const hasWordCodeShape = words.length === 3;
 
   if (hasWordCodeShape && words.slice(0, 3).every((w: string) => w.length >= 2)) {
     const match = await prisma.capture.findFirst({

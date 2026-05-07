@@ -208,6 +208,8 @@ describe('POST /api/v1/captures', () => {
       userId,
       filePath: 'captures/user-1/cap-new.jpg',
       fileHash: hash,
+      wordCode: 'time·new·good',
+      wordCodeVersion: 1,
       fileSize: jpegBuf.length,
       mimeType: 'image/jpeg',
       capturedAt: now,
@@ -232,6 +234,8 @@ describe('POST /api/v1/captures', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.capture.id).toBe('cap-new');
+    expect(res.body.capture.word_code).toBe('time·new·good');
+    expect(res.body.capture.word_code_version).toBe(1);
     expect(res.body.capture.verified).toBe(true);
     expect(res.body.capture.verification_status).toBe('verified');
     expect(res.body.verification_result).toBeDefined();
@@ -241,6 +245,8 @@ describe('POST /api/v1/captures', () => {
       data: expect.objectContaining({
         verified: true,
         verificationStatus: 'VERIFIED',
+        wordCode: expect.any(String),
+        wordCodeVersion: 1,
       }),
     }));
     expect(prismaMock.verificationLog.createMany).toHaveBeenCalledWith(expect.objectContaining({

@@ -80,6 +80,7 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
         perceptualHash: true,
         fileHash: true,
         wordCode: true,
+        wordCodeVersion: true,
         filePath: true,
         mimeType: true,
         capturedAt: true,
@@ -106,6 +107,7 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
       id: string;
       distance: number;
       word_code: string;
+      word_code_version: number;
       file_url: string;
       file_hash: string;
       captured_at: string;
@@ -124,6 +126,7 @@ searchRouter.post('/by-image', authenticate, upload.single('image'), async (req,
           id: c.id,
           distance,
           word_code: c.wordCode,
+          word_code_version: c.wordCodeVersion,
           file_url: await getDisplayUrl(c.filePath),
           file_hash: c.fileHash,
           captured_at: c.capturedAt.toISOString(),

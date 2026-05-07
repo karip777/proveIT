@@ -1,67 +1,98 @@
-import { threeWordCode, threeWords } from '../../lib/hashWordMapper';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  CURRENT_WORD_SET_VERSION,
+  WORD_SET_SIZE,
+  getWordSet,
+  threeWordCode,
+  threeWords,
+  threeWordsForIndexes,
+  uniqueThreeWordCode,
+} from '../../lib/hashWordMapper';
+import { WATERMARK_WORD_SET_V1 } from '../../lib/word-sets/watermarkWordSetV1';
 
 describe('hashWordMapper', () => {
-  describe('threeWordCode', () => {
-    it('returns a dot-separated three-word string', () => {
-      const hash = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
-      const result = threeWordCode(hash);
-      const parts = result.split('·');
-      expect(parts).toHaveLength(3);
-      parts.forEach((word) => {
-        expect(word.length).toBeGreaterThan(0);
-        expect(word).toMatch(/^[a-z]+$/i);
-      });
-    });
-
-    it('is deterministic — same hash always produces same code', () => {
-      const hash = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef';
-      expect(threeWordCode(hash)).toBe(threeWordCode(hash));
-    });
-
-    it('produces different codes for different hashes', () => {
-      const hash1 = '0000000000000000000000000000000000000000000000000000000000000000';
-      const hash2 = 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff';
-      expect(threeWordCode(hash1)).not.toBe(threeWordCode(hash2));
-    });
-
-    it('only uses the first 6 bytes of the hash', () => {
-      const prefix = 'a1b2c3d4e5f6';
-      const hash1 = prefix + '0000000000000000000000000000000000000000000000000000';
-      const hash2 = prefix + 'ffffffffffffffffffffffffffffffffffffffffffffffffffff';
-      expect(threeWordCode(hash1)).toBe(threeWordCode(hash2));
-    });
+  it('uses a fixed 2048-word current word set', () => {
+    expect(CURRENT_WORD_SET_VERSION).toBe(1);
+    expect(WATERMARK_WORD_SET_V1).toHaveLength(WORD_SET_SIZE);
+    expect(getWordSet().words).toHaveLength(2048);
   });
 
-  describe('threeWords', () => {
-    it('returns an array of exactly 3 strings', () => {
-      const hash = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
-      const result = threeWords(hash);
-      expect(result).toHaveLength(3);
-    });
+  it('contains no duplicates and only short lowercase words', () => {
+    const words = [...WATERMARK_WORD_SET_V1];
+    expect(new Set(words).size).toBe(words.length);
+    for (const word of words) {
+      expect(word).toMatch(/^[a-z]+$/);
+      expect(word.length).toBeLessThan(9);
+    }
+  });
 
-    it('returns error words for an empty hash', () => {
-      expect(threeWords('')).toEqual(['unknown', 'hash', 'error']);
-    });
+  it('does not contain known unsafe seed terms', () => {
+    const unsafe = [
+      'rape', 'nazi', 'racist', 'slave', 'suicide', 'murder', 'terror', 'porn',
+      'nude', 'casino', 'weapon', 'violent', 'cancer', 'disease', 'abuse',
+    ];
+    for (const word of unsafe) {
+      expect(WATERMARK_WORD_SET_V1).not.toContain(word);
+    }
+  });
 
-    it('returns error words for a hash shorter than 6 bytes', () => {
-      expect(threeWords('abcd')).toEqual(['unknown', 'hash', 'error']);
-    });
+  it('returns exactly three unique words', () => {
+    const words = threeWords('0'.repeat(64));
+    expect(words).toHaveLength(3);
+    expect(new Set(words).size).toBe(3);
+    expect(threeWordCode('0'.repeat(64)).split('·')).toHaveLength(3);
+  });
 
-    it('handles all-zero hash', () => {
-      const hash = '0'.repeat(64);
-      const [w1, w2, w3] = threeWords(hash);
-      expect(typeof w1).toBe('string');
-      expect(typeof w2).toBe('string');
-      expect(typeof w3).toBe('string');
-      // Index 0 % WORD_LIST.length = 0, so all three words should be the first word
-      expect(w1).toBe(w2);
-      expect(w2).toBe(w3);
-    });
+  it('is deterministic for fixed hashes', () => {
+    expect(threeWordCode('0'.repeat(64))).toBe('time·new·good');
+    expect(threeWordCode('deadbeef'.repeat(8))).toBe('depends·nose·drawn');
+    expect(threeWordCode('a1b2c3d4e5f6'.repeat(5) + 'a1b2')).toBe('rate·remain·creative');
+  });
 
-    it('handles uppercase hex', () => {
-      const lower = 'a1b2c3d4e5f6' + '0'.repeat(52);
-      const upper = 'A1B2C3D4E5F6' + '0'.repeat(52);
-      expect(threeWords(lower)).toEqual(threeWords(upper));
-    });
+  it('uses later active entries when an index is invalidated', () => {
+    const words = threeWordsForIndexes([0, 0, 0], CURRENT_WORD_SET_VERSION, new Set([0]));
+    expect(words).toEqual(['new', 'good', 'first']);
+    expect(words).not.toContain(WATERMARK_WORD_SET_V1[0]);
+  });
+
+  it('returns a word-set version when allocating unique codes', async () => {
+    const allocated = await uniqueThreeWordCode('0'.repeat(64), async () => false);
+    expect(allocated).toEqual({ code: 'time·new·good', version: CURRENT_WORD_SET_VERSION });
+  });
+
+  it('keeps three-word hash generation out of clients and open verifier', () => {
+    const repoRoot = path.resolve(__dirname, '../../../..');
+    const scannedRoots = [
+      path.join(repoRoot, 'ios/ProveIT IOS/ProveIT IOS'),
+      path.join(repoRoot, 'android/app/src/main/java'),
+      path.resolve(repoRoot, '../proveit-open-verifier/packages/open-verifier/src'),
+    ].filter((root) => fs.existsSync(root));
+
+    const forbidden = [
+      /HashWordMapper/,
+      /threeWordCode\s*\(/,
+      /threeWordsAtOffset\s*\(/,
+      /WORD_LIST/,
+      /WATERMARK_WORD_SET/,
+    ];
+
+    for (const root of scannedRoots) {
+      for (const file of walk(root)) {
+        const source = fs.readFileSync(file, 'utf8');
+        for (const pattern of forbidden) {
+          expect(source).not.toMatch(pattern);
+        }
+      }
+    }
   });
 });
+
+function walk(root: string): string[] {
+  const entries = fs.readdirSync(root, { withFileTypes: true });
+  return entries.flatMap((entry) => {
+    const fullPath = path.join(root, entry.name);
+    if (entry.isDirectory()) return walk(fullPath);
+    return /\.(swift|kt|ts|tsx|js|jsx)$/.test(entry.name) ? [fullPath] : [];
+  });
+}

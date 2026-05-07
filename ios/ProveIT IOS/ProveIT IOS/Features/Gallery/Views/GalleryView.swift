@@ -348,8 +348,8 @@ struct LocalCaptureGridItem: View {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.system(size: 10))
                 
-                if let hash = capture.fileHash {
-                    Text(HashWordMapper.threeWordCode(from: hash))
+                if let wordCode = capture.wordCode {
+                    Text(wordCode)
                         .font(.system(size: 8, weight: .semibold))
                         .lineLimit(1)
                 }

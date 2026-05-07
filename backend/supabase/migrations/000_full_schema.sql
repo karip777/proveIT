@@ -372,4 +372,5 @@ END $$;
 -- ==================== 011: Word-code indexed lookup ====================
 
 ALTER TABLE public.captures ADD COLUMN IF NOT EXISTS word_code text;
+ALTER TABLE public.captures ADD COLUMN IF NOT EXISTS word_code_version integer NOT NULL DEFAULT 1;
 CREATE INDEX IF NOT EXISTS captures_word_code_idx ON public.captures (word_code);

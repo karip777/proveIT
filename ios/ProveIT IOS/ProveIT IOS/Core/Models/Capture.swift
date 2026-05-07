@@ -6,6 +6,8 @@ struct Capture: Codable, Identifiable, Equatable, Hashable {
     let userId: String
     let fileUrl: String
     let fileHash: String
+    let wordCode: String?
+    let wordCodeVersion: Int?
     let fileSize: Int
     let mimeType: String
     let capturedAt: Date
@@ -59,7 +61,7 @@ struct Capture: Codable, Identifiable, Equatable, Hashable {
     
     // Coding keys to handle optional user field gracefully
     enum CodingKeys: String, CodingKey {
-        case id, userId, fileUrl, fileHash, fileSize, mimeType
+        case id, userId, fileUrl, fileHash, wordCode, wordCodeVersion, fileSize, mimeType
         case capturedAt, uploadedAt, verified, verificationStatus
         case latitude, longitude, deviceId, deviceName, user
     }
@@ -70,6 +72,8 @@ struct Capture: Codable, Identifiable, Equatable, Hashable {
         userId = try container.decode(String.self, forKey: .userId)
         fileUrl = try container.decode(String.self, forKey: .fileUrl)
         fileHash = try container.decode(String.self, forKey: .fileHash)
+        wordCode = try container.decodeIfPresent(String.self, forKey: .wordCode)
+        wordCodeVersion = try container.decodeIfPresent(Int.self, forKey: .wordCodeVersion)
         fileSize = try container.decode(Int.self, forKey: .fileSize)
         mimeType = try container.decode(String.self, forKey: .mimeType)
         capturedAt = try container.decode(Date.self, forKey: .capturedAt)
@@ -88,6 +92,8 @@ struct Capture: Codable, Identifiable, Equatable, Hashable {
         userId: String,
         fileUrl: String,
         fileHash: String,
+        wordCode: String? = nil,
+        wordCodeVersion: Int? = nil,
         fileSize: Int,
         mimeType: String,
         capturedAt: Date,
@@ -104,6 +110,8 @@ struct Capture: Codable, Identifiable, Equatable, Hashable {
         self.userId = userId
         self.fileUrl = fileUrl
         self.fileHash = fileHash
+        self.wordCode = wordCode
+        self.wordCodeVersion = wordCodeVersion
         self.fileSize = fileSize
         self.mimeType = mimeType
         self.capturedAt = capturedAt
@@ -288,4 +296,3 @@ extension Capture {
     
     static let mockFeed: [Capture] = mockList
 }
-
