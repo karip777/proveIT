@@ -225,6 +225,11 @@ app.use(errorHandler);
 
 async function onServerStarted(protocol: 'http' | 'https'): Promise<void> {
   console.log(`ProveIT API running on ${protocol}://0.0.0.0:${config.port} [${config.nodeEnv}]`);
+  console.log(
+    config.blockchain.enabled
+      ? `Blockchain network: ${config.blockchain.network} (batch: ${config.blockchain.batchEnabled ? 'enabled' : 'disabled'})`
+      : 'Blockchain network: disabled'
+  );
 
   // Start blockchain batch worker if configured
   if (config.blockchain.enabled && config.blockchain.batchEnabled) {
