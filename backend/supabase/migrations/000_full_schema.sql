@@ -373,4 +373,13 @@ END $$;
 
 ALTER TABLE public.captures ADD COLUMN IF NOT EXISTS word_code text;
 ALTER TABLE public.captures ADD COLUMN IF NOT EXISTS word_code_version integer NOT NULL DEFAULT 1;
-CREATE INDEX IF NOT EXISTS captures_word_code_idx ON public.captures (word_code);
+ALTER TABLE public.captures ALTER COLUMN word_code SET NOT NULL;
+DROP INDEX IF EXISTS captures_word_code_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS captures_word_code_key ON public.captures (word_code);
+
+ALTER TABLE public.captures
+  DROP CONSTRAINT IF EXISTS captures_verified_status_consistency;
+
+ALTER TABLE public.captures
+  ADD CONSTRAINT captures_verified_status_consistency
+  CHECK (verified = (verification_status = 'VERIFIED'));

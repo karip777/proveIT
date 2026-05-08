@@ -196,6 +196,11 @@ wait_for_backend() {
   die "Backend readiness check failed. $HEALTH_URL did not become ready in time."
 }
 
+run_backend_migrations() {
+  echo "Applying pending backend database migrations..."
+  (cd "$BACKEND_DIR" && npm run db:migrate:prod)
+}
+
 wait_for_tunnel_url() {
   local attempts=60
   local tunnel_url=""
@@ -336,6 +341,8 @@ if [[ ! -f "$CERT_FILE" || ! -f "$KEY_FILE" ]]; then
   echo "Local HTTPS certs not found. Running backend HTTPS setup..."
   (cd "$BACKEND_DIR" && npm run https:setup)
 fi
+
+run_backend_migrations
 
 TMP_DIR="$(mktemp -d)"
 BACKEND_LOG="$TMP_DIR/backend.log"

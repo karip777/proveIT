@@ -121,11 +121,12 @@ Real-phone App Attest notes:
 What the wrapper does:
 
 1. Ensures local HTTPS certs exist using `mkcert`
-2. Starts the backend with `npm run dev:https`
-3. Opens a Cloudflare quick tunnel to `https://localhost:3000` and prints the public/API URLs in a highlighted terminal box
-4. Starts the backend with matching local `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` overrides for App Attest
-5. Writes `ios/ProveIT IOS/Secrets.xcconfig` with the active `API_BASE_URL`
-6. Keeps the backend and tunnel running until you press `Ctrl-C`
+2. Applies pending backend database migrations with `npm run db:migrate:prod`
+3. Starts the backend with `npm run dev:https`
+4. Opens a Cloudflare quick tunnel to `https://localhost:3000` and prints the public/API URLs in a highlighted terminal box
+5. Starts the backend with matching local `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` overrides for App Attest
+6. Writes `ios/ProveIT IOS/Secrets.xcconfig` with the active `API_BASE_URL`
+7. Keeps the backend and tunnel running until you press `Ctrl-C`
 
 This flow hard-fails on insecure URLs because physical-device iOS development requires an HTTPS backend path. The script will not write an insecure `API_BASE_URL`.
 The tunnel tries QUIC first and automatically falls back to HTTP/2 if the current network makes QUIC unstable or unreachable. Because Cloudflare quick tunnels get a new public URL after a restart, rerun the app if the script reports a tunnel protocol fallback after you already launched it.
@@ -207,13 +208,14 @@ Run the Android daily wrapper from the repo root:
 What the wrapper does:
 
 1. Ensures the Android toolchain is configured via `./scripts/android-dev-setup.sh`
-2. Starts the backend with `npm run dev:https`
-3. Opens a Cloudflare quick tunnel to `https://localhost:3001` and prints the public/API URLs in a highlighted terminal box
-4. Writes `android/local.properties` with:
+2. Applies pending backend database migrations with `npm run db:migrate:prod`
+3. Starts the backend with `npm run dev:https`
+4. Opens a Cloudflare quick tunnel to `https://localhost:3001` and prints the public/API URLs in a highlighted terminal box
+5. Writes `android/local.properties` with:
    - `proveit.apiBaseUrl` pointing at the Cloudflare tunnel `/api/v1/`
    - `proveit.appBaseUrl` pointing at `https://proveit-app.com` by default for parity with iOS
-5. Bootstraps `JAVA_HOME`/Android tooling and refreshes the debug app install when an emulator or device is already connected
-6. Keeps the backend and tunnel running until you press `Ctrl-C`
+6. Bootstraps `JAVA_HOME`/Android tooling and refreshes the debug app install when an emulator or device is already connected
+7. Keeps the backend and tunnel running until you press `Ctrl-C`
 
 This is the preferred Android testing flow because it now mirrors the iOS setup: one script to prepare backend/config/build state, then one click in the IDE to run the app.
 The Android wrapper intentionally uses port `3001` so it can run alongside `./scripts/ios-dev-up.sh`, which stays on port `3000`.
