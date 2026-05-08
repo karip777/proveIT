@@ -128,6 +128,9 @@ contracts/node_modules/
 contracts/artifacts/
 contracts/typechain-types/
 contracts/cache/
+contracts/.env
+contracts/.env.*
+!contracts/.env.example
 open-source/**/node_modules/
 
 # ============================================
