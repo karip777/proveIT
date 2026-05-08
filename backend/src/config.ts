@@ -13,6 +13,21 @@ export const config = {
     certPath: process.env.HTTPS_CERT_PATH || '',
     keyPath: process.env.HTTPS_KEY_PATH || '',
   },
+
+  // Public web analytics
+  analytics: {
+    posthog: {
+      key: process.env.PUBLIC_POSTHOG_KEY?.trim() || '',
+      host: (() => {
+        const rawHost = process.env.PUBLIC_POSTHOG_HOST?.trim() || 'https://us.i.posthog.com';
+        try {
+          return new URL(rawHost).origin;
+        } catch {
+          return 'https://us.i.posthog.com';
+        }
+      })(),
+    },
+  },
   
   // CORS
   corsOrigins: process.env.CORS_ORIGINS?.split(',') || ['http://localhost:3000'],

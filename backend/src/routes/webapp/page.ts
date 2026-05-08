@@ -1,3 +1,4 @@
+import { renderPostHogAnalytics } from '../../lib/analytics';
 import { sharedStyles } from '../../lib/htmlShared';
 
 export function renderBrowserUploadPage(input: {
@@ -1081,6 +1082,7 @@ export function renderBrowserUploadPage(input: {
       cursor: default;
     }
   </style>
+  ${renderPostHogAnalytics(input.cspNonce)}
 </head>
 <body class="upload-page">
   <main class="mobile-shell">

@@ -13,6 +13,7 @@ import { deriveTrustTierFromChecks, toPublicTrustTier } from '../lib/trustTier';
 import { getBrowserDisplayDerivativePath, getFileExtensionForMimeType, isHeifLikeMimeType } from '../lib/media';
 import { deriveFailureReasonFromChecks } from '../lib/verificationFailure';
 import { getOrCreateHeifBrowserDisplayDerivativePath } from '../services/browserDisplayDerivative';
+import { renderPostHogAnalytics } from '../lib/analytics';
 
 // ==================== HTML Verification Page ====================
 // Mounted at /verify/:id (app-level, serves HTML)
@@ -329,7 +330,7 @@ async function handleVerifyPageRequest(
   const captureId = req.params.id;
 
   if (!isValidUuid(captureId)) {
-    res.status(404).send(renderNotFoundPage());
+    res.status(404).send(renderNotFoundPage(res.locals.cspNonce));
     return;
   }
 
@@ -387,12 +388,12 @@ async function handleVerifyPageRequest(
     });
 
     if (!capture) {
-      res.status(404).send(renderNotFoundPage());
+      res.status(404).send(renderNotFoundPage(res.locals.cspNonce));
       return;
     }
 
     if (capture.hiddenAt || capture.profile?.suspendedAt) {
-      res.status(410).send(renderRemovedPage());
+      res.status(410).send(renderRemovedPage(res.locals.cspNonce));
       return;
     }
 
@@ -466,7 +467,7 @@ async function handleVerifyPageRequest(
     res.send(renderVerificationPage(pageData));
   } catch (error) {
     console.error('Verify page error:', error);
-    res.status(500).send(renderErrorPage());
+    res.status(500).send(renderErrorPage(res.locals.cspNonce));
   }
 }
 
@@ -805,6 +806,14 @@ function renderVerificationPage(data: VerificationPageData): string {
   const mediaAltText = data.isVerified ? 'Verified capture' : 'Capture that did not pass verification';
   const proofWatermarkCode = data.wordCode.replace(/·/g, '.');
   const cspNonceAttr = data.cspNonce ? ` nonce="${escapeHtml(data.cspNonce)}"` : '';
+  const canonicalUrl = `${config.appBaseUrl}/verify/${data.id}`;
+  const verifyAnalyticsProperties = {
+    proof_id: data.id,
+    path: `/verify/${data.id}`,
+    verification_status: data.verificationStatus.toLowerCase(),
+    media_type: data.isVideo ? 'video' : 'image',
+    source: 'web',
+  };
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -815,14 +824,14 @@ function renderVerificationPage(data: VerificationPageData): string {
   <meta property="og:title" content="${escapeHtml(socialTitle)}" />
   <meta property="og:description" content="${escapeHtml(socialDescription)}" />
   <meta property="og:image" content="${escapeHtml(data.fileUrl)}" />
-  <meta property="og:url" content="${config.appBaseUrl}/verify/${data.id}" />
+  <meta property="og:url" content="${canonicalUrl}" />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escapeHtml(socialTitle)}" />
   <meta name="twitter:description" content="${escapeHtml(twitterDescription)}" />
   <meta name="twitter:image" content="${escapeHtml(data.fileUrl)}" />
-  <link rel="canonical" href="${config.appBaseUrl}/verify/${data.id}" />
-  <link rel="alternate" type="text/markdown" href="${config.appBaseUrl}/verify/${data.id}.md" />
+  <link rel="canonical" href="${canonicalUrl}" />
+  <link rel="alternate" type="text/markdown" href="${canonicalUrl}.md" />
   <style>
     ${sharedStyles()}
     .verify-container {
@@ -1096,6 +1105,34 @@ function renderVerificationPage(data: VerificationPageData): string {
       text-align: center;
       line-height: 1.4;
     }
+    .verify-actions {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .verify-action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 42px;
+      padding: 10px 12px;
+      border: 1px solid #333;
+      border-radius: 10px;
+      background: #111;
+      color: #d4d4d4;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s, background 0.2s;
+    }
+    .verify-action-btn:hover {
+      background: #1f1f1f;
+      border-color: var(--brand);
+      color: var(--brand);
+    }
     .screen-warning {
       margin-top: 16px;
       padding: 14px;
@@ -1138,6 +1175,7 @@ function renderVerificationPage(data: VerificationPageData): string {
     }
     ${reportStyles()}
   </style>
+  ${renderPostHogAnalytics(data.cspNonce)}
 </head>
 <body>
   ${renderNav()}
@@ -1253,6 +1291,17 @@ function renderVerificationPage(data: VerificationPageData): string {
           SHA-256: ${escapeHtml(data.fileHash)}
         </div>
 
+        <div class="verify-actions">
+          <button type="button" class="verify-action-btn" id="verifyShareButton">
+            <span aria-hidden="true">&#x1F517;</span>
+            Share
+          </button>
+          <button type="button" class="verify-action-btn" id="verifyCopyLinkButton">
+            <span aria-hidden="true">&#x2398;</span>
+            Copy Link
+          </button>
+        </div>
+
         ${data.c2pa?.enabled ? `
         <div class="c2pa-badge">
           <div class="c2pa-header">
@@ -1330,6 +1379,80 @@ function renderVerificationPage(data: VerificationPageData): string {
   </div>
   <script${cspNonceAttr}>
     (function () {
+      var analyticsProperties = ${JSON.stringify(verifyAnalyticsProperties).replace(/</g, '\\u003c')};
+      var canonicalUrl = ${JSON.stringify(canonicalUrl).replace(/</g, '\\u003c')};
+      var shareButton = document.getElementById('verifyShareButton');
+      var copyLinkButton = document.getElementById('verifyCopyLinkButton');
+
+      function captureVerifyEvent(eventName, extraProperties) {
+        if (!window.proveItAnalytics || typeof window.proveItAnalytics.capture !== 'function') return;
+        var properties = {};
+        Object.keys(analyticsProperties).forEach(function(key) {
+          properties[key] = analyticsProperties[key];
+        });
+        if (extraProperties) {
+          Object.keys(extraProperties).forEach(function(key) {
+            properties[key] = extraProperties[key];
+          });
+        }
+        window.proveItAnalytics.capture(eventName, properties);
+      }
+
+      function bindAnalyticsClick(selector, eventName) {
+        Array.prototype.slice.call(document.querySelectorAll(selector)).forEach(function(element) {
+          element.addEventListener('click', function() {
+            captureVerifyEvent(eventName);
+          });
+        });
+      }
+
+      captureVerifyEvent('verify_page_viewed');
+      captureVerifyEvent('verify_result_loaded');
+
+      if (shareButton) {
+        shareButton.addEventListener('click', function() {
+          captureVerifyEvent('verify_share_clicked');
+          if (navigator.share) {
+            navigator.share({
+              title: ${JSON.stringify(socialTitle).replace(/</g, '\\u003c')},
+              text: ${JSON.stringify(twitterDescription).replace(/</g, '\\u003c')},
+              url: canonicalUrl
+            }).catch(function(error) {
+              if (!error || error.name !== 'AbortError') {
+                copyCanonicalLink();
+              }
+            });
+            return;
+          }
+          copyCanonicalLink();
+        });
+      }
+
+      function copyCanonicalLink() {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+          window.prompt('Copy verification link', canonicalUrl);
+          return;
+        }
+        navigator.clipboard.writeText(canonicalUrl).then(function() {
+          if (copyLinkButton) copyLinkButton.textContent = 'Copied';
+          window.setTimeout(function() {
+            if (copyLinkButton) copyLinkButton.innerHTML = '<span aria-hidden="true">&#x2398;</span> Copy Link';
+          }, 1600);
+        }).catch(function() {
+          window.prompt('Copy verification link', canonicalUrl);
+        });
+      }
+
+      if (copyLinkButton) {
+        copyLinkButton.addEventListener('click', function() {
+          captureVerifyEvent('verify_copy_link_clicked');
+          copyCanonicalLink();
+        });
+      }
+
+      bindAnalyticsClick('[data-verify-app-store]', 'verify_app_store_clicked');
+      bindAnalyticsClick('[data-verify-open-source]', 'verify_open_source_clicked');
+
       const frame = document.querySelector('.media-frame');
       const watermark = document.querySelector('.proof-watermark');
       const media = frame && frame.querySelector('img, video');
@@ -1366,7 +1489,7 @@ function renderVerificationPage(data: VerificationPageData): string {
 </html>`;
 }
 
-function renderNotFoundPage(): string {
+function renderNotFoundPage(nonce?: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1394,6 +1517,7 @@ function renderNotFoundPage(): string {
     }
     .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
@@ -1410,7 +1534,7 @@ function renderNotFoundPage(): string {
 </html>`;
 }
 
-function renderErrorPage(): string {
+function renderErrorPage(nonce?: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1437,6 +1561,7 @@ function renderErrorPage(): string {
     }
     .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
@@ -1452,7 +1577,7 @@ function renderErrorPage(): string {
 </html>`;
 }
 
-function renderRemovedPage(): string {
+function renderRemovedPage(nonce?: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1480,6 +1605,7 @@ function renderRemovedPage(): string {
     }
     .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}

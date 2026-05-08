@@ -227,7 +227,7 @@ keyPairGenerator.initialize(
 ### Privacy
 - Minimal data collection
 - Location only stored if user opts in
-- No third-party analytics in MVP
+- Public web/product analytics use PostHog only when `PUBLIC_POSTHOG_KEY` is configured; session replay and ad pixels are not included.
 
 ---
 
@@ -237,4 +237,3 @@ keyPairGenerator.initialize(
 2. **ML-Based Verification**: Detect screenshots, edited photos
 3. **Blockchain Anchoring**: Immutable proof of capture time
 4. **Zero-Knowledge Proofs**: Verify without revealing content
-

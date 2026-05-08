@@ -1,5 +1,4 @@
 import { Request, Response, NextFunction } from 'express';
-import { config } from '../config';
 
 /**
  * Request logging middleware.
@@ -9,30 +8,24 @@ export function requestLogger(
   res: Response,
   next: NextFunction
 ): void {
-  if (config.nodeEnv === 'production') {
-    // Minimal logging in production
-    const start = Date.now();
-    
-    res.on('finish', () => {
-      const duration = Date.now() - start;
-      console.log(
-        `${req.method} ${req.path} ${res.statusCode} ${duration}ms`
-      );
-    });
-  } else {
-    // Detailed logging in development
-    const start = Date.now();
-    
-    console.log(`→ ${req.method} ${req.path}`);
-    
-    res.on('finish', () => {
-      const duration = Date.now() - start;
-      console.log(
-        `← ${req.method} ${req.path} ${res.statusCode} ${duration}ms`
-      );
-    });
-  }
+  const start = process.hrtime.bigint();
+
+  res.on('finish', () => {
+    const durationNs = process.hrtime.bigint() - start;
+    const durationMs = Math.round(Number(durationNs) / 1_000_000);
+
+    console.log(JSON.stringify({
+      type: 'http_request',
+      timestamp: new Date().toISOString(),
+      method: req.method,
+      path: req.originalUrl || req.path,
+      status: res.statusCode,
+      duration_ms: durationMs,
+      'x-forwarded-for': req.get('x-forwarded-for') || null,
+      'user-agent': req.get('user-agent') || null,
+      referer: req.get('referer') || null,
+    }));
+  });
   
   next();
 }
-

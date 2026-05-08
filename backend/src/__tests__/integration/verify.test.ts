@@ -3,17 +3,27 @@ import { browserDisplayDerivativeMock, prismaMock } from '../helpers/mocks';
 import { createPublicTestApp, createTestApp } from '../helpers/app';
 import { getDisplayUrl } from '../../lib/storage';
 import { clearVerifyPerformanceCachesForTest } from '../../routes/verify';
+import { config } from '../../config';
 
 const mockGetDisplayUrl = getDisplayUrl as jest.Mock;
 
 const app = createTestApp();
 const publicApp = createPublicTestApp();
+const originalPostHogConfig = {
+  key: config.analytics.posthog.key,
+  host: config.analytics.posthog.host,
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
   clearVerifyPerformanceCachesForTest();
   prismaMock.capture.findUnique.mockReset();
   browserDisplayDerivativeMock.getOrCreateHeifBrowserDisplayDerivativePath.mockResolvedValue('captures/test.display.jpg');
+});
+
+afterEach(() => {
+  config.analytics.posthog.key = originalPostHogConfig.key;
+  config.analytics.posthog.host = originalPostHogConfig.host;
 });
 
 const VALID_UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -270,6 +280,45 @@ describe('GET /verify/:id', () => {
     expect(res.text).toContain('class="media-frame"');
     expect(res.text).toContain('proof-watermark');
     expect(res.text).toContain('proveit-app.com');
+  });
+
+  it('omits PostHog analytics when the public key is missing', async () => {
+    config.analytics.posthog.key = '';
+    config.analytics.posthog.host = 'https://us.i.posthog.com';
+    prismaMock.capture.findUnique.mockResolvedValue(mockCapture());
+
+    const res = await request(publicApp).get(`/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.text).not.toContain('posthog.init');
+    expect(res.text).toContain('verify_page_viewed');
+  });
+
+  it('renders PostHog and verify-specific analytics when configured', async () => {
+    config.analytics.posthog.key = 'phc_test';
+    config.analytics.posthog.host = 'https://us.i.posthog.com';
+    prismaMock.capture.findUnique.mockResolvedValue(mockCapture({
+      filePath: 'captures/test.mp4',
+      mimeType: 'video/mp4',
+      verificationStatus: 'VERIFIED',
+    }));
+
+    const res = await request(publicApp).get(`/verify/${VALID_UUID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('https://us-assets.i.posthog.com/static/array.js');
+    expect(res.text).toContain('posthog.init("phc_test"');
+    expect(res.text).toContain('verify_page_viewed');
+    expect(res.text).toContain('verify_result_loaded');
+    expect(res.text).toContain('verify_share_clicked');
+    expect(res.text).toContain('verify_copy_link_clicked');
+    expect(res.text).toContain('verify_app_store_clicked');
+    expect(res.text).toContain('verify_open_source_clicked');
+    expect(res.text).toContain('"proof_id":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"');
+    expect(res.text).toContain('"verification_status":"verified"');
+    expect(res.text).toContain('"media_type":"video"');
+    expect(res.text).toContain('"source":"web"');
+    expect(res.text).toContain('"disable_session_recording":true');
   });
 
   it('keeps the canonical verify URL as HTML even when markdown is accepted', async () => {
