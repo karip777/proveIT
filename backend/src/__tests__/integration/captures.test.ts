@@ -10,7 +10,7 @@ import {
 } from '../helpers/mocks';
 import { createTestApp } from '../helpers/app';
 import { isC2PAEnabled, signAsset } from '../../services/c2pa';
-import { uploadFile, getCaptureFilePath } from '../../lib/storage';
+import { uploadFile, deleteFiles, getCaptureFilePath } from '../../lib/storage';
 import { config } from '../../config';
 import { verifyAssertion } from '../../services/appAttest';
 import { buildAndroidUploadRequestHash } from '../../services/playIntegrity';
@@ -41,11 +41,13 @@ beforeEach(() => {
   isC2PAEnabledMock.mockReturnValue(false);
   signAssetMock.mockReset();
   uploadFileMock.mockReset();
+  deleteFilesMock.mockReset();
   verifyAssertionMock.mockReset();
   buildAndroidUploadRequestHashMock.mockReset();
   buildAndroidUploadRequestHashMock.mockReturnValue('android-upload-hash');
   browserDisplayDerivativeMock.scheduleHeifBrowserDisplayDerivative.mockReset();
   uploadFileMock.mockResolvedValue('captures/test-upload.dat');
+  deleteFilesMock.mockResolvedValue(undefined);
   jest.mocked(getCaptureFilePath).mockReset();
   jest.mocked(getCaptureFilePath).mockImplementation((userId: string, captureId: string, extension = 'jpg') => (
     `captures/${userId}/${captureId}.${extension}`
@@ -110,6 +112,7 @@ function hashBuffer(buf: Buffer): string {
 const isC2PAEnabledMock = jest.mocked(isC2PAEnabled);
 const signAssetMock = jest.mocked(signAsset);
 const uploadFileMock = jest.mocked(uploadFile);
+const deleteFilesMock = jest.mocked(deleteFiles);
 const verifyAssertionMock = jest.mocked(verifyAssertion);
 const buildAndroidUploadRequestHashMock = jest.mocked(buildAndroidUploadRequestHash);
 
@@ -311,6 +314,31 @@ describe('POST /api/v1/captures', () => {
       'image/heic',
       heicBuf,
     );
+  });
+
+  it('cleans up uploaded storage objects when database creation fails', async () => {
+    mockAuthenticatedUser();
+    const jpegBuf = makeJpegBuffer();
+    const hash = hashBuffer(jpegBuf);
+
+    prismaMock.device.findFirst.mockResolvedValue(null);
+    prismaMock.capture.create.mockRejectedValue(new Error('missing database column'));
+
+    const res = await request(app)
+      .post('/api/v1/captures')
+      .set('Authorization', 'Bearer valid-token')
+      .attach('file', jpegBuf, {
+        filename: 'test.jpg',
+        contentType: 'image/jpeg',
+      })
+      .field('metadata', JSON.stringify({ client_hash: hash }));
+
+    expect(res.status).toBe(500);
+    expect(uploadFileMock).toHaveBeenCalledTimes(1);
+    expect(deleteFilesMock).toHaveBeenCalledWith([
+      expect.stringMatching(/^captures\/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\/.+\.jpg$/),
+    ]);
+    expect(prismaMock.verificationLog.createMany).not.toHaveBeenCalled();
   });
 
   it('persists depth and moire checks when scene evidence is submitted', async () => {

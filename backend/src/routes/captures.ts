@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { authenticate } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
-import { uploadFile, deleteFile, getDisplayUrl, getDisplayUrls, getCaptureFilePath, getOriginalFilePath } from '../lib/storage';
+import { uploadFile, deleteFile, deleteFiles, getDisplayUrl, getDisplayUrls, getCaptureFilePath, getOriginalFilePath } from '../lib/storage';
 import { ApiError, isValidUuid } from '../lib/errors';
 import { Prisma } from '@prisma/client';
 import crypto from 'crypto';
@@ -330,6 +330,8 @@ function registerCaptureOnChainInBackground(params: {
  * POST /captures
  */
 capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
+  const uploadedFilePaths: string[] = [];
+
   try {
     const startTime = Date.now();
     
@@ -792,12 +794,14 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     // Upload to Supabase Storage (only after hash verification passes)
     const filePath = getCaptureFilePath(userId, captureId, fileExtension);
     await uploadFile(uploadBuffer, filePath, req.file.mimetype);
+    uploadedFilePaths.push(filePath);
 
     // When C2PA signing modified the file, also store the original so that
     // journalists can download a file whose SHA-256 matches the published hash.
     if (c2paEnabled && uploadBuffer !== req.file.buffer) {
       const originalPath = getOriginalFilePath(filePath);
       await uploadFile(req.file.buffer, originalPath, req.file.mimetype);
+      uploadedFilePaths.push(originalPath);
     }
     
     // Generate a collision-resistant three-word code
@@ -937,6 +941,13 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         : 'Upload completed, but verification failed',
     });
   } catch (error) {
+    if (uploadedFilePaths.length > 0) {
+      try {
+        await deleteFiles(uploadedFilePaths);
+      } catch (cleanupError) {
+        console.warn('Could not clean up uploaded files after capture failure:', cleanupError);
+      }
+    }
     if (config.nodeEnv === 'development') {
       console.error('Upload error:', error);
     }
