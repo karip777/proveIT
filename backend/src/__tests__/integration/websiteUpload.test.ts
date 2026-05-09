@@ -15,13 +15,10 @@ function createWebsiteApp() {
 }
 
 function extractInlineScript(html: string) {
-  const start = html.indexOf('<script nonce=');
-  expect(start).toBeGreaterThanOrEqual(0);
-  const scriptStart = html.indexOf('>', start);
-  const scriptEnd = html.lastIndexOf('</script>');
-  expect(scriptStart).toBeGreaterThanOrEqual(0);
-  expect(scriptEnd).toBeGreaterThan(scriptStart);
-  return html.slice(scriptStart + 1, scriptEnd);
+  const scripts = Array.from(html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g));
+  const appScript = scripts.find((match) => match[1].includes('handleVerifyAndSharePress'));
+  expect(appScript).toBeDefined();
+  return appScript?.[1] || '';
 }
 
 describe('GET /app/upload', () => {

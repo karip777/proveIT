@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { sharedStyles, authPageStyles, renderNav, renderFooter, escapeHtml } from '../lib/htmlShared';
 import { sendMarkdown } from '../lib/markdownResponses';
+import { renderPostHogAnalytics } from '../lib/analytics';
 
 export const websiteRouter = Router();
 export const lookupApiRouter = Router();
@@ -39,7 +40,7 @@ websiteRouter.get('/index.md', (_req, res) => {
 });
 
 websiteRouter.get('/', (_req, res) => {
-  res.send(renderLandingPage());
+  res.send(renderLandingPage(res.locals.cspNonce));
 });
 
 // ==================== Auth Confirmed Page ====================
@@ -124,15 +125,15 @@ websiteRouter.get('/support.md', (_req, res) => {
 });
 
 websiteRouter.get('/privacy', (_req, res) => {
-  res.send(renderPrivacyPolicy());
+  res.send(renderPrivacyPolicy(res.locals.cspNonce));
 });
 
 websiteRouter.get('/terms', (_req, res) => {
-  res.send(renderTermsOfService());
+  res.send(renderTermsOfService(res.locals.cspNonce));
 });
 
 websiteRouter.get('/support', (_req, res) => {
-  res.send(renderSupportPage());
+  res.send(renderSupportPage(res.locals.cspNonce));
 });
 
 // ==================== Verification Lookup ====================
@@ -234,10 +235,10 @@ async function handleLookup(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    res.send(renderSearchResultsPage(rawQuery));
+    res.send(renderSearchResultsPage(rawQuery, false, res.locals.cspNonce));
   } catch (error) {
     if (config.nodeEnv === 'development') console.error('Lookup error:', error);
-    res.status(500).send(renderSearchResultsPage(rawQuery, true));
+    res.status(500).send(renderSearchResultsPage(rawQuery, true, res.locals.cspNonce));
   }
 }
 
@@ -527,7 +528,7 @@ When requesting help about a public proof, include the verification URL if avail
 
 // ==================== HTML Renderers ====================
 
-function renderLandingPage(): string {
+function renderLandingPage(nonce?: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -839,6 +840,7 @@ function renderLandingPage(): string {
       .pillars { grid-template-columns: 1fr; }
     }
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
@@ -1129,7 +1131,7 @@ function legalPageStyles(): string {
   `;
 }
 
-function renderPrivacyPolicy(): string {
+function renderPrivacyPolicy(nonce?: string): string {
   const canonicalUrl = `${config.appBaseUrl}/privacy`;
 
   return `<!DOCTYPE html>
@@ -1149,6 +1151,7 @@ function renderPrivacyPolicy(): string {
     ${sharedStyles()}
     ${legalPageStyles()}
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
@@ -1310,7 +1313,7 @@ function renderPrivacyPolicy(): string {
 </html>`;
 }
 
-function renderTermsOfService(): string {
+function renderTermsOfService(nonce?: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1324,6 +1327,7 @@ function renderTermsOfService(): string {
     ${sharedStyles()}
     ${legalPageStyles()}
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
@@ -1457,7 +1461,7 @@ function renderTermsOfService(): string {
 </html>`;
 }
 
-function renderSupportPage(): string {
+function renderSupportPage(nonce?: string): string {
   const canonicalUrl = `${config.appBaseUrl}/support`;
 
   return `<!DOCTYPE html>
@@ -1477,6 +1481,7 @@ function renderSupportPage(): string {
     ${sharedStyles()}
     ${legalPageStyles()}
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
@@ -1530,6 +1535,7 @@ function renderAuthConfirmedPage(nonce?: string): string {
     ${sharedStyles()}
     ${authPageStyles()}
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
@@ -1631,6 +1637,7 @@ function renderPasswordResetPage(
       text-align: left;
     }
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
@@ -1732,7 +1739,7 @@ function renderPasswordResetPage(
 </html>`;
 }
 
-function renderSearchResultsPage(query: string, isError = false): string {
+function renderSearchResultsPage(query: string, isError = false, nonce?: string): string {
   const title   = isError ? 'Something went wrong' : 'No match found';
   const icon    = isError ? '&#x26A0;' : '&#x1F50D;';
   const message = isError
@@ -1810,6 +1817,7 @@ function renderSearchResultsPage(query: string, isError = false): string {
     }
     .search-box button:hover { background: var(--brand-hover); }
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}

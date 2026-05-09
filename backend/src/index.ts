@@ -23,9 +23,11 @@ import { adminRouter } from './routes/admin';
 import { adminDashboardRouter } from './routes/adminDashboard';
 import { errorHandler } from './middleware/errorHandler';
 import { requestLogger } from './middleware/requestLogger';
+import { getPostHogCspOrigins } from './lib/analytics';
 
 const app = express();
 const isDev = config.nodeEnv === 'development';
+const postHogCspOrigins = getPostHogCspOrigins();
 
 // Trust proxy when behind ALB / CloudFront / Cloudflare Tunnel
 // Required for express-rate-limit to correctly identify client IPs via X-Forwarded-For
@@ -49,11 +51,21 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", 'https://cdn.jsdelivr.net', (_req, res) => `'nonce-${(res as express.Response).locals.cspNonce}'`],
+        scriptSrc: [
+          "'self'",
+          'https://cdn.jsdelivr.net',
+          ...postHogCspOrigins.scriptSrc,
+          (_req, res) => `'nonce-${(res as express.Response).locals.cspNonce}'`,
+        ],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'blob:', 'data:', ...(supabaseOrigin ? [supabaseOrigin] : [])],
         mediaSrc: ["'self'", 'blob:', 'data:', ...(supabaseOrigin ? [supabaseOrigin] : [])],
-        connectSrc: ["'self'", ...(supabaseOrigin ? [supabaseOrigin] : []), 'https://*.supabase.co'],
+        connectSrc: [
+          "'self'",
+          ...(supabaseOrigin ? [supabaseOrigin] : []),
+          'https://*.supabase.co',
+          ...postHogCspOrigins.connectSrc,
+        ],
         workerSrc: ["'self'", 'blob:'],
         fontSrc: ["'self'"],
         formAction: ["'self'"],

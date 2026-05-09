@@ -2,6 +2,16 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+const publicAppEnvs = new Set(['local', 'staging', 'production']);
+
+function normalizePublicAppEnv(value: string | undefined): 'local' | 'staging' | 'production' {
+  const normalized = value?.trim().toLowerCase();
+  if (normalized && publicAppEnvs.has(normalized)) {
+    return normalized as 'local' | 'staging' | 'production';
+  }
+  return 'local';
+}
+
 export const config = {
   // Server
   port: Math.min(65535, Math.max(1, parseInt(process.env.PORT || '3000', 10) || 3000)),
@@ -12,6 +22,22 @@ export const config = {
     enabled: process.env.HTTPS_ENABLED === 'true',
     certPath: process.env.HTTPS_CERT_PATH || '',
     keyPath: process.env.HTTPS_KEY_PATH || '',
+  },
+
+  // Public web analytics
+  analytics: {
+    appEnv: normalizePublicAppEnv(process.env.PUBLIC_APP_ENV),
+    posthog: {
+      key: process.env.PUBLIC_POSTHOG_KEY?.trim() || '',
+      host: (() => {
+        const rawHost = process.env.PUBLIC_POSTHOG_HOST?.trim() || 'https://us.i.posthog.com';
+        try {
+          return new URL(rawHost).origin;
+        } catch {
+          return 'https://us.i.posthog.com';
+        }
+      })(),
+    },
   },
   
   // CORS

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { getDisplayUrls } from '../lib/storage';
 import { sharedStyles, renderNav, renderFooter, escapeHtml, formatDate, reportStyles, renderReportWidget } from '../lib/htmlShared';
+import { renderPostHogAnalytics } from '../lib/analytics';
 
 export const authorPageRouter = Router();
 
@@ -23,12 +24,12 @@ authorPageRouter.get('/:username', async (req, res) => {
     });
 
     if (!profile || !profile.username) {
-      res.status(404).send(renderNotFoundPage());
+      res.status(404).send(renderNotFoundPage(res.locals.cspNonce));
       return;
     }
 
     if (profile.suspendedAt) {
-      res.status(410).send(renderSuspendedPage());
+      res.status(410).send(renderSuspendedPage(res.locals.cspNonce));
       return;
     }
 
@@ -70,7 +71,7 @@ authorPageRouter.get('/:username', async (req, res) => {
     }));
   } catch (error) {
     console.error('Author page error:', error);
-    res.status(500).send(renderErrorPage());
+    res.status(500).send(renderErrorPage(res.locals.cspNonce));
   }
 });
 
@@ -212,6 +213,7 @@ function renderAuthorPage(data: AuthorPageData): string {
     .empty-state p { font-size: 14px; }
     ${reportStyles()}
   </style>
+  ${renderPostHogAnalytics(data.cspNonce)}
 </head>
 <body>
   ${renderNav()}
@@ -239,7 +241,7 @@ function renderAuthorPage(data: AuthorPageData): string {
 </html>`;
 }
 
-function renderNotFoundPage(): string {
+function renderNotFoundPage(nonce?: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -257,6 +259,7 @@ function renderNotFoundPage(): string {
     }
     .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
@@ -272,7 +275,7 @@ function renderNotFoundPage(): string {
 </html>`;
 }
 
-function renderSuspendedPage(): string {
+function renderSuspendedPage(nonce?: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -291,6 +294,7 @@ function renderSuspendedPage(): string {
     }
     .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
@@ -307,7 +311,7 @@ function renderSuspendedPage(): string {
 </html>`;
 }
 
-function renderErrorPage(): string {
+function renderErrorPage(nonce?: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -325,6 +329,7 @@ function renderErrorPage(): string {
     }
     .back-link:hover { background: var(--brand-hover); text-decoration: none; }
   </style>
+  ${renderPostHogAnalytics(nonce)}
 </head>
 <body>
   ${renderNav()}
