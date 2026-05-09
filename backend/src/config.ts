@@ -2,6 +2,16 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+const publicAppEnvs = new Set(['local', 'staging', 'production']);
+
+function normalizePublicAppEnv(value: string | undefined): 'local' | 'staging' | 'production' {
+  const normalized = value?.trim().toLowerCase();
+  if (normalized && publicAppEnvs.has(normalized)) {
+    return normalized as 'local' | 'staging' | 'production';
+  }
+  return 'local';
+}
+
 export const config = {
   // Server
   port: Math.min(65535, Math.max(1, parseInt(process.env.PORT || '3000', 10) || 3000)),
@@ -16,6 +26,7 @@ export const config = {
 
   // Public web analytics
   analytics: {
+    appEnv: normalizePublicAppEnv(process.env.PUBLIC_APP_ENV),
     posthog: {
       key: process.env.PUBLIC_POSTHOG_KEY?.trim() || '',
       host: (() => {

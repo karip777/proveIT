@@ -40,6 +40,7 @@ export function getPostHogCspOrigins(): { scriptSrc: string[]; connectSrc: strin
 export function renderPostHogAnalytics(nonce?: string): string {
   const postHogKey = config.analytics.posthog.key;
   const postHogHost = config.analytics.posthog.host;
+  const appEnv = config.analytics.appEnv;
   const assetOrigin = getPostHogAssetOrigin();
 
   if (!postHogKey || !assetOrigin) return '';
@@ -47,7 +48,7 @@ export function renderPostHogAnalytics(nonce?: string): string {
   const nonceAttr = nonce ? ` nonce="${escapeHtmlAttribute(nonce)}"` : '';
   const initConfig = {
     api_host: postHogHost,
-    capture_pageview: true,
+    capture_pageview: false,
     capture_pageleave: true,
     autocapture: false,
     disable_session_recording: true,
@@ -117,12 +118,27 @@ export function renderPostHogAnalytics(nonce?: string): string {
     })(document, window.posthog || []);
 
     window.proveItAnalytics = {
+      appEnv: ${safeScriptJson(appEnv)},
       capture: function(eventName, properties) {
         if (!window.posthog || typeof window.posthog.capture !== 'function') return;
-        window.posthog.capture(eventName, properties || {});
+        var eventProperties = {};
+        properties = properties || {};
+        Object.keys(properties).forEach(function(key) {
+          eventProperties[key] = properties[key];
+        });
+        eventProperties.app_env = ${safeScriptJson(appEnv)};
+        window.posthog.capture(eventName, eventProperties);
+      },
+      capturePageview: function() {
+        this.capture('$pageview', {
+          path: window.location.pathname,
+          current_url: window.location.href
+        });
       }
     };
 
     window.posthog.init(${safeScriptJson(postHogKey)}, ${serializedConfig});
+    window.posthog.register({ app_env: ${safeScriptJson(appEnv)} });
+    window.proveItAnalytics.capturePageview();
   </script>`;
 }

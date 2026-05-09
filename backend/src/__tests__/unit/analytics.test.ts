@@ -7,11 +7,13 @@ import {
 } from '../../lib/analytics';
 
 const originalPostHogConfig = {
+  appEnv: config.analytics.appEnv,
   key: config.analytics.posthog.key,
   host: config.analytics.posthog.host,
 };
 
 afterEach(() => {
+  config.analytics.appEnv = originalPostHogConfig.appEnv;
   config.analytics.posthog.key = originalPostHogConfig.key;
   config.analytics.posthog.host = originalPostHogConfig.host;
 });
@@ -52,6 +54,7 @@ describe('PostHog analytics helpers', () => {
   });
 
   it('initializes PostHog without session replay or autocapture', () => {
+    config.analytics.appEnv = 'staging';
     config.analytics.posthog.key = 'phc_test';
     config.analytics.posthog.host = 'https://us.i.posthog.com';
 
@@ -59,9 +62,12 @@ describe('PostHog analytics helpers', () => {
 
     expect(html).toContain('nonce="test-nonce"');
     expect(html).toContain('https://us-assets.i.posthog.com/static/array.js');
-    expect(html).toContain('"capture_pageview":true');
+    expect(html).toContain('"capture_pageview":false');
     expect(html).toContain('"autocapture":false');
     expect(html).toContain('"disable_session_recording":true');
+    expect(html).toContain('window.posthog.register({ app_env: "staging" })');
+    expect(html).toContain("this.capture('$pageview'");
+    expect(html).toContain('eventProperties.app_env = "staging"');
     expect(html).toContain('stopSessionRecording');
   });
 });

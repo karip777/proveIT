@@ -10,6 +10,7 @@ const mockGetDisplayUrl = getDisplayUrl as jest.Mock;
 const app = createTestApp();
 const publicApp = createPublicTestApp();
 const originalPostHogConfig = {
+  appEnv: config.analytics.appEnv,
   key: config.analytics.posthog.key,
   host: config.analytics.posthog.host,
 };
@@ -22,6 +23,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  config.analytics.appEnv = originalPostHogConfig.appEnv;
   config.analytics.posthog.key = originalPostHogConfig.key;
   config.analytics.posthog.host = originalPostHogConfig.host;
 });
@@ -295,6 +297,7 @@ describe('GET /verify/:id', () => {
   });
 
   it('renders PostHog and verify-specific analytics when configured', async () => {
+    config.analytics.appEnv = 'production';
     config.analytics.posthog.key = 'phc_test';
     config.analytics.posthog.host = 'https://us.i.posthog.com';
     prismaMock.capture.findUnique.mockResolvedValue(mockCapture({
@@ -314,10 +317,13 @@ describe('GET /verify/:id', () => {
     expect(res.text).toContain('verify_copy_link_clicked');
     expect(res.text).toContain('verify_app_store_clicked');
     expect(res.text).toContain('verify_open_source_clicked');
+    expect(res.text).not.toContain('production_verify_page_viewed');
     expect(res.text).toContain('"proof_id":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"');
     expect(res.text).toContain('"verification_status":"verified"');
     expect(res.text).toContain('"media_type":"video"');
     expect(res.text).toContain('"source":"web"');
+    expect(res.text).toContain('eventProperties.app_env = "production"');
+    expect(res.text).toContain("this.capture('$pageview'");
     expect(res.text).toContain('"disable_session_recording":true');
   });
 
