@@ -38,6 +38,8 @@ PUBLIC_POSTHOG_KEY=...
 PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
 ```
 
+They are runtime variables, not Docker build arguments. Public pages are server-rendered by the backend at request time, so the Docker image does not need the PostHog values during `docker build`.
+
 ## CSP
 
 The backend keeps the existing nonce-based CSP and adds only the exact PostHog hosts required for the configured region:
