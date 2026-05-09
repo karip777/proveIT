@@ -130,3 +130,13 @@ Implementation references:
 
 - Keep workflow docs aligned with actual scripts.
 - If you change iOS or Android testing behavior, update both `README.md` and this file.
+
+## PR creation
+
+GitHub connector is not authorized for this repo (returns 404). Do not use it.
+
+Always create PRs via:
+`gh pr create --draft --fill`
+(fallback: add `--title` and `--body` if needed)
+
+After creation, return only: PR URL, branch, summary, tests run.

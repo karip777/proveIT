@@ -91,7 +91,23 @@ jobs:
         id: task-def
         run: |
           jq --arg IMG "${{ steps.build.outputs.image }}" \
-            '.containerDefinitions[0].image = $IMG | {
+            '
+            def ensure_secret($name; $sourceName):
+              if any(.containerDefinitions[0].secrets[]?; .name == $name) then
+                .
+              else
+                (first(.containerDefinitions[0].secrets[]? | select(.name == $sourceName) | .valueFrom) // error("Cannot add " + $name + ": missing " + $sourceName + " secret mapping")) as $source
+                | .containerDefinitions[0].secrets = ((.containerDefinitions[0].secrets // []) + [{
+                    "name": $name,
+                    "valueFrom": ($source | sub(":" + $sourceName + "::$"; ":" + $name + "::"))
+                  }])
+              end;
+
+            .containerDefinitions[0].image = $IMG
+            | ensure_secret("PUBLIC_APP_ENV"; "APP_BASE_URL")
+            | ensure_secret("PUBLIC_POSTHOG_KEY"; "APP_BASE_URL")
+            | ensure_secret("PUBLIC_POSTHOG_HOST"; "APP_BASE_URL")
+            | {
               family, taskRoleArn, executionRoleArn, networkMode,
               containerDefinitions, requiresCompatibilities, cpu, memory,
               runtimePlatform

@@ -117,7 +117,41 @@ import json
 with open('$CURRENT_TASK_FILE', 'r', encoding='utf-8') as infile:
     td = json.load(infile)
 
-td['containerDefinitions'][0]['image'] = '${FULL_IMAGE}'
+container = td['containerDefinitions'][0]
+container['image'] = '${FULL_IMAGE}'
+
+def ensure_secret(name, source_name='APP_BASE_URL'):
+    secrets = container.setdefault('secrets', [])
+    if any(secret.get('name') == name for secret in secrets):
+        return
+
+    source_value = next(
+        (
+            secret.get('valueFrom')
+            for secret in secrets
+            if secret.get('name') == source_name
+        ),
+        None,
+    )
+    if not source_value:
+        raise SystemExit(f'Cannot add {name}: missing {source_name} secret mapping')
+
+    source_suffix = f':{source_name}::'
+    if not source_value.endswith(source_suffix):
+        raise SystemExit(f'Cannot derive {name}: unexpected {source_name} secret mapping format')
+
+    secrets.append({
+        'name': name,
+        'valueFrom': f'{source_value[:-len(source_suffix)]}:{name}::',
+    })
+
+for analytics_secret in (
+    'PUBLIC_APP_ENV',
+    'PUBLIC_POSTHOG_KEY',
+    'PUBLIC_POSTHOG_HOST',
+):
+    ensure_secret(analytics_secret)
+
 out = {
     k: td[k]
     for k in (
