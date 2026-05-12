@@ -68,6 +68,8 @@ describe('public markdown pages', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('text/html');
     expect(res.text).toContain('<link rel="alternate" type="text/markdown"');
+    expect(res.text).toContain('href="https://apps.apple.com/us/app/proveit-camera/id6761657598"');
+    expect(res.text).toContain('Download for iOS');
   });
 });
 
