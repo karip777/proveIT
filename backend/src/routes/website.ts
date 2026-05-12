@@ -971,7 +971,7 @@ function renderLandingPage(nonce?: string): string {
       <h2>Start proving what's real</h2>
       <p>Download ProveIT and make every photo and video you take verifiable.</p>
       <div class="cta-badges">
-        <span class="badge-placeholder">iOS &mdash; Coming Soon</span>
+        <a class="badge-link" href="https://apps.apple.com/us/app/proveit-camera/id6761657598" target="_blank" rel="noopener">Download for iOS</a>
         <span class="badge-placeholder">Android &mdash; Coming Soon</span>
       </div>
     </div>
