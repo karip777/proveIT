@@ -23,6 +23,18 @@ die() {
   exit 1
 }
 
+die_missing_ios_platform_support() {
+  cat >&2 <<'EOF'
+Error: Xcode cannot resolve an iOS Simulator destination because iOS Platform Support is missing.
+
+Install it from Xcode > Settings > Components > Platform Support > iOS > Get, or run:
+  xcodebuild -downloadPlatform iOS
+
+Then rerun ./scripts/ios-test.sh.
+EOF
+  exit 1
+}
+
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   usage
   exit 0
@@ -127,6 +139,10 @@ find_sim_destination() {
   if [[ -n "$destination" ]]; then
     printf '%s\n' "$destination"
     return
+  fi
+
+  if printf '%s\n' "$destinations" | grep -Eiq 'iOS [0-9][^ ]* is not installed|download and install the platform from Xcode > Settings > Components'; then
+    die_missing_ios_platform_support
   fi
 
   # Fallback: discover a simulator via simctl when xcodebuild cannot resolve

@@ -152,6 +152,8 @@ Use this wrapper instead of ad hoc `xcodebuild` commands. It discovers an availa
 
 If you need a specific simulator destination, override it with `PROVEIT_IOS_TEST_DESTINATION`.
 
+If Xcode reports that iOS platform support is missing, install it from Xcode > Settings > Components > Platform Support > iOS > Get, or run `xcodebuild -downloadPlatform iOS`, then rerun `./scripts/ios-test.sh`.
+
 The App Store marketing-version preflight runs separately:
 
 ```bash
