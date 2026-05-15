@@ -3,12 +3,14 @@ import AVFoundation
 
 struct CameraPreviewView: UIViewRepresentable {
     let session: AVCaptureSession
+    let cameraPosition: AVCaptureDevice.Position
     var onTapFocus: ((CGPoint, CGPoint) -> Void)?
     var onInterfaceOrientationChange: ((UIInterfaceOrientation) -> Void)?
     
     func makeUIView(context: Context) -> CameraPreviewUIView {
         let view = CameraPreviewUIView()
         view.setSession(session)
+        view.setCameraPosition(cameraPosition)
         view.onTapFocus = onTapFocus
         view.onInterfaceOrientationChange = onInterfaceOrientationChange
         return view
@@ -16,6 +18,7 @@ struct CameraPreviewView: UIViewRepresentable {
     
     func updateUIView(_ uiView: CameraPreviewUIView, context: Context) {
         uiView.setSession(session)
+        uiView.setCameraPosition(cameraPosition)
         uiView.onTapFocus = onTapFocus
         uiView.onInterfaceOrientationChange = onInterfaceOrientationChange
     }
@@ -28,6 +31,7 @@ class CameraPreviewUIView: UIView {
     
     private weak var currentSession: AVCaptureSession?
     private var lastInterfaceOrientation: UIInterfaceOrientation?
+    private var cameraPosition: AVCaptureDevice.Position = .back
     
     private var previewLayer: AVCaptureVideoPreviewLayer {
         layer as! AVCaptureVideoPreviewLayer
@@ -51,6 +55,12 @@ class CameraPreviewUIView: UIView {
         guard currentSession !== session else { return }
         currentSession = session
         previewLayer.session = session
+    }
+
+    func setCameraPosition(_ position: AVCaptureDevice.Position) {
+        guard cameraPosition != position else { return }
+        cameraPosition = position
+        setNeedsLayout()
     }
     
     private func setup() {
@@ -77,13 +87,19 @@ class CameraPreviewUIView: UIView {
 
         let interfaceOrientation = window?.windowScene?.interfaceOrientation ?? .portrait
 
-        guard let connection = previewLayer.connection,
-              connection.isVideoOrientationSupported,
-              let orientation = AVCaptureVideoOrientation(interfaceOrientation: interfaceOrientation) else {
+        guard let connection = previewLayer.connection else {
             return
         }
 
-        connection.videoOrientation = orientation
+        if connection.isVideoOrientationSupported,
+           let orientation = AVCaptureVideoOrientation(interfaceOrientation: interfaceOrientation) {
+            connection.videoOrientation = orientation
+        }
+
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = cameraPosition == .front
+        }
 
         guard interfaceOrientation != lastInterfaceOrientation else { return }
         lastInterfaceOrientation = interfaceOrientation
