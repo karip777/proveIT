@@ -303,76 +303,113 @@ struct CameraView: View {
     // MARK: - Camera Preview (persistent, never recreated)
     
     private var cameraPreviewContent: some View {
-        GeometryReader { previewGeo in
-            ZStack {
-                CameraPreviewView(
-                    session: cameraManager.captureSession,
-                    onTapFocus: { devicePoint, viewPoint in
-                        Self.focusFeedback.impactOccurred()
-                        cameraManager.focus(at: devicePoint, viewPoint: viewPoint)
-                        showExposureSlider = true
-                        exposureDragOffset = 0
-                    },
-                    onInterfaceOrientationChange: { interfaceOrientation in
-                        cameraManager.updateCaptureOrientation(interfaceOrientation)
-                    }
-                )
-                .clipped()
-                .gesture(pinchToZoomGesture)
-                
-                if let vp = cameraManager.focusViewPoint {
-                    let posX = vp.x * previewGeo.size.width
-                    let posY = vp.y * previewGeo.size.height
-                    
-                    FocusIndicatorView(
-                        exposureOffset: cameraManager.exposureOffset,
-                        showSlider: showExposureSlider
+        ZStack {
+            Color.black
+
+            GeometryReader { previewGeo in
+                ZStack {
+                    CameraPreviewView(
+                        session: cameraManager.captureSession,
+                        cameraPosition: cameraManager.cameraPosition,
+                        onTapFocus: { devicePoint, viewPoint in
+                            Self.focusFeedback.impactOccurred()
+                            cameraManager.focus(at: devicePoint, viewPoint: viewPoint)
+                            showExposureSlider = true
+                            exposureDragOffset = 0
+                        },
+                        onInterfaceOrientationChange: { interfaceOrientation in
+                            cameraManager.updateCaptureOrientation(interfaceOrientation)
+                        }
                     )
-                    .position(x: posX, y: posY)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-                    .animation(.easeOut(duration: 0.15), value: cameraManager.focusViewPoint != nil)
-                    
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .frame(width: 160, height: previewGeo.size.height * 0.6)
-                        .position(x: posX, y: posY)
-                        .gesture(
-                            DragGesture(minimumDistance: 4)
-                                .onChanged { value in
-                                    showExposureSlider = true
-                                    let delta = Float(-value.translation.height / 150)
-                                    cameraManager.adjustExposure(by: delta)
-                                }
-                                .onEnded { _ in
-                                    cameraManager.finishExposureAdjustment()
-                                }
+                    .clipped()
+                    .gesture(pinchToZoomGesture)
+
+                    if let vp = cameraManager.focusViewPoint {
+                        let posX = vp.x * previewGeo.size.width
+                        let posY = vp.y * previewGeo.size.height
+
+                        FocusIndicatorView(
+                            exposureOffset: cameraManager.exposureOffset,
+                            showSlider: showExposureSlider
                         )
-                }
-                
-                if cameraManager.isRecording {
-                    VStack {
-                        recordingIndicator
-                            .padding(.top, 16)
-                        Spacer()
-                    }
-                }
-                
-                if isPinching {
-                    zoomIndicatorOverlay
-                }
-                
-                if showFlash {
-                    Color.white
-                        .ignoresSafeArea()
+                        .position(x: posX, y: posY)
+                        .allowsHitTesting(false)
                         .transition(.opacity)
-                }
-                
-                if let error = cameraManager.error, !cameraManager.isSessionRunning {
-                    cameraErrorView(error)
+                        .animation(.easeOut(duration: 0.15), value: cameraManager.focusViewPoint != nil)
+
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .frame(width: 160, height: previewGeo.size.height * 0.6)
+                            .position(x: posX, y: posY)
+                            .gesture(
+                                DragGesture(minimumDistance: 4)
+                                    .onChanged { value in
+                                        showExposureSlider = true
+                                        let delta = Float(-value.translation.height / 150)
+                                        cameraManager.adjustExposure(by: delta)
+                                    }
+                                    .onEnded { _ in
+                                        cameraManager.finishExposureAdjustment()
+                                    }
+                            )
+                    }
+
+                    if cameraManager.isRecording {
+                        VStack {
+                            recordingIndicator
+                                .padding(.top, 16)
+                            Spacer()
+                        }
+                    }
+
+                    if isPinching {
+                        zoomIndicatorOverlay
+                    }
+
+                    if showFlash {
+                        Color.white
+                            .ignoresSafeArea()
+                            .transition(.opacity)
+                    }
+
+                    if let error = cameraManager.error, !cameraManager.isSessionRunning {
+                        cameraErrorView(error)
+                    }
                 }
             }
+            .padding(cameraPreviewInsets)
         }
+    }
+
+    private var cameraPreviewInsets: EdgeInsets {
+        // Match the AVCaptureVideoPreviewLayer bounds to the visible capture area.
+        // If it extends behind controls, aspect-fill crops tighter than the saved media.
+        if screenLayout.isLandscape {
+            return EdgeInsets(
+                top: 0,
+                leading: landscapeSidebarWidth,
+                bottom: 0,
+                trailing: landscapeSidebarWidth
+            )
+        }
+
+        return EdgeInsets(
+            top: 50,
+            leading: 0,
+            bottom: portraitBottomControlsHeight,
+            trailing: 0
+        )
+    }
+
+    private var portraitBottomControlsHeight: CGFloat {
+        var height: CGFloat = 80
+        height += 24
+
+        if !cameraManager.availableZoomFactors.isEmpty {
+            height += 56
+        }
+
+        return height
     }
 
     @ViewBuilder

@@ -5,7 +5,6 @@ import Combine
 import CoreMedia
 import ImageIO
 import AVFAudio
-import UniformTypeIdentifiers
 
 struct CaptureResult {
     let fileData: Data
@@ -324,6 +323,21 @@ final class CameraManager: NSObject, ObservableObject {
            movieConnection.isVideoOrientationSupported {
             movieConnection.videoOrientation = orientation
         }
+
+        applyCaptureMirroring()
+    }
+
+    private func applyCaptureMirroring() {
+        let shouldMirror = videoDeviceInput?.device.position == .front
+
+        configureMirroring(photoOutput.connection(with: .video), shouldMirror: shouldMirror)
+        configureMirroring(movieOutput.connection(with: .video), shouldMirror: shouldMirror)
+    }
+
+    private func configureMirroring(_ connection: AVCaptureConnection?, shouldMirror: Bool) {
+        guard let connection, connection.isVideoMirroringSupported else { return }
+        connection.automaticallyAdjustsVideoMirroring = false
+        connection.isVideoMirrored = shouldMirror
     }
     
     // MARK: - Focus & Exposure
@@ -627,6 +641,8 @@ final class CameraManager: NSObject, ObservableObject {
                     if self.photoOutput.isDepthDataDeliverySupported {
                         self.photoOutput.isDepthDataDeliveryEnabled = true
                     }
+
+                    self.applyCaptureMirroring()
                     
                     Task { @MainActor in
                         self.cameraPosition = newPosition
@@ -681,7 +697,8 @@ final class CameraManager: NSObject, ObservableObject {
                     && self.photoOutput.isDepthDataDeliveryEnabled {
                     settings.isDepthDataDeliveryEnabled = true
                 }
-                
+
+                self.applyCaptureMirroring()
                 self.photoOutput.capturePhoto(with: settings, delegate: self)
             }
         }
@@ -711,6 +728,7 @@ final class CameraManager: NSObject, ObservableObject {
                 seconds: CameraManager.maxRecordingDuration,
                 preferredTimescale: 600
             )
+            self.applyCaptureMirroring()
             
             let tempDir = FileManager.default.temporaryDirectory
             let fileName = "ProveIT_\(UUID().uuidString).mov"
@@ -818,30 +836,6 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         return UIImage(cgImage: cgThumb).normalizedForDisplay()
     }
     
-    /// Mirror photo data horizontally for front camera captures so the saved photo
-    /// matches what the user saw in the preview. Preserves the original format
-    /// (HEIF or JPEG) and metadata via CGImageDestination.
-    private static func mirrorImageHorizontally(_ data: Data) -> Data? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
-
-        let sourceProperties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        let uti = CGImageSourceGetType(source) ?? (UTType.jpeg.identifier as CFString)
-
-        let mirrored = UIImage(cgImage: cgImage, scale: 1.0, orientation: .upMirrored)
-
-        let output = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(output, uti, 1, nil),
-              let finalCG = mirrored.cgImage else { return nil }
-
-        var properties: [CFString: Any] = sourceProperties ?? [:]
-        properties[kCGImageDestinationLossyCompressionQuality] = 0.95
-
-        CGImageDestinationAddImage(dest, finalCG, properties as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { return nil }
-        return output as Data
-    }
-    
     nonisolated func photoOutput(
         _ output: AVCapturePhotoOutput,
         didFinishProcessingPhoto photo: AVCapturePhoto,
@@ -856,7 +850,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             return
         }
         
-        guard var fileData = photo.fileDataRepresentation() else {
+        guard let fileData = photo.fileDataRepresentation() else {
             Task { @MainActor in
                 self.isCapturing = false
                 self.photoContinuation?.resume(throwing: CameraError.captureFailed)
@@ -879,14 +873,9 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         #endif
         
         Task { @MainActor [weak self] in
-            let isFront = self?.cameraPosition == .front
             let capability = self?.depthCapability ?? .none
             
             CameraManager.processingQueue.async {
-                if isFront, let mirrored = CameraManager.mirrorImageHorizontally(fileData) {
-                    fileData = mirrored
-                }
-                
                 let thumbnail = CameraManager.createThumbnail(from: fileData)
                     ?? UIImage(systemName: "photo")!
                 
