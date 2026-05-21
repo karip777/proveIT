@@ -184,7 +184,6 @@ export function renderNav(): string {
       <a href="/" class="nav-logo"><span class="nav-mark">&#x2713;</span>Prove<span>IT</span></a>
       <div class="nav-links">
         <a href="/#how-it-works">How it works</a>
-        <a href="/app/upload">Upload (Beta)</a>
         <a href="/" class="nav-cta">Verify</a>
       </div>
     </div>

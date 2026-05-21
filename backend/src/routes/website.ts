@@ -548,38 +548,229 @@ function renderLandingPage(nonce?: string): string {
     /* Hero */
     .hero {
       text-align: center;
-      padding: 80px 0 48px;
+      padding: 96px 0 24px;
+      position: relative;
     }
-    .hero-mark {
-      width: 72px;
-      height: 72px;
-      margin: 0 auto 24px;
-      background: linear-gradient(135deg, var(--brand), var(--brand-hover));
-      border-radius: 18px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 34px;
-      font-weight: 900;
-      line-height: 1;
-      color: var(--on-brand);
-      box-shadow: 0 8px 32px var(--brand-shadow);
+    .hero::before {
+      content: '';
+      position: absolute;
+      top: -80px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 800px;
+      height: 500px;
+      background: radial-gradient(ellipse at center, rgba(247,186,36,0.07) 0%, transparent 70%);
+      pointer-events: none;
     }
     .hero h1 {
-      font-size: 42px;
+      font-size: 48px;
       font-weight: 800;
       color: #fff;
-      letter-spacing: -1.5px;
+      letter-spacing: -2px;
       line-height: 1.08;
       margin-bottom: 16px;
     }
-    .hero h1 .accent { color: var(--brand); }
     .hero .hero-sub {
-      font-size: 17px;
-      color: #a3a3a3;
-      max-width: 540px;
+      font-size: 16px;
+      color: #737373;
+      max-width: 600px;
       margin: 0 auto 32px;
-      line-height: 1.65;
+      line-height: 1.7;
+    }
+    .hero-ctas {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .cta-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 20px;
+      background: var(--brand);
+      color: var(--on-brand);
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 10px;
+      text-decoration: none;
+      transition: background 0.2s, transform 0.15s;
+    }
+    .cta-primary:hover {
+      background: var(--brand-hover);
+      text-decoration: none;
+      transform: translateY(-1px);
+    }
+    .cta-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 20px;
+      background: transparent;
+      color: #e5e5e5;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid #333;
+      border-radius: 10px;
+      text-decoration: none;
+      transition: border-color 0.2s, color 0.2s, transform 0.15s;
+    }
+    .cta-secondary:hover {
+      border-color: #555;
+      color: #fff;
+      text-decoration: none;
+      transform: translateY(-1px);
+    }
+
+    /* Gallery */
+    .gallery-section {
+      position: relative;
+      padding: 0 0 24px;
+      overflow: hidden;
+      perspective: 2400px;
+      perspective-origin: 50% 50%;
+    }
+    .gallery-viewport {
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      cursor: grab;
+      -webkit-user-select: none;
+      user-select: none;
+      padding: 14px 0 20px;
+    }
+    .gallery-viewport::-webkit-scrollbar { display: none; }
+    .gallery-viewport.dragging { cursor: grabbing; }
+    .gallery-section::before,
+    .gallery-section::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 200px;
+      z-index: 2;
+      pointer-events: none;
+    }
+    .gallery-section::before {
+      left: 0;
+      background: linear-gradient(90deg, #0a0a0a 15%, transparent);
+    }
+    .gallery-section::after {
+      right: 0;
+      background: linear-gradient(270deg, #0a0a0a 15%, transparent);
+    }
+    .gallery-track {
+      display: flex;
+      gap: 30px;
+      padding: 0 200px;
+      width: max-content;
+      transform-style: preserve-3d;
+      transform: rotateX(6deg);
+    }
+    .gallery-photo {
+      flex: 0 0 180px;
+      height: 260px;
+      position: relative;
+      transform-style: preserve-3d;
+      transform: rotateY(34deg);
+      transform-origin: center center;
+      transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .gallery-photo:hover {
+      transform: rotateY(18deg) translateZ(50px);
+      z-index: 10;
+    }
+    .photo-cover {
+      position: absolute;
+      inset: 0;
+      border-radius: 3px;
+      overflow: hidden;
+      backface-visibility: hidden;
+      box-shadow:
+        0 18px 40px rgba(0,0,0,0.7),
+        0 6px 14px rgba(0,0,0,0.5),
+        inset 0 0 0 1px rgba(255,255,255,0.04);
+    }
+    .photo-spine {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 26px;
+      height: 100%;
+      background:
+        linear-gradient(90deg,
+          rgba(10,10,12,0.98) 0%,
+          rgba(30,30,33,0.95) 30%,
+          rgba(45,45,50,0.95) 70%,
+          rgba(20,20,22,0.98) 100%);
+      transform: translateX(26px) rotateY(-90deg);
+      transform-origin: left center;
+      border-radius: 0 2px 2px 0;
+      box-shadow: inset 0 0 14px rgba(0,0,0,0.5);
+    }
+    .photo-spine::before {
+      content: '';
+      position: absolute;
+      top: 8%;
+      bottom: 8%;
+      left: 5px;
+      right: 5px;
+      border-left: 1px solid rgba(0,0,0,0.4);
+      border-right: 1px solid rgba(255,255,255,0.05);
+    }
+    .photo-edge {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 14px;
+      height: 100%;
+      background:
+        repeating-linear-gradient(90deg,
+          rgba(200,192,175,0.9) 0px,
+          rgba(225,218,200,0.95) 1px,
+          rgba(245,240,225,0.95) 2px);
+      transform: translateX(-14px) rotateY(-90deg);
+      transform-origin: right center;
+      box-shadow: inset 0 0 6px rgba(0,0,0,0.25);
+    }
+    .photo-bg {
+      position: absolute;
+      inset: 0;
+    }
+    .photo-label {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 28px 14px 14px;
+      background: linear-gradient(transparent, rgba(0,0,0,0.85));
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(255,255,255,0.9);
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+    }
+    .photo-verified {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      width: 20px;
+      height: 20px;
+      background: var(--brand);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      color: var(--on-brand);
+      font-weight: 900;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    }
+
+    /* Verify */
+    .verify-section {
+      text-align: center;
+      padding: 48px 0 16px;
     }
     .trust-bar {
       display: flex;
@@ -829,14 +1020,35 @@ function renderLandingPage(nonce?: string): string {
       text-decoration: none;
     }
 
+    @media (max-width: 768px) {
+      .hero { padding: 80px 0 40px; }
+      .hero h1 { font-size: 34px; letter-spacing: -1.5px; }
+      .hero .hero-sub { font-size: 14px; }
+      .gallery-section { perspective: 1800px; }
+      .gallery-track { padding: 0 100px; gap: 24px; transform: rotateX(5deg); }
+      .gallery-photo { flex: 0 0 140px; height: 200px; transform: rotateY(32deg); }
+      .photo-spine { width: 20px; transform: translateX(20px) rotateY(-90deg); }
+      .photo-edge { width: 10px; transform: translateX(-10px) rotateY(-90deg); }
+      .gallery-section::before,
+      .gallery-section::after { width: 120px; }
+    }
     @media (max-width: 480px) {
-      .hero { padding: 48px 0 32px; }
-      .hero h1 { font-size: 30px; letter-spacing: -1px; }
-      .hero .hero-sub { font-size: 15px; }
+      .hero { padding: 56px 0 28px; }
+      .hero h1 { font-size: 26px; letter-spacing: -0.8px; }
+      .hero .hero-sub { font-size: 13px; margin-bottom: 24px; }
+      .hero-ctas { flex-direction: column; align-items: center; }
+      .cta-primary, .cta-secondary { width: 100%; max-width: 240px; justify-content: center; }
       .search-box input { padding: 12px 14px; font-size: 14px; }
       .search-box button { padding: 12px 16px; font-size: 14px; }
       .trust-bar { gap: 12px; }
       .trust-bar span { font-size: 10px; }
+      .gallery-section { perspective: 1400px; }
+      .gallery-track { padding: 0 60px; gap: 18px; transform: rotateX(4deg); }
+      .gallery-photo { flex: 0 0 110px; height: 160px; transform: rotateY(30deg); }
+      .photo-spine { width: 16px; transform: translateX(16px) rotateY(-90deg); }
+      .photo-edge { width: 8px; transform: translateX(-8px) rotateY(-90deg); }
+      .gallery-section::before,
+      .gallery-section::after { width: 70px; }
       .pillars { grid-template-columns: 1fr; }
     }
   </style>
@@ -846,12 +1058,37 @@ function renderLandingPage(nonce?: string): string {
   ${renderNav()}
 
   <div class="container">
-    <!-- Hero -->
     <div class="hero">
-      <div class="hero-mark">&#x2713;</div>
-      <h1>Verify any photo or<br>video is <span class="accent">real</span></h1>
-      <p class="hero-sub">ProveIT uses cryptographic verification to prove photos and videos haven't been tampered with. Verify any capture instantly.</p>
+      <h1>Cryptographic proof for every photo and video</h1>
+      <p class="hero-sub">ProveIT uses hardware-level signing, server verification, and blockchain sealing to prove your media hasn't been tampered with.</p>
+      <div class="hero-ctas">
+        <a class="cta-primary" href="https://apps.apple.com/us/app/proveit-camera/id6761657598" target="_blank" rel="noopener">Download for iOS</a>
+        <a class="cta-secondary" href="#verify">Verify a capture</a>
+      </div>
+    </div>
+  </div>
 
+  <section class="gallery-section">
+    <div class="gallery-viewport">
+      <div class="gallery-track" id="galleryTrack">
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#1a1a2e 0%,#16213e 40%,#e94560 80%,#f7ba24 100%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Breaking News</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#0d1117 0%,#0d3b66 40%,#1d8eaf 70%,#86c5d8 100%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Maritime</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#0b2710 0%,#1b4332 40%,#40916c 75%,#95d5b2 100%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Environmental</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#0a0a1a 0%,#1a1a3e 35%,#2d3a6d 65%,#ffd166 100%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Street Photography</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#1a1a2e 0%,#3d405b 30%,#a8a8c0 60%,#e8e8f0 85%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Real Estate</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#1a0f05 0%,#5c3a1e 30%,#d4a373 65%,#f4e1c1 100%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Site Inspection</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#020024 0%,#090979 30%,#00d4ff 70%,#a8ff78 100%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Science</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#0f0f1a 0%,#1c1c3a 30%,#3a3a5c 55%,#8b8bab 80%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Weather Event</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#0a0000 0%,#3d0000 25%,#950101 55%,#ff4500 80%,#ffba08 100%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Incident Report</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#004e64 0%,#009688 35%,#26c6da 65%,#e0f7fa 100%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Fieldwork</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#000428 0%,#004e92 50%,#0088cc 100%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Investigative</div></div></div>
+        <div class="gallery-photo"><div class="photo-spine"></div><div class="photo-edge"></div><div class="photo-cover"><div class="photo-bg" style="background:linear-gradient(180deg,#1a1005 0%,#5c2e00 25%,#b85c1f 50%,#e8a838 75%,#fce38a 100%)"></div><div class="photo-verified">&#x2713;</div><div class="photo-label">Seasonal Record</div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="container">
+    <div class="verify-section" id="verify">
       <div class="search-box">
         <form action="/lookup" method="POST">
           <input type="text" name="q" placeholder="Enter word code, hash, or verification link..." autocomplete="off" />
@@ -859,7 +1096,6 @@ function renderLandingPage(nonce?: string): string {
         </form>
         <div class="search-hint">Try: room-tooled-macro &nbsp;|&nbsp; room tooled macro &nbsp;|&nbsp; room,tooled,macro &nbsp;|&nbsp; a SHA-256 hash</div>
       </div>
-
       <div class="trust-bar">
         <span><span class="dot"></span> Hardware-signed</span>
         <span><span class="dot"></span> Server-verified</span>
@@ -978,6 +1214,60 @@ function renderLandingPage(nonce?: string): string {
   </div>
 
   ${renderFooter()}
+
+  <script${nonce ? ' nonce="' + nonce + '"' : ''}>
+  (function() {
+    var track = document.getElementById('galleryTrack');
+    if (!track) return;
+    var vp = track.parentElement;
+    if (!vp) return;
+
+    var isDrag = false, startX = 0, scrollStart = 0, moved = false;
+    vp.addEventListener('mousedown', function(e) {
+      isDrag = true; moved = false;
+      startX = e.pageX; scrollStart = vp.scrollLeft;
+      vp.classList.add('dragging');
+    });
+    document.addEventListener('mouseup', function() {
+      isDrag = false; vp.classList.remove('dragging');
+    });
+    document.addEventListener('mousemove', function(e) {
+      if (!isDrag) return;
+      e.preventDefault();
+      moved = true;
+      vp.scrollLeft = scrollStart - (e.pageX - startX);
+    });
+    vp.addEventListener('click', function(e) {
+      if (moved) e.preventDefault();
+    }, true);
+
+    var paused = false;
+    vp.addEventListener('mouseenter', function() { paused = true; });
+    vp.addEventListener('mouseleave', function() { paused = false; });
+
+    var pos = 0;
+    var speed = 0.6;
+    var lastTs = 0;
+    function autoScroll(ts) {
+      var dt = lastTs ? (ts - lastTs) : 16;
+      lastTs = ts;
+      if (!paused && !isDrag) {
+        var max = vp.scrollWidth - vp.clientWidth;
+        if (max > 0) {
+          pos += speed * (dt / 16);
+          if (pos >= max) pos = 0;
+          vp.scrollLeft = pos;
+        }
+      } else {
+        pos = vp.scrollLeft;
+      }
+      requestAnimationFrame(autoScroll);
+    }
+
+    vp.scrollLeft = 0;
+    requestAnimationFrame(autoScroll);
+  })();
+  </script>
 </body>
 </html>`;
 }
