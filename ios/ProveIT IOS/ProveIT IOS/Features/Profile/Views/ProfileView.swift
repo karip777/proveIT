@@ -9,6 +9,7 @@ struct ProfileView: View {
     @State private var showingLogoutAlert = false
     @State private var showingDeleteAccountAlert = false
     @State private var showingUpgradeSheet = false
+    @State private var showingSpacesTerms = false
     @State private var isDeleting = false
     @State private var deletePassword = ""
     @State private var isDeletePasswordVisible = false
@@ -29,6 +30,10 @@ struct ProfileView: View {
                 // Settings
                 Section("Settings") {
                     settingsSection
+                }
+
+                Section("Spaces") {
+                    spacesSection
                 }
                 
                 // About
@@ -79,6 +84,12 @@ struct ProfileView: View {
             .sheet(isPresented: $showingUpgradeSheet) {
                 UpgradeAccountView()
                     .environmentObject(authManager)
+            }
+            .sheet(isPresented: $showingSpacesTerms) {
+                SpacesTermsView {
+                    showingSpacesTerms = false
+                    appState.activateSpaces()
+                }
             }
         }
     }
@@ -273,6 +284,18 @@ struct ProfileView: View {
             } label: {
                 Label("Appearance", systemImage: "paintbrush")
             }
+        }
+    }
+
+    private var spacesSection: some View {
+        Button {
+            if appState.isSpacesActivated {
+                appState.selectedTab = .spaces
+            } else {
+                showingSpacesTerms = true
+            }
+        } label: {
+            Label(appState.isSpacesActivated ? "Open Spaces" : "Activate Spaces", systemImage: "folder.badge.plus")
         }
     }
     
