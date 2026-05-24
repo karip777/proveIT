@@ -18,6 +18,7 @@ ANSI_CYAN=$'\033[36m'
 SDK_DIR_OVERRIDE=""
 APP_BASE_URL_OVERRIDE=""
 SKIP_INSTALL=0
+SKIP_MIGRATIONS=0
 
 TMP_DIR=""
 BACKEND_LOG=""
@@ -29,7 +30,7 @@ TUNNEL_TAIL_PID=""
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/android-dev-up.sh [--sdk-dir PATH] [--app-base-url URL] [--no-install]
+Usage: ./scripts/android-dev-up.sh [--sdk-dir PATH] [--app-base-url URL] [--no-install] [--skip-migrations]
 
 Starts the local HTTPS backend, opens a Cloudflare quick tunnel to it,
 and writes android/local.properties for Android emulator or device testing.
@@ -39,6 +40,7 @@ Options:
   --app-base-url URL   Override the verify/share link base URL. Defaults to
                        https://proveit-app.com to match iOS.
   --no-install         Skip the Gradle debug install refresh step.
+  --skip-migrations    Skip applying pending backend database migrations.
   --help               Show this help message
 EOF
 }
@@ -197,6 +199,11 @@ wait_for_backend() {
 }
 
 run_backend_migrations() {
+  if [[ "$SKIP_MIGRATIONS" -eq 1 ]]; then
+    echo "Skipping backend database migrations (--skip-migrations)."
+    return 0
+  fi
+
   echo "Applying pending backend database migrations..."
   (cd "$BACKEND_DIR" && npm run db:migrate:prod)
 }
@@ -310,6 +317,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-install)
       SKIP_INSTALL=1
+      shift
+      ;;
+    --skip-migrations)
+      SKIP_MIGRATIONS=1
       shift
       ;;
     --help|-h)

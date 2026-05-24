@@ -95,6 +95,12 @@ Optional signing overrides:
 ./scripts/ios-dev-up.sh --team-id YOURTEAMID --bundle-id com.yourname.proveit.dev
 ```
 
+If you already know the configured backend database schema is current and want a faster local restart, skip the migration check:
+
+```bash
+./scripts/ios-dev-up.sh --skip-migrations
+```
+
 By default the iOS app target uses the shared bundle identifier `ltd.proveitapp.ios`, defined in `ios/ProveIT IOS/Config.xcconfig`, for both Debug and Release. If your local signing setup needs a personal development bundle ID, create `ios/ProveIT IOS/Secrets.xcconfig` from `Secrets.xcconfig.example` and set `PROVEIT_BUNDLE_IDENTIFIER` and, if needed, `PROVEIT_DEVELOPMENT_TEAM` there. `Secrets.xcconfig` is git-ignored; leave it unset for archives you intend to distribute with the shared App Store bundle ID.
 
 The repo also owns the App Attest entitlement defaults so local device testing does not require extra Xcode capability churn:
@@ -127,6 +133,8 @@ What the wrapper does:
 5. Starts the backend with matching local `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` overrides for App Attest
 6. Writes `ios/ProveIT IOS/Secrets.xcconfig` with the active `API_BASE_URL`
 7. Keeps the backend and tunnel running until you press `Ctrl-C`
+
+Use `--skip-migrations` only after you have already applied pending backend migrations for the configured database. A stale schema can make capture or verification requests fail after the backend starts.
 
 This flow hard-fails on insecure URLs because physical-device iOS development requires an HTTPS backend path. The script will not write an insecure `API_BASE_URL`.
 The tunnel tries QUIC first and automatically falls back to HTTP/2 if the current network makes QUIC unstable or unreachable. Because Cloudflare quick tunnels get a new public URL after a restart, rerun the app if the script reports a tunnel protocol fallback after you already launched it.
@@ -207,6 +215,12 @@ Run the Android daily wrapper from the repo root:
 ./scripts/android-dev-up.sh
 ```
 
+If you already know the configured backend database schema is current and want a faster local restart, skip the migration check:
+
+```bash
+./scripts/android-dev-up.sh --skip-migrations
+```
+
 What the wrapper does:
 
 1. Ensures the Android toolchain is configured via `./scripts/android-dev-setup.sh`
@@ -218,6 +232,8 @@ What the wrapper does:
    - `proveit.appBaseUrl` pointing at `https://proveit-app.com` by default for parity with iOS
 6. Bootstraps `JAVA_HOME`/Android tooling and refreshes the debug app install when an emulator or device is already connected
 7. Keeps the backend and tunnel running until you press `Ctrl-C`
+
+Use `--skip-migrations` only after you have already applied pending backend migrations for the configured database. A stale schema can make capture or verification requests fail after the backend starts.
 
 This is the preferred Android testing flow because it now mirrors the iOS setup: one script to prepare backend/config/build state, then one click in the IDE to run the app.
 The Android wrapper intentionally uses port `3001` so it can run alongside `./scripts/ios-dev-up.sh`, which stays on port `3000`.
