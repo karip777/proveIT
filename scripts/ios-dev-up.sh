@@ -17,6 +17,7 @@ ANSI_CYAN=$'\033[36m'
 
 TEAM_ID_OVERRIDE=""
 BUNDLE_ID_OVERRIDE=""
+SKIP_MIGRATIONS=0
 
 PUBLIC_URL=""
 API_BASE_URL=""
@@ -34,7 +35,7 @@ TUNNEL_TAIL_PID=""
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/ios-dev-up.sh [--team-id TEAM_ID] [--bundle-id BUNDLE_ID]
+Usage: ./scripts/ios-dev-up.sh [--team-id TEAM_ID] [--bundle-id BUNDLE_ID] [--skip-migrations]
 
 Starts the local HTTPS backend, opens a Cloudflare quick tunnel to it,
 and writes ios/ProveIT IOS/Secrets.xcconfig for iPhone testing.
@@ -42,6 +43,7 @@ and writes ios/ProveIT IOS/Secrets.xcconfig for iPhone testing.
 Options:
   --team-id TEAM_ID       Override PROVEIT_DEVELOPMENT_TEAM in Secrets.xcconfig
   --bundle-id BUNDLE_ID   Override PROVEIT_BUNDLE_IDENTIFIER in Secrets.xcconfig
+  --skip-migrations       Skip applying pending backend database migrations.
   --help                  Show this help message
 EOF
 }
@@ -167,6 +169,11 @@ wait_for_backend() {
 }
 
 run_backend_migrations() {
+  if [[ "$SKIP_MIGRATIONS" -eq 1 ]]; then
+    echo "Skipping backend database migrations (--skip-migrations)."
+    return 0
+  fi
+
   echo "Applying pending backend database migrations..."
   (cd "$BACKEND_DIR" && npm run db:migrate:prod)
 }
@@ -380,6 +387,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || die "--bundle-id requires a value."
       BUNDLE_ID_OVERRIDE="$2"
       shift 2
+      ;;
+    --skip-migrations)
+      SKIP_MIGRATIONS=1
+      shift
       ;;
     --help|-h)
       usage
