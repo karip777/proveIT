@@ -61,6 +61,18 @@ final class SpacesViewModel: ObservableObject {
     }
 
     @discardableResult
+    func acceptInvite(token: String) -> UserSpace {
+        if let existing = spaces.first(where: { $0.inviteToken == token }) {
+            return existing
+        }
+
+        let space = UserSpace(name: "Invited Space", inviteToken: token)
+        spaces.insert(space, at: 0)
+        persist()
+        return space
+    }
+
+    @discardableResult
     func toggleFrozen(spaceID: UserSpace.ID) -> UserSpace? {
         guard let index = spaces.firstIndex(where: { $0.id == spaceID }) else { return nil }
         spaces[index].isFrozen.toggle()

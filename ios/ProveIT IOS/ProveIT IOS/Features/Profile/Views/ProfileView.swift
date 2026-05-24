@@ -10,6 +10,7 @@ struct ProfileView: View {
     @State private var showingDeleteAccountAlert = false
     @State private var showingUpgradeSheet = false
     @State private var showingSpacesTerms = false
+    @State private var showingSpacesAccountRequiredAlert = false
     @State private var isDeleting = false
     @State private var deletePassword = ""
     @State private var isDeletePasswordVisible = false
@@ -66,6 +67,14 @@ struct ProfileView: View {
                 }
             } message: {
                 Text("Are you sure you want to log out?")
+            }
+            .alert("Verified account required", isPresented: $showingSpacesAccountRequiredAlert) {
+                Button("Not Now", role: .cancel) {}
+                Button("Create Account") {
+                    showingUpgradeSheet = true
+                }
+            } message: {
+                Text("You must create a fully verified account before you can activate Spaces.")
             }
             .sheet(isPresented: $showingDeleteAccountAlert, onDismiss: resetDeletePasswordPrompt) {
                 DeleteAccountConfirmationView(
@@ -288,15 +297,24 @@ struct ProfileView: View {
     }
 
     private var spacesSection: some View {
-        Button {
+        SpacesActivationButton(
+            title: appState.isSpacesActivated ? "Open Spaces" : "Activate Spaces",
+            systemImage: appState.isSpacesActivated ? "folder.fill" : "folder.badge.plus"
+        ) {
             if appState.isSpacesActivated {
                 appState.selectedTab = .spaces
+            } else if authManager.isAnonymous {
+                showingSpacesAccountRequiredAlert = true
             } else {
                 showingSpacesTerms = true
             }
-        } label: {
-            Label(appState.isSpacesActivated ? "Open Spaces" : "Activate Spaces", systemImage: "folder.badge.plus")
         }
+        .listRowInsets(EdgeInsets(
+            top: Theme.Spacing.sm,
+            leading: Theme.Spacing.md,
+            bottom: Theme.Spacing.sm,
+            trailing: Theme.Spacing.md
+        ))
     }
     
     // MARK: - About Section

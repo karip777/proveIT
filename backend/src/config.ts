@@ -18,6 +18,7 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   appVersion: process.env.APP_VERSION || '1.0.0',
   appBaseUrl: process.env.APP_BASE_URL || 'https://proveit-app.com',
+  appStoreUrl: process.env.IOS_APP_STORE_URL || 'https://apps.apple.com/us/app/proveit-camera/id6761657598',
   https: {
     enabled: process.env.HTTPS_ENABLED === 'true',
     certPath: process.env.HTTPS_CERT_PATH || '',

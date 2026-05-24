@@ -73,6 +73,27 @@ describe('public markdown pages', () => {
   });
 });
 
+describe('space invite links', () => {
+  it('serves iOS app association metadata for invite universal links', async () => {
+    const res = await request(app).get('/.well-known/apple-app-site-association');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('application/json');
+    expect(res.body.applinks.details[0].appIDs).toContain('TDSBZM3Z79.ltd.proveitapp.ios');
+    expect(res.body.applinks.details[0].components[0]['/']).toBe('/spaces/invite/*');
+  });
+
+  it('serves an invite landing page with app and App Store fallbacks', async () => {
+    const res = await request(app).get('/spaces/invite/test-token-123');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.text).toContain('proveit://spaces/invite/test-token-123');
+    expect(res.text).toContain('https://apps.apple.com/us/app/proveit-camera/id6761657598');
+    expect(res.text).toContain('apple-itunes-app');
+  });
+});
+
 describe('GET /lookup', () => {
   it('looks up three-word codes against VERIFIED captures only', async () => {
     prismaMock.capture.findFirst.mockResolvedValue({

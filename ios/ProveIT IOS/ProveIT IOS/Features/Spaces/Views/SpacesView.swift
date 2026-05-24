@@ -2,8 +2,13 @@ import SwiftUI
 import UIKit
 
 struct SpacesView: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var authManager: AuthManager
     @StateObject private var viewModel = SpacesViewModel()
     @State private var showingCreateSpace = false
+    @State private var showingSpacesTerms = false
+    @State private var showingSpacesAccountRequiredAlert = false
+    @State private var navigationPath: [UserSpace.ID] = []
     @State private var toastMessage: String?
 
     private let columns = [
@@ -11,21 +16,17 @@ struct SpacesView: View {
     ]
 
     var body: some View {
-        NavigationStack {
-            Group {
+        NavigationStack(path: $navigationPath) {
+            VStack(spacing: 0) {
+                header
+
                 if viewModel.spaces.isEmpty {
                     emptyState
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.Spacing.md) {
                             ForEach(viewModel.spaces) { space in
-                                NavigationLink {
-                                    SpaceDetailView(
-                                        viewModel: viewModel,
-                                        spaceID: space.id,
-                                        showToast: showToast
-                                    )
-                                } label: {
+                                NavigationLink(value: space.id) {
                                     SpaceFolderTile(space: space)
                                 }
                                 .buttonStyle(.plain)
@@ -35,21 +36,33 @@ struct SpacesView: View {
                     }
                 }
             }
-            .navigationTitle("Spaces")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        showingCreateSpace = true
-                    } label: {
-                        Label("New Space", systemImage: "folder.badge.plus")
-                    }
+            .navigationDestination(for: UserSpace.ID.self) { spaceID in
+                if viewModel.space(withID: spaceID) != nil {
+                    SpaceDetailView(
+                        viewModel: viewModel,
+                        spaceID: spaceID,
+                        showToast: showToast
+                    )
                 }
             }
             .sheet(isPresented: $showingCreateSpace) {
                 CreateSpaceView { name in
-                    _ = viewModel.createSpace(name: name)
+                    if let space = viewModel.createSpace(name: name) {
+                        navigationPath = [space.id]
+                    }
                     showingCreateSpace = false
                 }
+            }
+            .sheet(isPresented: $showingSpacesTerms) {
+                SpacesTermsView {
+                    showingSpacesTerms = false
+                    appState.activateSpaces()
+                }
+            }
+            .alert("Verified account required", isPresented: $showingSpacesAccountRequiredAlert) {
+                Button("Not Now", role: .cancel) {}
+            } message: {
+                Text("You must create a fully verified account before you can activate Spaces.")
             }
             .overlay(alignment: .top) {
                 if let toastMessage {
@@ -59,19 +72,78 @@ struct SpacesView: View {
                 }
             }
             .animation(Theme.Animation.normal, value: toastMessage)
+            .onChange(of: appState.pendingSpaceInviteToken, initial: true) { _, token in
+                guard let token else { return }
+                let space = viewModel.acceptInvite(token: token)
+                navigationPath = [space.id]
+                appState.clearPendingSpaceInvite(token: token)
+            }
         }
     }
 
-    private var emptyState: some View {
-        ContentUnavailableView {
-            Label("No Spaces", systemImage: "folder")
-        } description: {
-            Text("Create a project folder for shared captures.")
-        } actions: {
-            Button("Create Space") {
-                showingCreateSpace = true
+    private var header: some View {
+        HStack(alignment: .center) {
+            Text("Spaces")
+                .font(Theme.Typography.title)
+                .foregroundStyle(Theme.Colors.textPrimary)
+
+            Spacer()
+
+            if appState.isSpacesActivated {
+                Button {
+                    showingCreateSpace = true
+                } label: {
+                    Label("New Space", systemImage: "folder.badge.plus")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+            } else {
+                Button {
+                    requestSpacesActivation()
+                } label: {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        Image(systemName: "folder.badge.plus")
+                        Text("Activate Spaces")
+                    }
+                    .frame(minWidth: 118)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+                .tint(Color.accentColor)
             }
-            .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.top, Theme.Spacing.sm)
+        .padding(.bottom, Theme.Spacing.xs)
+        .background(Theme.Colors.background)
+    }
+
+    private var emptyState: some View {
+        VStack {
+            Spacer()
+
+            ContentUnavailableView {
+                Label("No Spaces", systemImage: "folder")
+            } description: {
+                Text("Create a project folder for shared captures.")
+            } actions: {
+                if appState.isSpacesActivated {
+                    Button("Create Space") {
+                        showingCreateSpace = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+
+            Spacer()
+        }
+    }
+
+    private func requestSpacesActivation() {
+        if authManager.isAnonymous {
+            showingSpacesAccountRequiredAlert = true
+        } else {
+            showingSpacesTerms = true
         }
     }
 
@@ -145,28 +217,13 @@ private struct CreateSpaceView: View {
                         .submitLabel(.done)
                 }
 
-                Section("Visibility") {
-                    VisibilityRow(
-                        title: "Public",
-                        detail: "Anyone with the link can view shared captures.",
-                        systemImage: "globe",
-                        isSelected: true,
-                        isComingSoon: false
-                    )
-
+                Section {
                     Button {
                         showingPrivateComingSoon = true
                     } label: {
-                        VisibilityRow(
-                            title: "Private",
-                            detail: "Restricted membership controls.",
-                            systemImage: "lock.fill",
-                            isSelected: false,
-                            isComingSoon: true
-                        )
+                        VisibilityControlTile()
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("New Space")
@@ -193,50 +250,59 @@ private struct CreateSpaceView: View {
     }
 }
 
-private struct VisibilityRow: View {
-    let title: String
-    let detail: String
-    let systemImage: String
-    let isSelected: Bool
-    let isComingSoon: Bool
-
+private struct VisibilityControlTile: View {
     var body: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: systemImage)
-                .frame(width: 26)
-                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack {
+                Text("Visibility")
+                    .font(.body)
+                    .foregroundStyle(Theme.Colors.textPrimary)
 
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxxs) {
-                HStack(spacing: Theme.Spacing.xs) {
-                    Text(title)
-                    if isComingSoon {
-                        Text("Coming soon")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, Theme.Spacing.xs)
-                            .padding(.vertical, Theme.Spacing.xxxs)
-                            .background(Color(.systemGray5))
-                            .clipShape(Capsule())
-                    }
-                }
-                .foregroundStyle(isSelected ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                Spacer()
 
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                DisabledToggleView()
             }
 
-            Spacer()
+            HStack(alignment: .top, spacing: Theme.Spacing.md) {
+                Image(systemName: "globe")
+                    .frame(width: 26)
+                    .foregroundStyle(Color.accentColor)
 
-            if isComingSoon {
-                Toggle("", isOn: .constant(false))
-                    .labelsHidden()
-                    .disabled(true)
-            } else {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : Color(.systemGray3))
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxxs) {
+                    Text("Public")
+                        .foregroundStyle(Theme.Colors.textPrimary)
+
+                    Text("Anyone with the link can view shared captures.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+
+                    Text("Private spaces are coming soon.")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+
+                Spacer()
             }
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Visibility, public. Private spaces are coming soon.")
+    }
+}
+
+private struct DisabledToggleView: View {
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(Color(.systemGray5))
+                .frame(width: 52, height: 32)
+
+            Circle()
+                .fill(Color(.systemGray3))
+                .frame(width: 28, height: 28)
+                .padding(.leading, 2)
+        }
+        .accessibilityLabel("Private coming soon")
     }
 }
 
@@ -247,6 +313,7 @@ private struct SpaceDetailView: View {
 
     @State private var showingShareSheet = false
     @State private var shareItems: [Any] = []
+    @State private var isPreparingInvite = false
 
     var body: some View {
         Group {
@@ -273,8 +340,19 @@ private struct SpaceDetailView: View {
                         Button {
                             invite(to: space)
                         } label: {
-                            Label("Invite", systemImage: "person.badge.plus")
+                            HStack {
+                                Label(
+                                    isPreparingInvite ? "Preparing Invite" : "Invite",
+                                    systemImage: isPreparingInvite ? "checkmark.circle.fill" : "person.badge.plus"
+                                )
+                                Spacer()
+                                if isPreparingInvite {
+                                    ProgressView()
+                                }
+                            }
                         }
+                        .disabled(isPreparingInvite)
+                        .animation(Theme.Animation.fast, value: isPreparingInvite)
 
                         Button {
                             guard let updatedSpace = viewModel.toggleFrozen(spaceID: space.id) else { return }
@@ -307,13 +385,16 @@ private struct SpaceDetailView: View {
 
     private func invite(to space: UserSpace) {
         let inviteURL = viewModel.inviteURL(for: space)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         UIPasteboard.general.string = inviteURL.absoluteString
         shareItems = [inviteURL]
+        isPreparingInvite = true
         showToast("Invitation link copied to clipboard")
 
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
             showingShareSheet = true
+            isPreparingInvite = false
         }
     }
 }
@@ -336,4 +417,6 @@ private struct ToastBanner: View {
 
 #Preview {
     SpacesView()
+        .environmentObject(AppState())
+        .environmentObject(AuthManager.shared)
 }

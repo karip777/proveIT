@@ -49,7 +49,7 @@ struct MainTabView: View {
                     }
                     .tag(AppState.Tab.profile)
 
-                if appState.isSpacesActivated {
+                if appState.isSpacesActivated || appState.hasSpaceInviteAccess || appState.pendingSpaceInviteToken != nil {
                     SpacesView()
                         .tabItem {
                             Label(
