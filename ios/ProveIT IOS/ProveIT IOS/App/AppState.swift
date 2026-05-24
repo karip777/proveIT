@@ -10,8 +10,13 @@ final class AppState: ObservableObject {
     @Published var colorScheme: ColorScheme? = nil
     @Published var isOnboardingComplete: Bool
     @Published var selectedTab: Tab = .camera
+    @Published private(set) var isSpacesActivated: Bool
     @Published var showingError: Bool = false
     @Published var errorMessage: String = ""
+
+    private let userDefaults: UserDefaults
+    private static let onboardingKey = "isOnboardingComplete"
+    private static let spacesActivatedKey = "proveit.spacesActivated"
     
     // MARK: - Types
     
@@ -20,6 +25,7 @@ final class AppState: ObservableObject {
         case gallery = 1
         case verify = 2
         case profile = 3
+        case spaces = 4
         
         var id: Int { rawValue }
         
@@ -29,6 +35,7 @@ final class AppState: ObservableObject {
             case .gallery: return "My Captures"
             case .verify: return "Verify"
             case .profile: return "Profile"
+            case .spaces: return "Spaces"
             }
         }
         
@@ -38,14 +45,17 @@ final class AppState: ObservableObject {
             case .gallery: return "photo.on.rectangle"
             case .verify: return "checkmark.rectangle.fill"
             case .profile: return "person.fill"
+            case .spaces: return "folder.fill"
             }
         }
     }
     
     // MARK: - Initialization
     
-    init() {
-        self.isOnboardingComplete = UserDefaults.standard.bool(forKey: "isOnboardingComplete")
+    init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
+        self.isOnboardingComplete = userDefaults.bool(forKey: Self.onboardingKey)
+        self.isSpacesActivated = userDefaults.bool(forKey: Self.spacesActivatedKey)
         setupAppearance()
         #if DEBUG
         applyDebugLaunchArguments()
@@ -66,7 +76,7 @@ final class AppState: ObservableObject {
     
     func completeOnboarding() {
         isOnboardingComplete = true
-        UserDefaults.standard.set(true, forKey: "isOnboardingComplete")
+        userDefaults.set(true, forKey: Self.onboardingKey)
     }
     
     func navigateToCamera() {
@@ -75,6 +85,12 @@ final class AppState: ObservableObject {
     
     func navigateToGallery() {
         selectedTab = .gallery
+    }
+
+    func activateSpaces() {
+        isSpacesActivated = true
+        userDefaults.set(true, forKey: Self.spacesActivatedKey)
+        selectedTab = .spaces
     }
     
     private func setupAppearance() {
@@ -106,6 +122,8 @@ private extension AppState.Tab {
             self = .verify
         case "profile":
             self = .profile
+        case "spaces":
+            self = .spaces
         default:
             return nil
         }
