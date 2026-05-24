@@ -307,13 +307,17 @@ private struct DisabledToggleView: View {
 }
 
 private struct SpaceDetailView: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var authManager: AuthManager
     @ObservedObject var viewModel: SpacesViewModel
+    @ObservedObject private var captureStore = LocalCaptureStore.shared
     let spaceID: UserSpace.ID
     let showToast: (String) -> Void
 
     @State private var showingShareSheet = false
     @State private var shareItems: [Any] = []
     @State private var isPreparingInvite = false
+    @State private var selectedCaptureID: String?
 
     var body: some View {
         Group {
@@ -363,19 +367,40 @@ private struct SpaceDetailView: View {
                     }
 
                     Section("Captures") {
-                        ContentUnavailableView {
-                            Label("No Captures", systemImage: "photo.on.rectangle")
-                        } description: {
-                            Text(space.isFrozen ? "This space is frozen." : "Captures added to this project will appear here.")
+                        let captures = spaceCaptures(for: space)
+
+                        if captures.isEmpty {
+                            ContentUnavailableView {
+                                Label("No Captures", systemImage: "photo.on.rectangle")
+                            } description: {
+                                Text(space.isFrozen ? "This space is frozen." : "Captures added to this project will appear here.")
+                            }
+                            .frame(maxWidth: .infinity)
+                            .listRowBackground(Color.clear)
+                        } else {
+                            ForEach(captures) { capture in
+                                Button {
+                                    selectedCaptureID = capture.id
+                                } label: {
+                                    SpaceCaptureRow(capture: capture, captureStore: captureStore)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
                     }
                 }
                 .navigationTitle(space.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .sheet(isPresented: $showingShareSheet) {
                     ShareSheet(items: shareItems)
+                }
+                .sheet(item: $selectedCaptureID) { captureID in
+                    LocalCaptureDetailView(
+                        initialCaptureId: captureID,
+                        captures: spaceCaptures(for: space)
+                    )
+                    .environmentObject(appState)
+                    .environmentObject(authManager)
                 }
             } else {
                 ContentUnavailableView("Space unavailable", systemImage: "folder.badge.questionmark")
@@ -395,6 +420,66 @@ private struct SpaceDetailView: View {
             try? await Task.sleep(for: .milliseconds(350))
             showingShareSheet = true
             isPreparingInvite = false
+        }
+    }
+
+    private func spaceCaptures(for space: UserSpace) -> [LocalCapture] {
+        let capturesByID = Dictionary(uniqueKeysWithValues: captureStore.captures.map { ($0.id, $0) })
+        return space.captureIDs.compactMap { capturesByID[$0] }
+    }
+}
+
+private struct SpaceCaptureRow: View {
+    let capture: LocalCapture
+    let captureStore: LocalCaptureStore
+
+    @State private var thumbnail: UIImage?
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            ZStack {
+                RoundedRectangle(cornerRadius: Theme.CornerRadius.xs, style: .continuous)
+                    .fill(Color(.systemGray5))
+
+                if let thumbnail {
+                    Image(uiImage: thumbnail)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.xs, style: .continuous))
+                } else if capture.isVideo {
+                    Image(systemName: "video.fill")
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                } else {
+                    Image(systemName: "photo")
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
+            .frame(width: 56, height: 56)
+            .clipped()
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxxs) {
+                Text(capture.capturedAt, style: .date)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+
+                HStack(spacing: Theme.Spacing.sm) {
+                    Label(capture.status.displayName, systemImage: capture.status.iconName)
+                    if let duration = capture.durationFormatted {
+                        Label(duration, systemImage: "clock")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .task(id: capture.id) {
+            thumbnail = await captureStore.loadThumbnail(for: capture)
         }
     }
 }

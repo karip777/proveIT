@@ -14,6 +14,10 @@ struct ProveITApp: App {
                 .onOpenURL { url in
                     appState.handleIncomingURL(url)
                 }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    guard let url = activity.webpageURL else { return }
+                    appState.handleIncomingURL(url)
+                }
         }
     }
 }
