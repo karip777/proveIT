@@ -91,6 +91,10 @@ final class AppState: ObservableObject {
         selectedTab = .gallery
     }
 
+    var canShowSpacesTab: Bool {
+        isSpacesActivated || hasSpaceInviteAccess || pendingSpaceInviteToken != nil
+    }
+
     func activateSpaces() {
         isSpacesActivated = true
         hasSpaceInviteAccess = true

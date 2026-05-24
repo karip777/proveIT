@@ -17,21 +17,25 @@ struct SpacesActivationButton: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: systemImage)
+                    .font(.body)
+                    .foregroundStyle(Theme.Colors.brandYellow)
+                    .frame(width: 24)
+
                 Text(title)
                     .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    .foregroundStyle(Theme.Colors.textPrimary)
 
-                HStack {
-                    Image(systemName: systemImage)
-                        .font(.body.weight(.semibold))
-                    Spacer()
-                }
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
+            .frame(minHeight: 36)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.borderedProminent)
-        .tint(Color.accentColor)
+        .buttonStyle(.plain)
     }
 }

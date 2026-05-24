@@ -297,16 +297,22 @@ struct ProfileView: View {
     }
 
     private var spacesSection: some View {
-        SpacesActivationButton(
-            title: appState.isSpacesActivated ? "Open Spaces" : "Activate Spaces",
-            systemImage: appState.isSpacesActivated ? "folder.fill" : "folder.badge.plus"
-        ) {
+        Group {
             if appState.isSpacesActivated {
-                appState.selectedTab = .spaces
-            } else if authManager.isAnonymous {
-                showingSpacesAccountRequiredAlert = true
+                Button {
+                    appState.selectedTab = .spaces
+                } label: {
+                    ProfileSpacesRow(title: "Open Spaces", systemImage: "folder.fill")
+                }
+                .buttonStyle(.plain)
             } else {
-                showingSpacesTerms = true
+                SpacesActivationButton(title: "Activate Spaces", systemImage: "folder.badge.plus") {
+                    if authManager.isAnonymous {
+                        showingSpacesAccountRequiredAlert = true
+                    } else {
+                        showingSpacesTerms = true
+                    }
+                }
             }
         }
         .listRowInsets(EdgeInsets(
@@ -316,7 +322,32 @@ struct ProfileView: View {
             trailing: Theme.Spacing.md
         ))
     }
-    
+
+    private struct ProfileSpacesRow: View {
+        let title: String
+        let systemImage: String
+
+        var body: some View {
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: systemImage)
+                    .font(.body)
+                    .foregroundStyle(Theme.Colors.brandYellow)
+                    .frame(width: 24)
+
+                Text(title)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+    }
+
     // MARK: - About Section
     
     private var aboutSection: some View {
