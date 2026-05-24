@@ -43,6 +43,28 @@ final class SpacesViewModelTests: XCTestCase {
             "https://proveit-app.com/spaces/invite/\(space.inviteToken)"
         )
     }
+
+    func testAcceptInviteCreatesPlaceholderSpaceForToken() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+
+        let space = viewModel.acceptInvite(token: "invite-token-123")
+
+        XCTAssertEqual(space.name, "Invited Space")
+        XCTAssertEqual(space.inviteToken, "invite-token-123")
+        XCTAssertEqual(space.visibility, .public)
+        XCTAssertEqual(store.savedSpaces.count, 1)
+    }
+
+    func testAcceptInviteReusesExistingSpaceForToken() {
+        let existing = UserSpace(name: "Press Room", inviteToken: "invite-token-123")
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore(initialSpaces: [existing]))
+
+        let space = viewModel.acceptInvite(token: "invite-token-123")
+
+        XCTAssertEqual(space, existing)
+        XCTAssertEqual(viewModel.spaces.count, 1)
+    }
 }
 
 private final class InMemorySpaceStore: SpaceStoring {

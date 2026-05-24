@@ -11,12 +11,15 @@ final class AppState: ObservableObject {
     @Published var isOnboardingComplete: Bool
     @Published var selectedTab: Tab = .camera
     @Published private(set) var isSpacesActivated: Bool
+    @Published private(set) var hasSpaceInviteAccess: Bool
+    @Published private(set) var pendingSpaceInviteToken: String?
     @Published var showingError: Bool = false
     @Published var errorMessage: String = ""
 
     private let userDefaults: UserDefaults
     private static let onboardingKey = "isOnboardingComplete"
     private static let spacesActivatedKey = "proveit.spacesActivated"
+    private static let spaceInviteAccessKey = "proveit.spaceInviteAccess"
     
     // MARK: - Types
     
@@ -56,6 +59,7 @@ final class AppState: ObservableObject {
         self.userDefaults = userDefaults
         self.isOnboardingComplete = userDefaults.bool(forKey: Self.onboardingKey)
         self.isSpacesActivated = userDefaults.bool(forKey: Self.spacesActivatedKey)
+        self.hasSpaceInviteAccess = userDefaults.bool(forKey: Self.spaceInviteAccessKey)
         setupAppearance()
         #if DEBUG
         applyDebugLaunchArguments()
@@ -89,8 +93,27 @@ final class AppState: ObservableObject {
 
     func activateSpaces() {
         isSpacesActivated = true
+        hasSpaceInviteAccess = true
         userDefaults.set(true, forKey: Self.spacesActivatedKey)
+        userDefaults.set(true, forKey: Self.spaceInviteAccessKey)
         selectedTab = .spaces
+    }
+
+    func openSpaceInvite(token: String) {
+        hasSpaceInviteAccess = true
+        userDefaults.set(true, forKey: Self.spaceInviteAccessKey)
+        pendingSpaceInviteToken = token
+        selectedTab = .spaces
+    }
+
+    func clearPendingSpaceInvite(token: String) {
+        guard pendingSpaceInviteToken == token else { return }
+        pendingSpaceInviteToken = nil
+    }
+
+    func handleIncomingURL(_ url: URL) {
+        guard let inviteToken = SpaceInviteLinkParser.inviteToken(from: url) else { return }
+        openSpaceInvite(token: inviteToken)
     }
     
     private func setupAppearance() {
