@@ -48,6 +48,17 @@ struct MainTabView: View {
                         )
                     }
                     .tag(AppState.Tab.profile)
+
+                if appState.canShowSpacesTab {
+                    SpacesView()
+                        .tabItem {
+                            Label(
+                                AppState.Tab.spaces.title,
+                                systemImage: AppState.Tab.spaces.icon
+                            )
+                        }
+                        .tag(AppState.Tab.spaces)
+                }
             }
             .environment(\.screenLayout, screenLayout)
             .toolbar(.visible, for: .tabBar)

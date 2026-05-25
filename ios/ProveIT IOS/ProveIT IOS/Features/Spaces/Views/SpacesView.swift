@@ -1,0 +1,836 @@
+import SwiftUI
+import UIKit
+import AVKit
+
+struct SpacesView: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var authManager: AuthManager
+    @StateObject private var viewModel = SpacesViewModel()
+    @State private var showingCreateSpace = false
+    @State private var showingSpacesTerms = false
+    @State private var showingSpacesAccountRequiredAlert = false
+    @State private var navigationPath: [UserSpace.ID] = []
+    @State private var toastMessage: String?
+
+    private let columns = [
+        GridItem(.adaptive(minimum: 148), spacing: Theme.Spacing.md)
+    ]
+
+    var body: some View {
+        NavigationStack(path: $navigationPath) {
+            VStack(spacing: 0) {
+                header
+
+                if viewModel.spaces.isEmpty {
+                    emptyState
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.Spacing.md) {
+                            ForEach(viewModel.spaces) { space in
+                                NavigationLink(value: space.id) {
+                                    SpaceFolderTile(space: space)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(Theme.Spacing.md)
+                    }
+                }
+            }
+            .navigationDestination(for: UserSpace.ID.self) { spaceID in
+                if viewModel.space(withID: spaceID) != nil {
+                    SpaceDetailView(
+                        viewModel: viewModel,
+                        spaceID: spaceID,
+                        showToast: showToast
+                    )
+                }
+            }
+            .sheet(isPresented: $showingCreateSpace) {
+                CreateSpaceView { name in
+                    if let space = viewModel.createSpace(name: name, creatorUserID: authManager.currentUser?.id) {
+                        navigationPath = [space.id]
+                    }
+                    showingCreateSpace = false
+                }
+            }
+            .sheet(isPresented: $showingSpacesTerms) {
+                SpacesTermsView {
+                    showingSpacesTerms = false
+                    appState.activateSpaces()
+                }
+            }
+            .alert("Verified account required", isPresented: $showingSpacesAccountRequiredAlert) {
+                Button("Not Now", role: .cancel) {}
+            } message: {
+                Text("You must create a fully verified account before you can activate Spaces.")
+            }
+            .overlay(alignment: .top) {
+                if let toastMessage {
+                    ToastBanner(message: toastMessage)
+                        .padding(.top, Theme.Spacing.sm)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(Theme.Animation.normal, value: toastMessage)
+            .onChange(of: appState.pendingSpaceInviteToken, initial: true) { _, token in
+                guard let token else { return }
+                let space = viewModel.acceptInvite(
+                    appState.pendingSpaceInvite ?? SpaceInvitePayload(token: token)
+                )
+                navigationPath = [space.id]
+                appState.clearPendingSpaceInvite(token: token)
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            Text("Spaces")
+                .font(Theme.Typography.title)
+                .foregroundStyle(Theme.Colors.textPrimary)
+
+            Spacer()
+
+            if appState.isSpacesActivated {
+                Button {
+                    showingCreateSpace = true
+                } label: {
+                    Label("New Space", systemImage: "folder.badge.plus")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+            } else {
+                Button {
+                    requestSpacesActivation()
+                } label: {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        Image(systemName: "folder.badge.plus")
+                        Text("Activate Spaces")
+                            .fontWeight(.semibold)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .frame(minWidth: 130)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+                .tint(Color.accentColor)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.top, Theme.Spacing.sm)
+        .padding(.bottom, Theme.Spacing.xs)
+        .background(Theme.Colors.background)
+    }
+
+    private var emptyState: some View {
+        VStack {
+            Spacer()
+
+            ContentUnavailableView {
+                Label("No Spaces", systemImage: "folder")
+            } description: {
+                Text("Create a project folder for shared captures.")
+            } actions: {
+                if appState.isSpacesActivated {
+                    Button("Create Space") {
+                        showingCreateSpace = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+
+            Spacer()
+        }
+    }
+
+    private func requestSpacesActivation() {
+        if authManager.isAnonymous {
+            showingSpacesAccountRequiredAlert = true
+        } else {
+            showingSpacesTerms = true
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastMessage = message
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if toastMessage == message {
+                toastMessage = nil
+            }
+        }
+    }
+}
+
+private struct SpaceFolderTile: View {
+    let space: UserSpace
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            HStack(alignment: .top) {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 38))
+                    .foregroundStyle(Theme.Colors.brandYellow)
+
+                Spacer()
+
+                if space.isFrozen {
+                    Image(systemName: "snowflake")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.blue)
+                        .accessibilityLabel("Frozen")
+                }
+            }
+
+            Text(space.name)
+                .font(.headline)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(minHeight: 40, alignment: .topLeading)
+
+            Label(space.visibility.title, systemImage: "globe")
+                .font(.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        }
+        .padding(Theme.Spacing.md)
+        .frame(maxWidth: .infinity, minHeight: 136, alignment: .topLeading)
+        .background(Theme.Colors.secondaryBackground)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct CreateSpaceView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var showingPrivateComingSoon = false
+
+    let onCreate: (String) -> Void
+
+    private var canCreate: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Space") {
+                    TextField("Name", text: $name)
+                        .textInputAutocapitalization(.words)
+                        .submitLabel(.done)
+                }
+
+                Section {
+                    Button {
+                        showingPrivateComingSoon = true
+                    } label: {
+                        VisibilityControlTile()
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .navigationTitle("New Space")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create") {
+                        onCreate(name)
+                    }
+                    .disabled(!canCreate)
+                }
+            }
+            .alert("Private Spaces are coming soon", isPresented: $showingPrivateComingSoon) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("New spaces are public by default while private membership controls are being built.")
+            }
+        }
+    }
+}
+
+private struct VisibilityControlTile: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack {
+                Text("Visibility")
+                    .font(.body)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+
+                Spacer()
+
+                DisabledToggleView()
+            }
+
+            HStack(alignment: .top, spacing: Theme.Spacing.md) {
+                Image(systemName: "globe")
+                    .frame(width: 26)
+                    .foregroundStyle(Color.accentColor)
+
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxxs) {
+                    Text("Public")
+                        .foregroundStyle(Theme.Colors.textPrimary)
+
+                    Text("Anyone with the link can view shared captures.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+
+                    Text("Private spaces are coming soon.")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+
+                Spacer()
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Visibility, public. Private spaces are coming soon.")
+    }
+}
+
+private struct DisabledToggleView: View {
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(Color(.systemGray5))
+                .frame(width: 52, height: 32)
+
+            Circle()
+                .fill(Color(.systemGray3))
+                .frame(width: 28, height: 28)
+                .padding(.leading, 2)
+        }
+        .accessibilityLabel("Private coming soon")
+    }
+}
+
+private struct SpaceDetailView: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var authManager: AuthManager
+    @ObservedObject var viewModel: SpacesViewModel
+    @ObservedObject private var captureStore = LocalCaptureStore.shared
+    let spaceID: UserSpace.ID
+    let showToast: (String) -> Void
+
+    @State private var showingShareSheet = false
+    @State private var shareItems: [Any] = []
+    @State private var isPreparingInvite = false
+    @State private var selectedCaptureID: String?
+    @State private var selectedSharedCapture: SpaceSharedCapture?
+    @State private var publicVerifications: [String: PublicVerification] = [:]
+    @State private var loadingVerificationIDs: Set<String> = []
+
+    var body: some View {
+        Group {
+            if let space = viewModel.space(withID: spaceID) {
+                List {
+                    Section {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            Image(systemName: "folder.fill")
+                                .font(.system(size: 48))
+                                .foregroundStyle(Theme.Colors.brandYellow)
+
+                            Text(space.name)
+                                .font(Theme.Typography.title2)
+                                .foregroundStyle(Theme.Colors.textPrimary)
+
+                            Label(space.visibility.title, systemImage: "globe")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                        .padding(.vertical, Theme.Spacing.xs)
+                    }
+
+                    if viewModel.canManage(space, currentUserID: authManager.currentUser?.id) {
+                        Section("Actions") {
+                            Button {
+                                invite(to: space)
+                            } label: {
+                                HStack {
+                                    Label(
+                                        isPreparingInvite ? "Preparing Invite" : "Invite",
+                                        systemImage: isPreparingInvite ? "checkmark.circle.fill" : "person.badge.plus"
+                                    )
+                                    Spacer()
+                                    if isPreparingInvite {
+                                        ProgressView()
+                                    }
+                                }
+                            }
+                            .disabled(isPreparingInvite)
+                            .animation(Theme.Animation.fast, value: isPreparingInvite)
+
+                            Button {
+                                guard let updatedSpace = viewModel.toggleFrozen(spaceID: space.id) else { return }
+                                showToast(updatedSpace.isFrozen ? "Space frozen. Existing participants cannot add new captures." : "Space unfrozen. Participants can add captures again.")
+                            } label: {
+                                Label(space.isFrozen ? "Unfreeze" : "Freeze", systemImage: space.isFrozen ? "play.circle" : "pause.circle")
+                            }
+                        }
+                    }
+
+                    Section("Captures") {
+                        let captures = spaceCaptureItems(for: space)
+
+                        if captures.isEmpty {
+                            ContentUnavailableView {
+                                Label("No Captures", systemImage: "photo.on.rectangle")
+                            } description: {
+                                Text(space.isFrozen ? "This space is frozen." : "Captures added to this project will appear here.")
+                            }
+                            .frame(maxWidth: .infinity)
+                            .listRowBackground(Color.clear)
+                        } else {
+                            ForEach(captures) { item in
+                                switch item {
+                                case .local(let capture):
+                                    Button {
+                                        selectedCaptureID = capture.id
+                                    } label: {
+                                        SpaceCaptureRow(capture: capture, captureStore: captureStore)
+                                    }
+                                    .buttonStyle(.plain)
+                                case .shared(let sharedCapture):
+                                    Button {
+                                        selectedSharedCapture = sharedCapture
+                                    } label: {
+                                        SharedSpaceCaptureRow(
+                                            capture: sharedCapture,
+                                            verification: publicVerifications[sharedCapture.verificationId],
+                                            isLoading: loadingVerificationIDs.contains(sharedCapture.verificationId)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .task(id: sharedCapture.verificationId) {
+                                        await loadSharedVerification(for: sharedCapture)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .navigationTitle(space.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .sheet(isPresented: $showingShareSheet) {
+                    ShareSheet(items: shareItems)
+                }
+                .sheet(item: $selectedCaptureID) { captureID in
+                    LocalCaptureDetailView(
+                        initialCaptureId: captureID,
+                        captures: localSpaceCaptures(for: space)
+                    )
+                    .environmentObject(appState)
+                    .environmentObject(authManager)
+                }
+                .sheet(item: $selectedSharedCapture) { capture in
+                    SharedCaptureDetailView(
+                        capture: capture,
+                        initialVerification: publicVerifications[capture.verificationId]
+                    )
+                }
+                .onAppear {
+                    viewModel.refreshSharedVerifiedCaptures(from: captureStore.captures)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .captureVerified)) { _ in
+                    viewModel.refreshSharedVerifiedCaptures(from: captureStore.captures)
+                }
+            } else {
+                ContentUnavailableView("Space unavailable", systemImage: "folder.badge.questionmark")
+            }
+        }
+    }
+
+    private func invite(to space: UserSpace) {
+        viewModel.refreshSharedVerifiedCaptures(from: captureStore.captures)
+        let refreshedSpace = viewModel.space(withID: space.id) ?? space
+        let inviteURL = viewModel.inviteURL(for: refreshedSpace)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        UIPasteboard.general.string = inviteURL.absoluteString
+        shareItems = [inviteURL]
+        isPreparingInvite = true
+        showToast("Invitation link copied to clipboard")
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            showingShareSheet = true
+            isPreparingInvite = false
+        }
+    }
+
+    private func localSpaceCaptures(for space: UserSpace) -> [LocalCapture] {
+        let capturesByID = Dictionary(uniqueKeysWithValues: captureStore.captures.map { ($0.id, $0) })
+        return space.captureIDs.compactMap { capturesByID[$0] }
+    }
+
+    private func spaceCaptureItems(for space: UserSpace) -> [SpaceCaptureListItem] {
+        let localCaptures = localSpaceCaptures(for: space)
+        let localVerificationIDs = Set(localCaptures.compactMap(\.verificationId))
+        let sharedCaptures = space.sharedCaptures
+            .filter { !localVerificationIDs.contains($0.verificationId) }
+
+        return localCaptures.map(SpaceCaptureListItem.local) + sharedCaptures.map(SpaceCaptureListItem.shared)
+    }
+
+    private func loadSharedVerification(for capture: SpaceSharedCapture) async {
+        let verificationId = capture.verificationId
+        guard publicVerifications[verificationId] == nil,
+              !loadingVerificationIDs.contains(verificationId) else {
+            return
+        }
+
+        loadingVerificationIDs.insert(verificationId)
+        defer {
+            loadingVerificationIDs.remove(verificationId)
+        }
+
+        guard let verification = try? await APIClient.shared.request(
+            .getPublicVerification(id: verificationId),
+            responseType: PublicVerification.self
+        ) else {
+            return
+        }
+
+        publicVerifications[verificationId] = verification
+    }
+}
+
+private enum SpaceCaptureListItem: Identifiable {
+    case local(LocalCapture)
+    case shared(SpaceSharedCapture)
+
+    var id: String {
+        switch self {
+        case .local(let capture):
+            return "local-\(capture.id)"
+        case .shared(let capture):
+            return "shared-\(capture.verificationId)"
+        }
+    }
+}
+
+private struct SpaceCaptureRow: View {
+    let capture: LocalCapture
+    let captureStore: LocalCaptureStore
+
+    @State private var thumbnail: UIImage?
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            ZStack {
+                RoundedRectangle(cornerRadius: Theme.CornerRadius.xs, style: .continuous)
+                    .fill(Color(.systemGray5))
+
+                if let thumbnail {
+                    Image(uiImage: thumbnail)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.xs, style: .continuous))
+                } else if capture.isVideo {
+                    Image(systemName: "video.fill")
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                } else {
+                    Image(systemName: "photo")
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
+            .frame(width: 56, height: 56)
+            .clipped()
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxxs) {
+                Text(capture.capturedAt, style: .date)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+
+                HStack(spacing: Theme.Spacing.sm) {
+                    Label(capture.status.displayName, systemImage: capture.status.iconName)
+                    if let duration = capture.durationFormatted {
+                        Label(duration, systemImage: "clock")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .task(id: capture.id) {
+            thumbnail = await captureStore.loadThumbnail(for: capture)
+        }
+    }
+}
+
+private struct SharedSpaceCaptureRow: View {
+    let capture: SpaceSharedCapture
+    let verification: PublicVerification?
+    let isLoading: Bool
+
+    private var displayDate: Date? {
+        verification?.capturedAt ?? capture.capturedAt
+    }
+
+    private var displayWordCode: String? {
+        verification?.wordCode ?? capture.wordCode
+    }
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            sharedThumbnail
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxxs) {
+                if let capturedAt = displayDate {
+                    Text(capturedAt, style: .date)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                } else {
+                    Text("Verified capture")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                }
+
+                HStack(spacing: Theme.Spacing.sm) {
+                    Label("Verified", systemImage: "checkmark.seal.fill")
+                    if let wordCode = displayWordCode, !wordCode.isEmpty {
+                        Text(wordCode)
+                            .lineLimit(2)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityLabel("Open capture details")
+        }
+    }
+
+    @ViewBuilder
+    private var sharedThumbnail: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: Theme.CornerRadius.xs, style: .continuous)
+                .fill(Color(.systemGray5))
+
+            if let verification, !verification.isVideo {
+                CachedAsyncImage(url: URL(string: verification.fileUrl)) { image in
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } placeholder: {
+                    placeholderIcon
+                }
+            } else if isLoading {
+                ProgressView()
+                    .scaleEffect(0.75)
+            } else {
+                placeholderIcon
+            }
+        }
+        .frame(width: 56, height: 56)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.xs, style: .continuous))
+    }
+
+    private var placeholderIcon: some View {
+        Image(systemName: (verification?.isVideo == true || capture.mediaType == .video) ? "video.fill" : "photo")
+            .foregroundStyle(Theme.Colors.textSecondary)
+    }
+}
+
+private struct SharedCaptureDetailView: View {
+    let capture: SpaceSharedCapture
+    let initialVerification: PublicVerification?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var verification: PublicVerification?
+    @State private var isLoading = false
+    @State private var failedToLoad = false
+
+    init(capture: SpaceSharedCapture, initialVerification: PublicVerification?) {
+        self.capture = capture
+        self.initialVerification = initialVerification
+        _verification = State(initialValue: initialVerification)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let verification {
+                    verificationContent(verification)
+                } else if failedToLoad {
+                    ContentUnavailableView {
+                        Label("Capture unavailable", systemImage: "photo.badge.exclamationmark")
+                    } description: {
+                        Text("The public verification details could not be loaded.")
+                    }
+                } else {
+                    ProgressView("Loading capture...")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .navigationTitle("Capture Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+            .task {
+                await loadVerificationIfNeeded()
+            }
+        }
+    }
+
+    private func verificationContent(_ verification: PublicVerification) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                sharedMedia(for: verification)
+
+                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    Label("Verified", systemImage: "checkmark.seal.fill")
+                        .font(.headline)
+                        .foregroundStyle(Theme.Colors.brandYellow)
+
+                    Text(verification.wordCode)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .textSelection(.enabled)
+
+                    VStack(spacing: Theme.Spacing.sm) {
+                        SpaceVerificationDetailRow(title: "Captured", value: formattedDate(verification.capturedAt))
+                        SpaceVerificationDetailRow(title: "Verified", value: formattedDate(verification.uploadedAt))
+                        SpaceVerificationDetailRow(title: "Type", value: verification.mediaTypeLabel)
+                        SpaceVerificationDetailRow(title: "Size", value: formattedFileSize(verification.fileSize))
+
+                        if let capturedBy = verification.capturedBy {
+                            SpaceVerificationDetailRow(title: "Captured by", value: capturedBy)
+                        }
+
+                        if let latitude = verification.latitude, let longitude = verification.longitude {
+                            SpaceVerificationDetailRow(
+                                title: "Location",
+                                value: String(format: "%.4f, %.4f", latitude, longitude)
+                            )
+                        }
+                    }
+
+                    Text("SHA-256: \(verification.fileHash)")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(Theme.Spacing.md)
+                .background(Theme.Colors.secondaryBackground)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous))
+            }
+            .padding(Theme.Spacing.md)
+        }
+        .background(Theme.Colors.background)
+    }
+
+    @ViewBuilder
+    private func sharedMedia(for verification: PublicVerification) -> some View {
+        if verification.isVideo, let url = URL(string: verification.fileUrl) {
+            VideoPlayer(player: AVPlayer(url: url))
+                .frame(height: 320)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous))
+        } else {
+            CachedAsyncImage(url: URL(string: verification.fileUrl)) { image in
+                image
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            } placeholder: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous)
+                        .fill(Color(.systemGray5))
+                    ProgressView()
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 240, maxHeight: 420)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous))
+        }
+    }
+
+    private func loadVerificationIfNeeded() async {
+        guard verification == nil, !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+
+        do {
+            verification = try await APIClient.shared.request(
+                .getPublicVerification(id: capture.verificationId),
+                responseType: PublicVerification.self
+            )
+        } catch {
+            failedToLoad = true
+        }
+    }
+
+    private func formattedDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    private func formattedFileSize(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+}
+
+private struct SpaceVerificationDetailRow: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .top) {
+            Text(title)
+                .foregroundStyle(Theme.Colors.textSecondary)
+            Spacer(minLength: Theme.Spacing.md)
+            Text(value)
+                .fontWeight(.medium)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .multilineTextAlignment(.trailing)
+        }
+        .font(.subheadline)
+    }
+}
+
+private struct ToastBanner: View {
+    let message: String
+
+    var body: some View {
+        Text(message)
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.sm)
+            .background(Color.black.opacity(0.82), in: Capsule())
+            .padding(.horizontal, Theme.Spacing.md)
+            .accessibilityAddTraits(.isStaticText)
+    }
+}
+
+#Preview {
+    SpacesView()
+        .environmentObject(AppState())
+        .environmentObject(AuthManager.shared)
+}

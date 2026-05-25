@@ -198,6 +198,23 @@
   ],
   "exemptions": [
     {
+      "id": "ios-spaces-management",
+      "platform": "ios",
+      "reason": "Spaces is being introduced as an iOS-only feature before Android parity work starts.",
+      "sources": [
+        "ios/ProveIT IOS/ProveIT IOS/Features/Spaces/Models/UserSpace.swift",
+        "ios/ProveIT IOS/ProveIT IOS/Features/Spaces/Models/SpaceInviteLinkParser.swift",
+        "ios/ProveIT IOS/ProveIT IOS/Features/Spaces/ViewModels/SpacesViewModel.swift",
+        "ios/ProveIT IOS/ProveIT IOS/Features/Spaces/Views/SpacesActivationButton.swift",
+        "ios/ProveIT IOS/ProveIT IOS/Features/Spaces/Views/SpacesTermsView.swift",
+        "ios/ProveIT IOS/ProveIT IOS/Features/Spaces/Views/SpacesView.swift"
+      ],
+      "tests": [
+        "ios/ProveIT IOS/ProveIT IOSTests/SpaceInviteLinkParserTests.swift",
+        "ios/ProveIT IOS/ProveIT IOSTests/SpacesViewModelTests.swift"
+      ]
+    },
+    {
       "id": "ios-share-activity-routing",
       "platform": "ios",
       "reason": "The iOS share sheet routes captions differently by target app, which does not map one-for-one to Android's share intent behavior.",

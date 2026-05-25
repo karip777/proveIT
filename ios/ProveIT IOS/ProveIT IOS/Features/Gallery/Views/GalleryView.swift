@@ -64,6 +64,7 @@ struct GalleryView: View {
                 captures: sortedCaptures
             )
             .environmentObject(authManager)
+            .environmentObject(appState)
         }
     }
     
@@ -371,7 +372,9 @@ struct LocalCaptureDetailView: View {
     
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @ObservedObject private var verificationService = VerificationService.shared
+    @StateObject private var spacesViewModel = SpacesViewModel()
     @EnvironmentObject private var authManager: AuthManager
+    @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.screenLayout) private var screenLayout
     
@@ -386,6 +389,8 @@ struct LocalCaptureDetailView: View {
     @State private var c2paWarning: String?
     @State private var showAttribution = false
     @State private var showCopiedToast = false
+    @State private var showingAddToSpace = false
+    @State private var spaceToastMessage: String?
     
     init(initialCaptureId: String, captures: [LocalCapture]) {
         self.initialCaptureId = initialCaptureId
@@ -437,6 +442,16 @@ struct LocalCaptureDetailView: View {
                     ShareSheet(content: shareContent)
                 }
             }
+            .sheet(isPresented: $showingAddToSpace) {
+                if let currentCapture {
+                    AddCaptureToSpaceView(
+                        capture: currentCapture,
+                        viewModel: spacesViewModel
+                    ) { space in
+                        showSpaceToast("Added to \(space.name)")
+                    }
+                }
+            }
             .overlay(alignment: .top) {
                 if showSuccessToast {
                     successToast
@@ -444,6 +459,15 @@ struct LocalCaptureDetailView: View {
                         .zIndex(1)
                 }
             }
+            .overlay(alignment: .bottom) {
+                if let spaceToastMessage {
+                    CaptureSpaceToast(message: spaceToastMessage)
+                        .padding(.bottom, 18)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .zIndex(1)
+                }
+            }
+            .animation(Theme.Animation.normal, value: spaceToastMessage)
             .onAppear {
                 showAttribution = authManager.currentUser?.attributionDefault ?? false
             }
@@ -859,6 +883,17 @@ extension LocalCaptureDetailView {
                         .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
+
+                Button(role: .destructive) {
+                    showingDeleteConfirm = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+
+                addToSpaceButtonIfAvailable()
                 
             case .verifying:
                 VStack(spacing: 6) {
@@ -880,6 +915,8 @@ extension LocalCaptureDetailView {
                 .foregroundColor(.orange)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
+
+                addToSpaceButtonIfAvailable()
                 
             case .verified:
                 Button {
@@ -902,18 +939,9 @@ extension LocalCaptureDetailView {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(isPreparingShare)
-            }
-            
-            if capture.status == .local {
-                Button(role: .destructive) {
-                    showingDeleteConfirm = true
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                }
-                .buttonStyle(.bordered)
-            } else if capture.status == .verified {
+
+                addToSpaceButtonIfAvailable()
+
                 Label("Verified captures are stored on-chain and cannot be deleted.", systemImage: "lock.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -921,6 +949,24 @@ extension LocalCaptureDetailView {
                     .padding(.vertical, 8)
             }
         }
+    }
+
+    @ViewBuilder
+    func addToSpaceButtonIfAvailable() -> some View {
+        if canAddCapturesToSpaces {
+            Button {
+                showingAddToSpace = true
+            } label: {
+                Label("Add to Space", systemImage: "folder.badge.plus")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    var canAddCapturesToSpaces: Bool {
+        appState.canShowSpacesTab && !spacesViewModel.spaces.isEmpty
     }
     
     // MARK: - Actions
@@ -948,6 +994,16 @@ extension LocalCaptureDetailView {
             
             shareContent = content
             showingShareSheet = true
+        }
+    }
+
+    func showSpaceToast(_ message: String) {
+        spaceToastMessage = message
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if spaceToastMessage == message {
+                spaceToastMessage = nil
+            }
         }
     }
     
@@ -980,6 +1036,104 @@ extension LocalCaptureDetailView {
                 showingError = true
             }
         }
+    }
+}
+
+private struct AddCaptureToSpaceView: View {
+    @Environment(\.dismiss) private var dismiss
+    let capture: LocalCapture
+    @ObservedObject var viewModel: SpacesViewModel
+    let onAdded: (UserSpace) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(viewModel.spaces) { space in
+                        Button {
+                            addCapture(to: space)
+                        } label: {
+                            AddCaptureSpaceRow(
+                                space: space,
+                                isSelected: viewModel.containsCapture(capture.id, in: space.id)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(space.isFrozen && !viewModel.containsCapture(capture.id, in: space.id))
+                    }
+                } footer: {
+                    Text("Frozen spaces cannot receive new captures until they are unfrozen.")
+                }
+            }
+            .navigationTitle("Add to Space")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private func addCapture(to space: UserSpace) {
+        if viewModel.containsCapture(capture.id, in: space.id) {
+            dismiss()
+            return
+        }
+
+        guard let updatedSpace = viewModel.addCapture(capture, to: space.id) else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        onAdded(updatedSpace)
+        dismiss()
+    }
+}
+
+private struct AddCaptureSpaceRow: View {
+    let space: UserSpace
+    let isSelected: Bool
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Image(systemName: "folder.fill")
+                .font(.title3)
+                .foregroundStyle(space.isFrozen ? Color.secondary : Theme.Colors.brandYellow)
+                .frame(width: 28)
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxxs) {
+                Text(space.name)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+
+                Label(space.isFrozen ? "Frozen" : space.visibility.title, systemImage: space.isFrozen ? "pause.circle" : "globe")
+                    .font(.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
+            Spacer()
+
+            if isSelected {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .accessibilityLabel("Already added")
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+private struct CaptureSpaceToast: View {
+    let message: String
+
+    var body: some View {
+        Label(message, systemImage: "checkmark.circle.fill")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.sm)
+            .background(Color.black.opacity(0.84), in: Capsule())
+            .padding(.horizontal, Theme.Spacing.md)
+            .accessibilityAddTraits(.isStaticText)
     }
 }
 

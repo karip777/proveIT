@@ -11,6 +11,13 @@ struct ProveITApp: App {
                 .environmentObject(appState)
                 .environmentObject(authManager)
                 .preferredColorScheme(appState.colorScheme)
+                .onOpenURL { url in
+                    appState.handleIncomingURL(url)
+                }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    guard let url = activity.webpageURL else { return }
+                    appState.handleIncomingURL(url)
+                }
         }
     }
 }
@@ -18,6 +25,7 @@ struct ProveITApp: App {
 // MARK: - Root View
 struct RootView: View {
     @EnvironmentObject var authManager: AuthManager
+    @EnvironmentObject var appState: AppState
     @State private var didAttemptDebugAnonymousSignIn = false
     @State private var isInitialSetupSplashMinimumActive = false
     @State private var initialSetupSplashMinimumTask: Task<Void, Never>?
@@ -49,6 +57,10 @@ struct RootView: View {
         }
         .task(id: authManager.isLoading) {
             await attemptDebugAnonymousSignInIfNeeded()
+            await continueAnonymouslyForPendingSpaceInviteIfNeeded()
+        }
+        .task(id: appState.pendingSpaceInviteToken) {
+            await continueAnonymouslyForPendingSpaceInviteIfNeeded()
         }
         .onDisappear {
             initialSetupSplashMinimumTask?.cancel()
@@ -88,6 +100,16 @@ struct RootView: View {
         didAttemptDebugAnonymousSignIn = true
         try? await authManager.signInAnonymously()
         #endif
+    }
+
+    private func continueAnonymouslyForPendingSpaceInviteIfNeeded() async {
+        guard appState.pendingSpaceInviteToken != nil,
+              !authManager.isLoading,
+              !authManager.isAuthenticated else {
+            return
+        }
+
+        try? await authManager.signInAnonymously()
     }
 }
 

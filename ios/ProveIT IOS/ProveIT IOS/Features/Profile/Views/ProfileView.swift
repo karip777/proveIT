@@ -9,6 +9,8 @@ struct ProfileView: View {
     @State private var showingLogoutAlert = false
     @State private var showingDeleteAccountAlert = false
     @State private var showingUpgradeSheet = false
+    @State private var showingSpacesTerms = false
+    @State private var showingSpacesAccountRequiredAlert = false
     @State private var isDeleting = false
     @State private var deletePassword = ""
     @State private var isDeletePasswordVisible = false
@@ -29,6 +31,10 @@ struct ProfileView: View {
                 // Settings
                 Section("Settings") {
                     settingsSection
+                }
+
+                Section("Spaces") {
+                    spacesSection
                 }
                 
                 // About
@@ -62,6 +68,14 @@ struct ProfileView: View {
             } message: {
                 Text("Are you sure you want to log out?")
             }
+            .alert("Verified account required", isPresented: $showingSpacesAccountRequiredAlert) {
+                Button("Not Now", role: .cancel) {}
+                Button("Create Account") {
+                    showingUpgradeSheet = true
+                }
+            } message: {
+                Text("You must create a fully verified account before you can activate Spaces.")
+            }
             .sheet(isPresented: $showingDeleteAccountAlert, onDismiss: resetDeletePasswordPrompt) {
                 DeleteAccountConfirmationView(
                     password: $deletePassword,
@@ -79,6 +93,12 @@ struct ProfileView: View {
             .sheet(isPresented: $showingUpgradeSheet) {
                 UpgradeAccountView()
                     .environmentObject(authManager)
+            }
+            .sheet(isPresented: $showingSpacesTerms) {
+                SpacesTermsView {
+                    showingSpacesTerms = false
+                    appState.activateSpaces()
+                }
             }
         }
     }
@@ -275,7 +295,59 @@ struct ProfileView: View {
             }
         }
     }
-    
+
+    private var spacesSection: some View {
+        Group {
+            if appState.isSpacesActivated {
+                Button {
+                    appState.selectedTab = .spaces
+                } label: {
+                    ProfileSpacesRow(title: "Open Spaces", systemImage: "folder.fill")
+                }
+                .buttonStyle(.plain)
+            } else {
+                SpacesActivationButton(title: "Activate Spaces", systemImage: "folder.badge.plus") {
+                    if authManager.isAnonymous {
+                        showingSpacesAccountRequiredAlert = true
+                    } else {
+                        showingSpacesTerms = true
+                    }
+                }
+            }
+        }
+        .listRowInsets(EdgeInsets(
+            top: Theme.Spacing.sm,
+            leading: Theme.Spacing.md,
+            bottom: Theme.Spacing.sm,
+            trailing: Theme.Spacing.md
+        ))
+    }
+
+    private struct ProfileSpacesRow: View {
+        let title: String
+        let systemImage: String
+
+        var body: some View {
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: systemImage)
+                    .font(.body)
+                    .foregroundStyle(Theme.Colors.brandYellow)
+                    .frame(width: 24)
+
+                Text(title)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+    }
+
     // MARK: - About Section
     
     private var aboutSection: some View {
