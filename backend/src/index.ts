@@ -19,6 +19,7 @@ import { webappRouter } from './routes/webapp';
 import { lookupApiRouter, websiteRouter } from './routes/website';
 import { reportRouter, webReportRouter } from './routes/report';
 import { searchRouter } from './routes/search';
+import { appleAppSiteAssociation, spacesInviteRouter } from './routes/spaces';
 import { adminRouter } from './routes/admin';
 import { adminDashboardRouter } from './routes/adminDashboard';
 import { errorHandler } from './middleware/errorHandler';
@@ -195,6 +196,14 @@ app.get('/health', healthLimiter, async (_req, res) => {
   res.status(statusCode).json(body);
 });
 
+app.get('/.well-known/apple-app-site-association', (_req, res) => {
+  res.type('application/json').send(appleAppSiteAssociation());
+});
+
+app.get('/apple-app-site-association', (_req, res) => {
+  res.type('application/json').send(appleAppSiteAssociation());
+});
+
 // API routes with per-route rate limiting
 const apiRouter = express.Router();
 apiRouter.use('/auth', authLimiter, authRouter);
@@ -217,6 +226,9 @@ app.use('/download', downloadLimiter, downloadRouter);
 
 // Public author profile page (rate-limited, no auth required)
 app.use('/author', lookupLimiter, authorPageRouter);
+
+// Public mobile space invitation links
+app.use('/spaces', lookupLimiter, spacesInviteRouter);
 
 // Public web report endpoint (heavily rate-limited)
 app.use('/report-content', reportLimiter, webReportRouter);
