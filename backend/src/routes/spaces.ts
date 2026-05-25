@@ -4,7 +4,10 @@ import { config } from '../config';
 export const spacesInviteRouter = Router();
 
 const appleTeamId = 'TDSBZM3Z79';
-const iosBundleId = 'ltd.proveitapp.ios';
+const iosBundleIds = [
+  'ltd.proveitapp.ios',
+  'ltd.proveitapp.ios.devtest',
+];
 
 function escapeHtml(value: string): string {
   return value
@@ -21,7 +24,7 @@ export function appleAppSiteAssociation() {
       apps: [],
       details: [
         {
-          appIDs: [`${appleTeamId}.${iosBundleId}`],
+          appIDs: iosBundleIds.map((bundleId) => `${appleTeamId}.${bundleId}`),
           components: [
             {
               '/': '/spaces/invite/*',

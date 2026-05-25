@@ -55,6 +55,9 @@ export function createPublicTestApp() {
   app.get('/.well-known/apple-app-site-association', (_req, res) => {
     res.type('application/json').send(appleAppSiteAssociation());
   });
+  app.get('/apple-app-site-association', (_req, res) => {
+    res.type('application/json').send(appleAppSiteAssociation());
+  });
   app.use('/spaces', spacesInviteRouter);
   app.use('/', websiteRouter);
 

@@ -74,12 +74,16 @@ describe('public markdown pages', () => {
 });
 
 describe('space invite links', () => {
-  it('serves iOS app association metadata for invite universal links', async () => {
-    const res = await request(app).get('/.well-known/apple-app-site-association');
+  it.each([
+    '/.well-known/apple-app-site-association',
+    '/apple-app-site-association',
+  ])('serves iOS app association metadata for invite universal links at %s', async (path) => {
+    const res = await request(app).get(path);
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('application/json');
     expect(res.body.applinks.details[0].appIDs).toContain('TDSBZM3Z79.ltd.proveitapp.ios');
+    expect(res.body.applinks.details[0].appIDs).toContain('TDSBZM3Z79.ltd.proveitapp.ios.devtest');
     expect(res.body.applinks.details[0].components[0]['/']).toBe('/spaces/invite/*');
   });
 
