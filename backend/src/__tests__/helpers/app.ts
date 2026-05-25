@@ -13,6 +13,7 @@ import { reportRouter, webReportRouter } from '../../routes/report';
 import { searchRouter } from '../../routes/search';
 import { adminRouter } from '../../routes/admin';
 import { lookupApiRouter, websiteRouter } from '../../routes/website';
+import { appleAppSiteAssociation, spacesInviteRouter } from '../../routes/spaces';
 import { errorHandler } from '../../middleware/errorHandler';
 
 export function createTestApp() {
@@ -51,6 +52,13 @@ export function createPublicTestApp() {
   app.use('/api/v1/lookup', lookupApiRouter);
   app.use('/verify', verifyPageRouter);
   app.use('/download', downloadRouter);
+  app.get('/.well-known/apple-app-site-association', (_req, res) => {
+    res.type('application/json').send(appleAppSiteAssociation());
+  });
+  app.get('/apple-app-site-association', (_req, res) => {
+    res.type('application/json').send(appleAppSiteAssociation());
+  });
+  app.use('/spaces', spacesInviteRouter);
   app.use('/', websiteRouter);
 
   app.use(errorHandler);
