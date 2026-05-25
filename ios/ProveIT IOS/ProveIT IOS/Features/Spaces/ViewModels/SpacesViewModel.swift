@@ -134,6 +134,16 @@ final class SpacesViewModel: ObservableObject {
         space(withID: spaceID)?.captureIDs.contains(captureID) == true
     }
 
+    func containsCaptureInAnySpace(_ captureID: String) -> Bool {
+        spaces.contains { $0.captureIDs.contains(captureID) }
+    }
+
+    func spacesAvailableForAdding(captureID: String) -> [UserSpace] {
+        spaces.filter { space in
+            !space.isFrozen && !space.captureIDs.contains(captureID)
+        }
+    }
+
     @discardableResult
     func addCapture(_ captureID: String, to spaceID: UserSpace.ID, comment: String? = nil) -> UserSpace? {
         guard let index = spaces.firstIndex(where: { $0.id == spaceID }),

@@ -165,6 +165,23 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.containsCapture("capture-123", in: space.id))
     }
 
+    func testSpacesAvailableForAddingExcludeFrozenAndExistingSpaces() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+        let existingSpace = viewModel.createSpace(name: "Existing")!
+        let availableSpace = viewModel.createSpace(name: "Available")!
+        let frozenSpace = viewModel.createSpace(name: "Frozen")!
+
+        _ = viewModel.addCapture("capture-123", to: existingSpace.id)
+        _ = viewModel.toggleFrozen(spaceID: frozenSpace.id)
+
+        XCTAssertTrue(viewModel.containsCaptureInAnySpace("capture-123"))
+        XCTAssertEqual(
+            viewModel.spacesAvailableForAdding(captureID: "capture-123").map(\.id),
+            [availableSpace.id]
+        )
+    }
+
     func testRefreshSharedVerifiedCapturesPublishesCaptureAddedBeforeVerification() {
         let store = InMemorySpaceStore()
         let viewModel = SpacesViewModel(store: store)

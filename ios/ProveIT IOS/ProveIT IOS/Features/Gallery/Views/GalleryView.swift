@@ -903,7 +903,7 @@ extension LocalCaptureDetailView {
                 }
                 .buttonStyle(.bordered)
 
-                addToSpaceButtonIfAvailable()
+                addToSpaceButtonIfAvailable(for: capture)
                 
             case .verifying:
                 VStack(spacing: 6) {
@@ -926,7 +926,7 @@ extension LocalCaptureDetailView {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
 
-                addToSpaceButtonIfAvailable()
+                addToSpaceButtonIfAvailable(for: capture)
                 
             case .verified:
                 Button {
@@ -950,7 +950,7 @@ extension LocalCaptureDetailView {
                 .buttonStyle(.borderedProminent)
                 .disabled(isPreparingShare)
 
-                addToSpaceButtonIfAvailable()
+                addToSpaceButtonIfAvailable(for: capture)
 
                 Label("Verified captures are stored on-chain and cannot be deleted.", systemImage: "lock.fill")
                     .font(.caption)
@@ -962,12 +962,12 @@ extension LocalCaptureDetailView {
     }
 
     @ViewBuilder
-    func addToSpaceButtonIfAvailable() -> some View {
-        if canAddCapturesToSpaces {
+    func addToSpaceButtonIfAvailable(for capture: LocalCapture) -> some View {
+        if canAddCaptureToAnotherSpace(capture) {
             Button {
                 showingAddToSpace = true
             } label: {
-                Label("Add to Space", systemImage: "folder.badge.plus")
+                Label(addToSpaceButtonTitle(for: capture), systemImage: "folder.badge.plus")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
             }
@@ -975,8 +975,12 @@ extension LocalCaptureDetailView {
         }
     }
 
-    var canAddCapturesToSpaces: Bool {
-        appState.canShowSpacesTab && !spacesViewModel.spaces.isEmpty
+    func canAddCaptureToAnotherSpace(_ capture: LocalCapture) -> Bool {
+        appState.canShowSpacesTab && !spacesViewModel.spacesAvailableForAdding(captureID: capture.id).isEmpty
+    }
+
+    func addToSpaceButtonTitle(for capture: LocalCapture) -> String {
+        spacesViewModel.containsCaptureInAnySpace(capture.id) ? "Add to Another Space" : "Add to Space"
     }
     
     // MARK: - Actions
@@ -1060,17 +1064,27 @@ private struct AddCaptureToSpaceView: View {
         NavigationStack(path: $navigationPath) {
             List {
                 Section {
-                    ForEach(viewModel.spaces) { space in
-                        Button {
-                            select(space)
-                        } label: {
-                            AddCaptureSpaceRow(
-                                space: space,
-                                isSelected: viewModel.containsCapture(capture.id, in: space.id)
-                            )
+                    let availableSpaces = viewModel.spacesAvailableForAdding(captureID: capture.id)
+
+                    if availableSpaces.isEmpty {
+                        ContentUnavailableView {
+                            Label("No Available Spaces", systemImage: "folder.badge.questionmark")
+                        } description: {
+                            Text("This capture has already been added to every available space.")
                         }
-                        .buttonStyle(.plain)
-                        .disabled(space.isFrozen && !viewModel.containsCapture(capture.id, in: space.id))
+                        .frame(maxWidth: .infinity)
+                    } else {
+                        ForEach(availableSpaces) { space in
+                            Button {
+                                select(space)
+                            } label: {
+                                AddCaptureSpaceRow(
+                                    space: space,
+                                    isSelected: false
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 } footer: {
                     Text("Frozen spaces cannot receive new captures until they are unfrozen.")
@@ -1096,11 +1110,6 @@ private struct AddCaptureToSpaceView: View {
     }
 
     private func select(_ space: UserSpace) {
-        if viewModel.containsCapture(capture.id, in: space.id) {
-            dismiss()
-            return
-        }
-
         navigationPath.append(space.id)
     }
 
