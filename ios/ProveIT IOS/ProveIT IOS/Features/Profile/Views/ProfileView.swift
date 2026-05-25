@@ -298,7 +298,7 @@ struct ProfileView: View {
 
     private var spacesSection: some View {
         Group {
-            if appState.isSpacesActivated {
+            if appState.isSpacesActivated && !authManager.isAnonymous {
                 Button {
                     appState.selectedTab = .spaces
                 } label: {

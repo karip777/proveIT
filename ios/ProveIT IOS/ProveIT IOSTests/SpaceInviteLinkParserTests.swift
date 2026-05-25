@@ -14,7 +14,8 @@ final class SpaceInviteLinkParserTests: XCTestCase {
             verificationId: "verify-123",
             capturedAt: Date(timeIntervalSince1970: 1_779_000_000),
             mediaType: .photo,
-            wordCode: "ocean bright summit"
+            wordCode: "ocean bright summit",
+            comment: "View from the west entrance"
         )
         let encoded = SpaceInviteLinkParser.encodedSharedCapturesQueryValue([capture])!
         let invite = SpaceInviteLinkParser.invite(
@@ -23,6 +24,7 @@ final class SpaceInviteLinkParserTests: XCTestCase {
 
         XCTAssertEqual(invite?.token, "abc123")
         XCTAssertEqual(invite?.sharedCaptures, [capture])
+        XCTAssertEqual(invite?.sharedCaptures.first?.comment, "View from the west entrance")
     }
 
     func testParsesCustomSchemeInviteLink() {

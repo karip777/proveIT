@@ -48,7 +48,11 @@ struct SpacesView: View {
             }
             .sheet(isPresented: $showingCreateSpace) {
                 CreateSpaceView { name in
-                    if let space = viewModel.createSpace(name: name, creatorUserID: authManager.currentUser?.id) {
+                    if let space = viewModel.createSpace(
+                        name: name,
+                        creatorUserID: authManager.currentUser?.id,
+                        canCreate: canCreateSpaces
+                    ) {
                         navigationPath = [space.id]
                     }
                     showingCreateSpace = false
@@ -92,7 +96,7 @@ struct SpacesView: View {
 
             Spacer()
 
-            if appState.isSpacesActivated {
+            if canCreateSpaces {
                 Button {
                     showingCreateSpace = true
                 } label: {
@@ -133,7 +137,7 @@ struct SpacesView: View {
             } description: {
                 Text("Create a project folder for shared captures.")
             } actions: {
-                if appState.isSpacesActivated {
+                if canCreateSpaces {
                     Button("Create Space") {
                         showingCreateSpace = true
                     }
@@ -151,6 +155,10 @@ struct SpacesView: View {
         } else {
             showingSpacesTerms = true
         }
+    }
+
+    private var canCreateSpaces: Bool {
+        appState.isSpacesActivated && !authManager.isAnonymous
     }
 
     private func showToast(_ message: String) {
@@ -425,7 +433,8 @@ private struct SpaceDetailView: View {
                 .sheet(item: $selectedCaptureID) { captureID in
                     LocalCaptureDetailView(
                         initialCaptureId: captureID,
-                        captures: localSpaceCaptures(for: space)
+                        captures: localSpaceCaptures(for: space),
+                        spaceComment: space.captureComments[captureID]
                     )
                     .environmentObject(appState)
                     .environmentObject(authManager)
@@ -711,6 +720,10 @@ private struct SharedCaptureDetailView: View {
                         .foregroundStyle(Theme.Colors.textPrimary)
                         .textSelection(.enabled)
 
+                    if let comment = capture.comment {
+                        SpaceCaptureCommentCard(comment: comment)
+                    }
+
                     VStack(spacing: Theme.Spacing.sm) {
                         SpaceVerificationDetailRow(title: "Captured", value: formattedDate(verification.capturedAt))
                         SpaceVerificationDetailRow(title: "Verified", value: formattedDate(verification.uploadedAt))
@@ -810,6 +823,28 @@ private struct SpaceVerificationDetailRow: View {
                 .multilineTextAlignment(.trailing)
         }
         .font(.subheadline)
+    }
+}
+
+struct SpaceCaptureCommentCard: View {
+    let comment: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Label("Space Comment", systemImage: "text.bubble")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.Colors.textSecondary)
+
+            Text(comment)
+                .font(.subheadline)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.md)
+        .background(Theme.Colors.secondaryBackground)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

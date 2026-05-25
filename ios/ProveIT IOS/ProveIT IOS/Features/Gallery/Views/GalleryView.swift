@@ -369,6 +369,7 @@ struct LocalCaptureGridItem: View {
 struct LocalCaptureDetailView: View {
     let initialCaptureId: String
     let captures: [LocalCapture]
+    let spaceComment: String?
     
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @ObservedObject private var verificationService = VerificationService.shared
@@ -392,9 +393,10 @@ struct LocalCaptureDetailView: View {
     @State private var showingAddToSpace = false
     @State private var spaceToastMessage: String?
     
-    init(initialCaptureId: String, captures: [LocalCapture]) {
+    init(initialCaptureId: String, captures: [LocalCapture], spaceComment: String? = nil) {
         self.initialCaptureId = initialCaptureId
         self.captures = captures
+        self.spaceComment = spaceComment?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         _currentCaptureId = State(initialValue: initialCaptureId)
     }
     
@@ -504,6 +506,7 @@ struct LocalCaptureDetailView: View {
                         metadataRow(for: capture)
                         locationStatusRow(for: capture)
                         depthInfoRow(for: capture)
+                        spaceCommentCard
                         actionButtons(for: capture)
                     }
                     .padding(.horizontal, 16)
@@ -542,6 +545,7 @@ struct LocalCaptureDetailView: View {
                 metadataRow(for: capture)
                 locationStatusRow(for: capture)
                 depthInfoRow(for: capture)
+                spaceCommentCard
                 actionButtons(for: capture)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -639,6 +643,12 @@ private struct VideoMediaPage: View {
 
 // MARK: - LocalCaptureDetailView helpers
 extension LocalCaptureDetailView {
+    @ViewBuilder
+    var spaceCommentCard: some View {
+        if let spaceComment {
+            SpaceCaptureCommentCard(comment: spaceComment)
+        }
+    }
     
     // MARK: - Delete with navigation to next/previous
     
@@ -1044,14 +1054,15 @@ private struct AddCaptureToSpaceView: View {
     let capture: LocalCapture
     @ObservedObject var viewModel: SpacesViewModel
     let onAdded: (UserSpace) -> Void
+    @State private var navigationPath: [UserSpace.ID] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             List {
                 Section {
                     ForEach(viewModel.spaces) { space in
                         Button {
-                            addCapture(to: space)
+                            select(space)
                         } label: {
                             AddCaptureSpaceRow(
                                 space: space,
@@ -1067,6 +1078,13 @@ private struct AddCaptureToSpaceView: View {
             }
             .navigationTitle("Add to Space")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: UserSpace.ID.self) { spaceID in
+                if let space = viewModel.space(withID: spaceID) {
+                    AddCaptureCommentView(capture: capture, space: space) { comment in
+                        addCapture(to: space, comment: comment)
+                    }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
@@ -1077,16 +1095,70 @@ private struct AddCaptureToSpaceView: View {
         }
     }
 
-    private func addCapture(to space: UserSpace) {
+    private func select(_ space: UserSpace) {
         if viewModel.containsCapture(capture.id, in: space.id) {
             dismiss()
             return
         }
 
-        guard let updatedSpace = viewModel.addCapture(capture, to: space.id) else { return }
+        navigationPath.append(space.id)
+    }
+
+    private func addCapture(to space: UserSpace, comment: String?) {
+        guard let updatedSpace = viewModel.addCapture(capture, to: space.id, comment: comment) else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         onAdded(updatedSpace)
         dismiss()
+    }
+}
+
+private struct AddCaptureCommentView: View {
+    let capture: LocalCapture
+    let space: UserSpace
+    let onAdd: (String?) -> Void
+
+    @State private var comment = ""
+
+    private var trimmedComment: String? {
+        comment.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Label(space.name, systemImage: "folder.fill")
+                        .font(.headline)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+
+                    Text(capture.capturedAt, style: .date)
+                        .font(.caption)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+                .padding(.vertical, Theme.Spacing.xs)
+            }
+
+            Section {
+                TextEditor(text: $comment)
+                    .frame(minHeight: 110)
+                    .accessibilityLabel("Capture comment")
+            } header: {
+                Text("Comment")
+            } footer: {
+                Text("Optional. Everyone with access to this space can see this comment on the capture detail page.")
+            }
+
+            Section {
+                Button {
+                    onAdd(trimmedComment)
+                } label: {
+                    Label("Add Capture", systemImage: "folder.badge.plus")
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .navigationTitle("Add Comment")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -1134,6 +1206,12 @@ private struct CaptureSpaceToast: View {
             .background(Color.black.opacity(0.84), in: Capsule())
             .padding(.horizontal, Theme.Spacing.md)
             .accessibilityAddTraits(.isStaticText)
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
     }
 }
 

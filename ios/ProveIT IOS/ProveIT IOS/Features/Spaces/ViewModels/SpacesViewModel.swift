@@ -62,7 +62,9 @@ final class SpacesViewModel: ObservableObject {
             .store(in: &cancellables)
     }
 
-    func createSpace(name: String, creatorUserID: String? = nil) -> UserSpace? {
+    func createSpace(name: String, creatorUserID: String? = nil, canCreate: Bool = true) -> UserSpace? {
+        guard canCreate else { return nil }
+
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return nil }
 
@@ -133,28 +135,34 @@ final class SpacesViewModel: ObservableObject {
     }
 
     @discardableResult
-    func addCapture(_ captureID: String, to spaceID: UserSpace.ID) -> UserSpace? {
+    func addCapture(_ captureID: String, to spaceID: UserSpace.ID, comment: String? = nil) -> UserSpace? {
         guard let index = spaces.firstIndex(where: { $0.id == spaceID }),
               !spaces[index].isFrozen else {
             return nil
         }
 
+        let normalizedComment = Self.normalizedComment(comment)
+
         guard !spaces[index].captureIDs.contains(captureID) else {
+            updateComment(normalizedComment, forCaptureID: captureID, inSpaceAt: index)
+            persist()
             return spaces[index]
         }
 
         spaces[index].captureIDs.insert(captureID, at: 0)
+        updateComment(normalizedComment, forCaptureID: captureID, inSpaceAt: index)
         persist()
         return spaces[index]
     }
 
     @discardableResult
-    func addCapture(_ capture: LocalCapture, to spaceID: UserSpace.ID) -> UserSpace? {
-        guard var space = addCapture(capture.id, to: spaceID) else {
+    func addCapture(_ capture: LocalCapture, to spaceID: UserSpace.ID, comment: String? = nil) -> UserSpace? {
+        guard var space = addCapture(capture.id, to: spaceID, comment: comment) else {
             return nil
         }
 
-        guard let sharedCapture = SpaceSharedCapture(capture: capture) else {
+        let captureComment = Self.normalizedComment(comment) ?? space.captureComments[capture.id]
+        guard let sharedCapture = SpaceSharedCapture(capture: capture, comment: captureComment) else {
             return space
         }
 
@@ -169,7 +177,9 @@ final class SpacesViewModel: ObservableObject {
             let captureIDs = Set(spaces[index].captureIDs)
             let sharedCaptures = captures
                 .filter { captureIDs.contains($0.id) }
-                .compactMap(SpaceSharedCapture.init(capture:))
+                .compactMap { capture in
+                    SpaceSharedCapture(capture: capture, comment: spaces[index].captureComments[capture.id])
+                }
 
             for sharedCapture in sharedCaptures where upsert(sharedCapture, into: &spaces[index]) {
                 didChange = true
@@ -210,12 +220,31 @@ final class SpacesViewModel: ObservableObject {
 
     private func upsert(_ sharedCapture: SpaceSharedCapture, into space: inout UserSpace) -> Bool {
         if let existingIndex = space.sharedCaptures.firstIndex(where: { $0.verificationId == sharedCapture.verificationId }) {
-            guard space.sharedCaptures[existingIndex] != sharedCapture else { return false }
-            space.sharedCaptures[existingIndex] = sharedCapture
+            var mergedCapture = sharedCapture
+            if mergedCapture.comment == nil {
+                mergedCapture.comment = space.sharedCaptures[existingIndex].comment
+            }
+
+            guard space.sharedCaptures[existingIndex] != mergedCapture else { return false }
+            space.sharedCaptures[existingIndex] = mergedCapture
             return true
         }
 
         space.sharedCaptures.insert(sharedCapture, at: 0)
         return true
+    }
+
+    private func updateComment(_ comment: String?, forCaptureID captureID: String, inSpaceAt index: Int) {
+        if let comment {
+            spaces[index].captureComments[captureID] = comment
+        } else {
+            spaces[index].captureComments.removeValue(forKey: captureID)
+        }
+    }
+
+    private static func normalizedComment(_ comment: String?) -> String? {
+        guard let comment else { return nil }
+        let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }
