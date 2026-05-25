@@ -41,6 +41,7 @@ final class MainNavigationParityTests: XCTestCase {
         appState.handleIncomingURL(URL(string: "https://proveit-app.com/spaces/invite/invite-token-123")!)
 
         XCTAssertEqual(appState.pendingSpaceInviteToken, "invite-token-123")
+        XCTAssertEqual(appState.pendingSpaceInvite?.token, "invite-token-123")
         XCTAssertTrue(appState.hasSpaceInviteAccess)
         XCTAssertTrue(defaults.bool(forKey: "proveit.spaceInviteAccess"))
         XCTAssertEqual(appState.selectedTab, .spaces)

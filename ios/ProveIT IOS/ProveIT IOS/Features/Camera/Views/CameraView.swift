@@ -43,9 +43,17 @@ struct CameraView: View {
         .onAppear {
             isVisible = true
             shouldStopSessionAfterCapture = false
-            checkPermissionsAndSetup()
+            startCameraIfActive()
             loadGalleryThumbnail()
             updateCaptureOrientationFromActiveScene()
+        }
+        .onChange(of: appState.selectedTab) { _, tab in
+            if tab == .camera {
+                shouldStopSessionAfterCapture = false
+                startCameraIfActive()
+            } else {
+                stopCameraIfInactive()
+            }
         }
         .onChange(of: screenLayout.size) { _, _ in
             updateCaptureOrientationFromActiveScene()
@@ -798,6 +806,25 @@ struct CameraView: View {
 
             setupCamera()
             isCheckingInitialPermissions = false
+        }
+    }
+
+    private func startCameraIfActive() {
+        guard isVisible, appState.selectedTab == .camera else { return }
+        checkPermissionsAndSetup()
+        updateCaptureOrientationFromActiveScene()
+    }
+
+    private func stopCameraIfInactive() {
+        guard isVisible, appState.selectedTab != .camera else { return }
+        if isCapturing || cameraManager.isCapturing {
+            shouldStopSessionAfterCapture = true
+        } else {
+            cameraManager.stopSession()
+        }
+
+        if cameraManager.isRecording {
+            cameraManager.cancelRecording()
         }
     }
 

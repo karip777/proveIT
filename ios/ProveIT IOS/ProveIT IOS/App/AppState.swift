@@ -13,6 +13,7 @@ final class AppState: ObservableObject {
     @Published private(set) var isSpacesActivated: Bool
     @Published private(set) var hasSpaceInviteAccess: Bool
     @Published private(set) var pendingSpaceInviteToken: String?
+    @Published private(set) var pendingSpaceInvite: SpaceInvitePayload?
     @Published var showingError: Bool = false
     @Published var errorMessage: String = ""
 
@@ -104,20 +105,26 @@ final class AppState: ObservableObject {
     }
 
     func openSpaceInvite(token: String) {
+        openSpaceInvite(SpaceInvitePayload(token: token))
+    }
+
+    func openSpaceInvite(_ invite: SpaceInvitePayload) {
         hasSpaceInviteAccess = true
         userDefaults.set(true, forKey: Self.spaceInviteAccessKey)
-        pendingSpaceInviteToken = token
+        pendingSpaceInvite = invite
+        pendingSpaceInviteToken = invite.token
         selectedTab = .spaces
     }
 
     func clearPendingSpaceInvite(token: String) {
         guard pendingSpaceInviteToken == token else { return }
+        pendingSpaceInvite = nil
         pendingSpaceInviteToken = nil
     }
 
     func handleIncomingURL(_ url: URL) {
-        guard let inviteToken = SpaceInviteLinkParser.inviteToken(from: url) else { return }
-        openSpaceInvite(token: inviteToken)
+        guard let invite = SpaceInviteLinkParser.invite(from: url) else { return }
+        openSpaceInvite(invite)
     }
     
     private func setupAppearance() {

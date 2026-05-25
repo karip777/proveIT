@@ -24,8 +24,10 @@ struct SpacesActivationButton: View {
                     .frame(width: 24)
 
                 Text(title)
-                    .fontWeight(.semibold)
+                    .fontWeight(.bold)
                     .foregroundStyle(Theme.Colors.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
 
                 Spacer()
 

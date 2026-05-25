@@ -12,8 +12,28 @@ final class SpacesViewModelTests: XCTestCase {
 
         XCTAssertEqual(space?.name, "Field Investigation")
         XCTAssertEqual(space?.visibility, .public)
+        XCTAssertEqual(space?.membershipRole, .creator)
         XCTAssertEqual(viewModel.spaces.count, 1)
         XCTAssertEqual(store.savedSpaces.count, 1)
+    }
+
+    func testCreateSpaceStoresCreatorUserID() {
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore())
+
+        let space = viewModel.createSpace(name: "Field Investigation", creatorUserID: "user-123")
+
+        XCTAssertEqual(space?.creatorUserID, "user-123")
+        XCTAssertTrue(space.map { viewModel.canManage($0, currentUserID: "user-123") } == true)
+        XCTAssertFalse(space.map { viewModel.canManage($0, currentUserID: "user-456") } == true)
+    }
+
+    func testCreatorRoleWithoutMatchingCreatorUserCannotManageSpace() {
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore())
+        let spaceWithoutCreator = UserSpace(name: "Legacy", membershipRole: .creator)
+        let otherCreatorSpace = UserSpace(name: "Other", membershipRole: .creator, creatorUserID: "other-user")
+
+        XCTAssertFalse(viewModel.canManage(spaceWithoutCreator, currentUserID: "user-123"))
+        XCTAssertFalse(viewModel.canManage(otherCreatorSpace, currentUserID: "user-123"))
     }
 
     func testCreateSpaceRejectsBlankName() {
@@ -45,6 +65,20 @@ final class SpacesViewModelTests: XCTestCase {
         )
     }
 
+    func testInviteURLIncludesSharedVerifiedCaptures() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+        let space = viewModel.createSpace(name: "Press")!
+        let capture = verifiedCapture(id: "local-123", verificationId: "verify-123")
+
+        _ = viewModel.addCapture(capture, to: space.id)
+        let updatedSpace = viewModel.space(withID: space.id)!
+        let invite = SpaceInviteLinkParser.invite(from: viewModel.inviteURL(for: updatedSpace))
+
+        XCTAssertEqual(invite?.token, space.inviteToken)
+        XCTAssertEqual(invite?.sharedCaptures.map(\.verificationId), ["verify-123"])
+    }
+
     func testViewModelReloadsWhenStoreChanges() {
         let store = NotifyingSpaceStore()
         let firstViewModel = SpacesViewModel(store: store)
@@ -68,6 +102,18 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertEqual(store.savedSpaces.first?.captureIDs, ["capture-123"])
     }
 
+    func testAddVerifiedCaptureStoresSharedCaptureReference() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+        let space = viewModel.createSpace(name: "Field Team")!
+        let capture = verifiedCapture(id: "capture-123", verificationId: "verify-123")
+
+        let updatedSpace = viewModel.addCapture(capture, to: space.id)
+
+        XCTAssertEqual(updatedSpace?.captureIDs, ["capture-123"])
+        XCTAssertEqual(updatedSpace?.sharedCaptures.map(\.verificationId), ["verify-123"])
+    }
+
     func testAddCaptureDoesNotDuplicateCaptureID() {
         let store = InMemorySpaceStore()
         let viewModel = SpacesViewModel(store: store)
@@ -89,6 +135,19 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.containsCapture("capture-123", in: space.id))
     }
 
+    func testRefreshSharedVerifiedCapturesPublishesCaptureAddedBeforeVerification() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+        let space = viewModel.createSpace(name: "Field Team")!
+        _ = viewModel.addCapture("capture-123", to: space.id)
+
+        viewModel.refreshSharedVerifiedCaptures(from: [
+            verifiedCapture(id: "capture-123", verificationId: "verify-123")
+        ])
+
+        XCTAssertEqual(viewModel.space(withID: space.id)?.sharedCaptures.map(\.verificationId), ["verify-123"])
+    }
+
     func testAcceptInviteCreatesPlaceholderSpaceForToken() {
         let store = InMemorySpaceStore()
         let viewModel = SpacesViewModel(store: store)
@@ -98,7 +157,24 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertEqual(space.name, "Invited Space")
         XCTAssertEqual(space.inviteToken, "invite-token-123")
         XCTAssertEqual(space.visibility, .public)
+        XCTAssertEqual(space.membershipRole, .participant)
+        XCTAssertFalse(viewModel.canManage(space, currentUserID: "user-123"))
         XCTAssertEqual(store.savedSpaces.count, 1)
+    }
+
+    func testAcceptInviteStoresSharedCaptureReferencesForFirstView() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+
+        let space = viewModel.acceptInvite(SpaceInvitePayload(
+            token: "invite-token-123",
+            sharedCaptures: [
+                SpaceSharedCapture(verificationId: "verify-123")
+            ]
+        ))
+
+        XCTAssertEqual(space.sharedCaptures.map(\.verificationId), ["verify-123"])
+        XCTAssertEqual(space.membershipRole, .participant)
     }
 
     func testAcceptInviteReusesExistingSpaceForToken() {
@@ -110,6 +186,23 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertEqual(space, existing)
         XCTAssertEqual(viewModel.spaces.count, 1)
     }
+}
+
+private func verifiedCapture(id: String, verificationId: String) -> LocalCapture {
+    var capture = LocalCapture(
+        id: id,
+        fileName: "\(id).jpg",
+        fileSize: 1024,
+        capturedAt: Date(timeIntervalSince1970: 1_779_000_000),
+        latitude: nil,
+        longitude: nil,
+        status: .verified,
+        createdAt: Date(timeIntervalSince1970: 1_779_000_000),
+        mediaType: .photo
+    )
+    capture.verificationId = verificationId
+    capture.wordCode = "ocean bright summit"
+    return capture
 }
 
 private final class InMemorySpaceStore: SpaceStoring {

@@ -62,11 +62,11 @@ final class SpacesViewModel: ObservableObject {
             .store(in: &cancellables)
     }
 
-    func createSpace(name: String) -> UserSpace? {
+    func createSpace(name: String, creatorUserID: String? = nil) -> UserSpace? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return nil }
 
-        let space = UserSpace(name: trimmedName)
+        let space = UserSpace(name: trimmedName, membershipRole: .creator, creatorUserID: creatorUserID)
         spaces.insert(space, at: 0)
         persist()
         return space
@@ -76,17 +76,45 @@ final class SpacesViewModel: ObservableObject {
         spaces.first { $0.id == id }
     }
 
+    func canManage(_ space: UserSpace, currentUserID: String?) -> Bool {
+        guard space.membershipRole.canManageSpace,
+              let currentUserID,
+              let creatorUserID = space.creatorUserID else {
+            return false
+        }
+
+        return creatorUserID == currentUserID
+    }
+
     func inviteURL(for space: UserSpace) -> URL {
-        URL(string: "https://proveit-app.com/spaces/invite/\(space.inviteToken)")!
+        var components = URLComponents(string: "https://proveit-app.com/spaces/invite/\(space.inviteToken)")!
+
+        if let encodedCaptures = SpaceInviteLinkParser.encodedSharedCapturesQueryValue(space.sharedCaptures) {
+            components.queryItems = [
+                URLQueryItem(name: "c", value: encodedCaptures)
+            ]
+        }
+
+        return components.url!
     }
 
     @discardableResult
     func acceptInvite(token: String) -> UserSpace {
-        if let existing = spaces.first(where: { $0.inviteToken == token }) {
-            return existing
+        acceptInvite(SpaceInvitePayload(token: token))
+    }
+
+    @discardableResult
+    func acceptInvite(_ invite: SpaceInvitePayload) -> UserSpace {
+        if let existing = spaces.first(where: { $0.inviteToken == invite.token }) {
+            return mergeSharedCaptures(invite.sharedCaptures, into: existing.id) ?? existing
         }
 
-        let space = UserSpace(name: "Invited Space", inviteToken: token)
+        let space = UserSpace(
+            name: "Invited Space",
+            sharedCaptures: invite.sharedCaptures,
+            inviteToken: invite.token,
+            membershipRole: .participant
+        )
         spaces.insert(space, at: 0)
         persist()
         return space
@@ -120,11 +148,74 @@ final class SpacesViewModel: ObservableObject {
         return spaces[index]
     }
 
+    @discardableResult
+    func addCapture(_ capture: LocalCapture, to spaceID: UserSpace.ID) -> UserSpace? {
+        guard var space = addCapture(capture.id, to: spaceID) else {
+            return nil
+        }
+
+        guard let sharedCapture = SpaceSharedCapture(capture: capture) else {
+            return space
+        }
+
+        space = mergeSharedCaptures([sharedCapture], into: space.id) ?? space
+        return space
+    }
+
+    func refreshSharedVerifiedCaptures(from captures: [LocalCapture]) {
+        var didChange = false
+
+        for index in spaces.indices {
+            let captureIDs = Set(spaces[index].captureIDs)
+            let sharedCaptures = captures
+                .filter { captureIDs.contains($0.id) }
+                .compactMap(SpaceSharedCapture.init(capture:))
+
+            for sharedCapture in sharedCaptures where upsert(sharedCapture, into: &spaces[index]) {
+                didChange = true
+            }
+        }
+
+        if didChange {
+            persist()
+        }
+    }
+
     private func persist() {
         store.saveSpaces(spaces)
     }
 
     private func reloadSpaces() {
         spaces = store.loadSpaces()
+    }
+
+    @discardableResult
+    private func mergeSharedCaptures(_ sharedCaptures: [SpaceSharedCapture], into spaceID: UserSpace.ID) -> UserSpace? {
+        guard !sharedCaptures.isEmpty,
+              let index = spaces.firstIndex(where: { $0.id == spaceID }) else {
+            return space(withID: spaceID)
+        }
+
+        var didChange = false
+        for sharedCapture in sharedCaptures where upsert(sharedCapture, into: &spaces[index]) {
+            didChange = true
+        }
+
+        if didChange {
+            persist()
+        }
+
+        return spaces[index]
+    }
+
+    private func upsert(_ sharedCapture: SpaceSharedCapture, into space: inout UserSpace) -> Bool {
+        if let existingIndex = space.sharedCaptures.firstIndex(where: { $0.verificationId == sharedCapture.verificationId }) {
+            guard space.sharedCaptures[existingIndex] != sharedCapture else { return false }
+            space.sharedCaptures[existingIndex] = sharedCapture
+            return true
+        }
+
+        space.sharedCaptures.insert(sharedCapture, at: 0)
+        return true
     }
 }

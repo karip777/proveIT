@@ -1083,7 +1083,7 @@ private struct AddCaptureToSpaceView: View {
             return
         }
 
-        guard let updatedSpace = viewModel.addCapture(capture.id, to: space.id) else { return }
+        guard let updatedSpace = viewModel.addCapture(capture, to: space.id) else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         onAdded(updatedSpace)
         dismiss()
