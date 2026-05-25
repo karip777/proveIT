@@ -827,18 +827,52 @@ private struct SpaceVerificationDetailRow: View {
 }
 
 struct SpaceCaptureCommentCard: View {
+    @Environment(\.openURL) private var openURL
+
     let comment: String
+
+    private var linkedComment: AttributedString {
+        var attributedComment = AttributedString(comment)
+        attributedComment.foregroundColor = Theme.Colors.textPrimary
+
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+            return attributedComment
+        }
+
+        let fullRange = NSRange(comment.startIndex..<comment.endIndex, in: comment)
+        let matches = detector.matches(in: comment, options: [], range: fullRange)
+
+        for match in matches {
+            guard let url = match.url,
+                  let stringRange = Range(match.range, in: comment),
+                  let lowerBound = AttributedString.Index(stringRange.lowerBound, within: attributedComment),
+                  let upperBound = AttributedString.Index(stringRange.upperBound, within: attributedComment) else {
+                continue
+            }
+
+            attributedComment[lowerBound..<upperBound].link = url
+            attributedComment[lowerBound..<upperBound].foregroundColor = Color.accentColor
+            attributedComment[lowerBound..<upperBound].underlineStyle = .single
+        }
+
+        return attributedComment
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Label("Space Comment", systemImage: "text.bubble")
+            Label("Capture Comment", systemImage: "text.bubble")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.Colors.textSecondary)
 
-            Text(comment)
+            Text(linkedComment)
                 .font(.subheadline)
-                .foregroundStyle(Theme.Colors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .environment(\.openURL, OpenURLAction { url in
+                    openURL(url)
+                    return .handled
+                })
+                .accessibilityHint("Links open in the appropriate app or browser")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.md)
