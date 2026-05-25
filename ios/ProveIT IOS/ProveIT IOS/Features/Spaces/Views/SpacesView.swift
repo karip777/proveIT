@@ -48,7 +48,11 @@ struct SpacesView: View {
             }
             .sheet(isPresented: $showingCreateSpace) {
                 CreateSpaceView { name in
-                    if let space = viewModel.createSpace(name: name, creatorUserID: authManager.currentUser?.id) {
+                    if let space = viewModel.createSpace(
+                        name: name,
+                        creatorUserID: authManager.currentUser?.id,
+                        canCreate: canCreateSpaces
+                    ) {
                         navigationPath = [space.id]
                     }
                     showingCreateSpace = false
@@ -92,7 +96,7 @@ struct SpacesView: View {
 
             Spacer()
 
-            if appState.isSpacesActivated {
+            if canCreateSpaces {
                 Button {
                     showingCreateSpace = true
                 } label: {
@@ -133,7 +137,7 @@ struct SpacesView: View {
             } description: {
                 Text("Create a project folder for shared captures.")
             } actions: {
-                if appState.isSpacesActivated {
+                if canCreateSpaces {
                     Button("Create Space") {
                         showingCreateSpace = true
                     }
@@ -151,6 +155,10 @@ struct SpacesView: View {
         } else {
             showingSpacesTerms = true
         }
+    }
+
+    private var canCreateSpaces: Bool {
+        appState.isSpacesActivated && !authManager.isAnonymous
     }
 
     private func showToast(_ message: String) {
@@ -425,7 +433,8 @@ private struct SpaceDetailView: View {
                 .sheet(item: $selectedCaptureID) { captureID in
                     LocalCaptureDetailView(
                         initialCaptureId: captureID,
-                        captures: localSpaceCaptures(for: space)
+                        captures: localSpaceCaptures(for: space),
+                        spaceComment: space.captureComments[captureID]
                     )
                     .environmentObject(appState)
                     .environmentObject(authManager)
@@ -658,6 +667,7 @@ private struct SharedCaptureDetailView: View {
     @State private var verification: PublicVerification?
     @State private var isLoading = false
     @State private var failedToLoad = false
+    @State private var showCopiedToast = false
 
     init(capture: SpaceSharedCapture, initialVerification: PublicVerification?) {
         self.capture = capture
@@ -698,48 +708,27 @@ private struct SharedCaptureDetailView: View {
 
     private func verificationContent(_ verification: PublicVerification) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            VStack(spacing: 0) {
                 sharedMedia(for: verification)
 
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    Label("Verified", systemImage: "checkmark.seal.fill")
-                        .font(.headline)
-                        .foregroundStyle(Theme.Colors.brandYellow)
-
-                    Text(verification.wordCode)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .textSelection(.enabled)
-
-                    VStack(spacing: Theme.Spacing.sm) {
-                        SpaceVerificationDetailRow(title: "Captured", value: formattedDate(verification.capturedAt))
-                        SpaceVerificationDetailRow(title: "Verified", value: formattedDate(verification.uploadedAt))
-                        SpaceVerificationDetailRow(title: "Type", value: verification.mediaTypeLabel)
-                        SpaceVerificationDetailRow(title: "Size", value: formattedFileSize(verification.fileSize))
-
-                        if let capturedBy = verification.capturedBy {
-                            SpaceVerificationDetailRow(title: "Captured by", value: capturedBy)
-                        }
-
-                        if let latitude = verification.latitude, let longitude = verification.longitude {
-                            SpaceVerificationDetailRow(
-                                title: "Location",
-                                value: String(format: "%.4f, %.4f", latitude, longitude)
-                            )
-                        }
-                    }
-
-                    Text("SHA-256: \(verification.fileHash)")
-                        .font(.caption2.monospaced())
+                VStack(spacing: 12) {
+                    Text("1 of 1")
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(Theme.Colors.textSecondary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+
+                    sharedVerifiedBanner(for: verification)
+                    sharedMetadataRow(for: verification)
+                    sharedDepthInfoRow(for: verification)
+
+                    if let comment = capture.comment {
+                        SpaceCaptureCommentCard(comment: comment)
+                    }
                 }
-                .padding(Theme.Spacing.md)
-                .background(Theme.Colors.secondaryBackground)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+                .padding(.top, 8)
+                .background(Theme.Colors.background)
             }
-            .padding(Theme.Spacing.md)
         }
         .background(Theme.Colors.background)
     }
@@ -748,23 +737,117 @@ private struct SharedCaptureDetailView: View {
     private func sharedMedia(for verification: PublicVerification) -> some View {
         if verification.isVideo, let url = URL(string: verification.fileUrl) {
             VideoPlayer(player: AVPlayer(url: url))
-                .frame(height: 320)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous))
+                .frame(height: 360)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 4)
         } else {
             CachedAsyncImage(url: URL(string: verification.fileUrl)) { image in
                 image
                     .resizable()
                     .aspectRatio(contentMode: .fit)
             } placeholder: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous)
-                        .fill(Color(.systemGray5))
-                    ProgressView()
-                }
+                Rectangle()
+                    .fill(Color(.systemGray5))
+                    .overlay {
+                        ProgressView()
+                    }
             }
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 240, maxHeight: 420)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous))
+            .frame(height: 420)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 4)
+        }
+    }
+
+    private func sharedVerifiedBanner(for verification: PublicVerification) -> some View {
+        Button {
+            UIPasteboard.general.string = verification.wordCode
+            showCopiedToast = true
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                withAnimation {
+                    showCopiedToast = false
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.seal.fill")
+                    .foregroundStyle(Color.white)
+                    .font(.title3)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(verification.wordCode)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(Color.white)
+
+                        Image(systemName: showCopiedToast ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.white.opacity(0.8))
+                    }
+
+                    Text(showCopiedToast ? "Copied to clipboard!" : "Cryptographically verified by ProveIT")
+                        .font(.caption)
+                        .foregroundStyle(Color.white.opacity(0.9))
+                }
+
+                Spacer()
+            }
+            .padding(12)
+            .background(Color.green)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func sharedMetadataRow(for verification: PublicVerification) -> some View {
+        HStack(spacing: 12) {
+            if verification.isVideo {
+                Label("Video", systemImage: "video.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+            }
+
+            Spacer()
+
+            Label(formattedFileSize(verification.fileSize), systemImage: "doc")
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.Colors.textSecondary)
+    }
+
+    @ViewBuilder
+    private func sharedDepthInfoRow(for verification: PublicVerification) -> some View {
+        if let depthCapability = verification.depthCapability, !depthCapability.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "cube.transparent")
+                        .font(.caption)
+
+                    Text("Depth: \(depthCapability)")
+                        .font(.caption.weight(.medium))
+
+                    if verification.screenDetected == true {
+                        Label("Screen detected", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color.yellow)
+                    }
+
+                    Spacer()
+                }
+            }
+            .foregroundStyle(Theme.Colors.textSecondary)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else if verification.screenDetected == true || verification.moireDetected == true {
+            Label(
+                verification.screenDetected == true ? "Screen detected" : "Moire pattern detected",
+                systemImage: "exclamationmark.triangle.fill"
+            )
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.yellow)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
         }
     }
 
@@ -781,13 +864,6 @@ private struct SharedCaptureDetailView: View {
         } catch {
             failedToLoad = true
         }
-    }
-
-    private func formattedDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter.string(from: date)
     }
 
     private func formattedFileSize(_ bytes: Int) -> String {
@@ -810,6 +886,62 @@ private struct SpaceVerificationDetailRow: View {
                 .multilineTextAlignment(.trailing)
         }
         .font(.subheadline)
+    }
+}
+
+struct SpaceCaptureCommentCard: View {
+    @Environment(\.openURL) private var openURL
+
+    let comment: String
+
+    private var linkedComment: AttributedString {
+        var attributedComment = AttributedString(comment)
+        attributedComment.foregroundColor = Theme.Colors.textPrimary
+
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+            return attributedComment
+        }
+
+        let fullRange = NSRange(comment.startIndex..<comment.endIndex, in: comment)
+        let matches = detector.matches(in: comment, options: [], range: fullRange)
+
+        for match in matches {
+            guard let url = match.url,
+                  let stringRange = Range(match.range, in: comment),
+                  let lowerBound = AttributedString.Index(stringRange.lowerBound, within: attributedComment),
+                  let upperBound = AttributedString.Index(stringRange.upperBound, within: attributedComment) else {
+                continue
+            }
+
+            attributedComment[lowerBound..<upperBound].link = url
+            attributedComment[lowerBound..<upperBound].foregroundColor = Color.accentColor
+            attributedComment[lowerBound..<upperBound].underlineStyle = .single
+        }
+
+        return attributedComment
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Label("Capture Comment", systemImage: "text.bubble")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.Colors.textSecondary)
+
+            Text(linkedComment)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .environment(\.openURL, OpenURLAction { url in
+                    openURL(url)
+                    return .handled
+                })
+                .accessibilityHint("Links open in the appropriate app or browser")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.md)
+        .background(Theme.Colors.secondaryBackground)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.sm, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

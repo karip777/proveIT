@@ -43,6 +43,13 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.spaces.isEmpty)
     }
 
+    func testCreateSpaceRejectsUsersWithoutCreationAccess() {
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore())
+
+        XCTAssertNil(viewModel.createSpace(name: "Invited Only", creatorUserID: "anon-user", canCreate: false))
+        XCTAssertTrue(viewModel.spaces.isEmpty)
+    }
+
     func testToggleFrozenUpdatesAndPersistsSpace() {
         let store = InMemorySpaceStore()
         let viewModel = SpacesViewModel(store: store)
@@ -114,6 +121,29 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertEqual(updatedSpace?.sharedCaptures.map(\.verificationId), ["verify-123"])
     }
 
+    func testAddCaptureStoresComment() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+        let space = viewModel.createSpace(name: "Field Team")!
+
+        let updatedSpace = viewModel.addCapture("capture-123", to: space.id, comment: "  North gate view  ")
+
+        XCTAssertEqual(updatedSpace?.captureComments["capture-123"], "North gate view")
+        XCTAssertEqual(store.savedSpaces.first?.captureComments["capture-123"], "North gate view")
+    }
+
+    func testAddVerifiedCaptureStoresSharedComment() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+        let space = viewModel.createSpace(name: "Field Team")!
+        let capture = verifiedCapture(id: "capture-123", verificationId: "verify-123")
+
+        let updatedSpace = viewModel.addCapture(capture, to: space.id, comment: "Front entrance")
+
+        XCTAssertEqual(updatedSpace?.captureComments["capture-123"], "Front entrance")
+        XCTAssertEqual(updatedSpace?.sharedCaptures.first?.comment, "Front entrance")
+    }
+
     func testAddCaptureDoesNotDuplicateCaptureID() {
         let store = InMemorySpaceStore()
         let viewModel = SpacesViewModel(store: store)
@@ -135,6 +165,23 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.containsCapture("capture-123", in: space.id))
     }
 
+    func testSpacesAvailableForAddingExcludeFrozenAndExistingSpaces() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+        let existingSpace = viewModel.createSpace(name: "Existing")!
+        let availableSpace = viewModel.createSpace(name: "Available")!
+        let frozenSpace = viewModel.createSpace(name: "Frozen")!
+
+        _ = viewModel.addCapture("capture-123", to: existingSpace.id)
+        _ = viewModel.toggleFrozen(spaceID: frozenSpace.id)
+
+        XCTAssertTrue(viewModel.containsCaptureInAnySpace("capture-123"))
+        XCTAssertEqual(
+            viewModel.spacesAvailableForAdding(captureID: "capture-123").map(\.id),
+            [availableSpace.id]
+        )
+    }
+
     func testRefreshSharedVerifiedCapturesPublishesCaptureAddedBeforeVerification() {
         let store = InMemorySpaceStore()
         let viewModel = SpacesViewModel(store: store)
@@ -146,6 +193,19 @@ final class SpacesViewModelTests: XCTestCase {
         ])
 
         XCTAssertEqual(viewModel.space(withID: space.id)?.sharedCaptures.map(\.verificationId), ["verify-123"])
+    }
+
+    func testRefreshSharedVerifiedCapturesCarriesStoredComment() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+        let space = viewModel.createSpace(name: "Field Team")!
+        _ = viewModel.addCapture("capture-123", to: space.id, comment: "Added before verification")
+
+        viewModel.refreshSharedVerifiedCaptures(from: [
+            verifiedCapture(id: "capture-123", verificationId: "verify-123")
+        ])
+
+        XCTAssertEqual(viewModel.space(withID: space.id)?.sharedCaptures.first?.comment, "Added before verification")
     }
 
     func testAcceptInviteCreatesPlaceholderSpaceForToken() {
@@ -169,11 +229,12 @@ final class SpacesViewModelTests: XCTestCase {
         let space = viewModel.acceptInvite(SpaceInvitePayload(
             token: "invite-token-123",
             sharedCaptures: [
-                SpaceSharedCapture(verificationId: "verify-123")
+                SpaceSharedCapture(verificationId: "verify-123", comment: "Shared context")
             ]
         ))
 
         XCTAssertEqual(space.sharedCaptures.map(\.verificationId), ["verify-123"])
+        XCTAssertEqual(space.sharedCaptures.first?.comment, "Shared context")
         XCTAssertEqual(space.membershipRole, .participant)
     }
 

@@ -25,6 +25,7 @@ struct SpaceSharedCapture: Identifiable, Codable, Equatable {
     var capturedAt: Date?
     var mediaType: MediaType?
     var wordCode: String?
+    var comment: String?
 
     var id: String { verificationId }
     var verifyURL: URL {
@@ -35,15 +36,17 @@ struct SpaceSharedCapture: Identifiable, Codable, Equatable {
         verificationId: String,
         capturedAt: Date? = nil,
         mediaType: MediaType? = nil,
-        wordCode: String? = nil
+        wordCode: String? = nil,
+        comment: String? = nil
     ) {
         self.verificationId = verificationId
         self.capturedAt = capturedAt
         self.mediaType = mediaType
         self.wordCode = wordCode
+        self.comment = Self.normalizedComment(comment)
     }
 
-    init?(capture: LocalCapture) {
+    init?(capture: LocalCapture, comment: String? = nil) {
         guard capture.status == .verified,
               let verificationId = capture.verificationId?.trimmingCharacters(in: .whitespacesAndNewlines),
               !verificationId.isEmpty else {
@@ -54,8 +57,15 @@ struct SpaceSharedCapture: Identifiable, Codable, Equatable {
             verificationId: verificationId,
             capturedAt: capture.capturedAt,
             mediaType: capture.mediaType,
-            wordCode: capture.wordCode
+            wordCode: capture.wordCode,
+            comment: comment
         )
+    }
+
+    private static func normalizedComment(_ comment: String?) -> String? {
+        guard let comment else { return nil }
+        let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }
 
@@ -70,6 +80,7 @@ struct UserSpace: Identifiable, Codable, Equatable {
     var visibility: SpaceVisibility
     var isFrozen: Bool
     var captureIDs: [String]
+    var captureComments: [String: String]
     var sharedCaptures: [SpaceSharedCapture]
     let inviteToken: String
     let createdAt: Date
@@ -77,7 +88,7 @@ struct UserSpace: Identifiable, Codable, Equatable {
     var creatorUserID: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, visibility, isFrozen, captureIDs, sharedCaptures, inviteToken, createdAt
+        case id, name, visibility, isFrozen, captureIDs, captureComments, sharedCaptures, inviteToken, createdAt
         case membershipRole, creatorUserID
     }
 
@@ -87,6 +98,7 @@ struct UserSpace: Identifiable, Codable, Equatable {
         visibility: SpaceVisibility = .public,
         isFrozen: Bool = false,
         captureIDs: [String] = [],
+        captureComments: [String: String] = [:],
         sharedCaptures: [SpaceSharedCapture] = [],
         inviteToken: String = UUID().uuidString.lowercased(),
         createdAt: Date = Date(),
@@ -98,6 +110,7 @@ struct UserSpace: Identifiable, Codable, Equatable {
         self.visibility = visibility
         self.isFrozen = isFrozen
         self.captureIDs = captureIDs
+        self.captureComments = captureComments
         self.sharedCaptures = sharedCaptures
         self.inviteToken = inviteToken
         self.createdAt = createdAt
@@ -112,6 +125,7 @@ struct UserSpace: Identifiable, Codable, Equatable {
         visibility = try container.decodeIfPresent(SpaceVisibility.self, forKey: .visibility) ?? .public
         isFrozen = try container.decodeIfPresent(Bool.self, forKey: .isFrozen) ?? false
         captureIDs = try container.decodeIfPresent([String].self, forKey: .captureIDs) ?? []
+        captureComments = try container.decodeIfPresent([String: String].self, forKey: .captureComments) ?? [:]
         sharedCaptures = try container.decodeIfPresent([SpaceSharedCapture].self, forKey: .sharedCaptures) ?? []
         inviteToken = try container.decode(String.self, forKey: .inviteToken)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
