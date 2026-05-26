@@ -14,6 +14,7 @@ import { searchRouter } from '../../routes/search';
 import { adminRouter } from '../../routes/admin';
 import { lookupApiRouter, websiteRouter } from '../../routes/website';
 import { appleAppSiteAssociation, spacesInviteRouter } from '../../routes/spaces';
+import { spacesApiRouter } from '../../routes/spacesApi';
 import { errorHandler } from '../../middleware/errorHandler';
 
 export function createTestApp() {
@@ -31,6 +32,7 @@ export function createTestApp() {
   app.use('/api/v1/reports', reportRouter);
   app.use('/report-content', webReportRouter);
   app.use('/api/v1/search', searchRouter);
+  app.use('/api/v1/spaces', spacesApiRouter);
   app.use('/api/v1/admin', adminRouter);
 
   app.use(errorHandler);

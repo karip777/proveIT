@@ -37,6 +37,13 @@ enum APIEndpoint {
     
     // MARK: - Moderation
     case reportContent(targetType: ReportTargetType, targetId: String, reason: ReportReason, details: String?)
+
+    // MARK: - Spaces
+    case getSpaces
+    case createSpace(name: String)
+    case acceptSpaceInvite(token: String)
+    case updateSpace(id: String, isFrozen: Bool)
+    case addCaptureToSpace(spaceId: String, captureId: String, comment: String?)
     
     // MARK: - Properties
     
@@ -99,20 +106,33 @@ enum APIEndpoint {
         // Moderation
         case .reportContent:
             return "/report"
+
+        // Spaces
+        case .getSpaces:
+            return "/spaces"
+        case .createSpace:
+            return "/spaces"
+        case .acceptSpaceInvite(let token):
+            return "/spaces/invite/\(token.urlPathEncoded)/accept"
+        case .updateSpace(let id, _):
+            return "/spaces/\(id.urlPathEncoded)"
+        case .addCaptureToSpace(let spaceId, _, _):
+            return "/spaces/\(spaceId.urlPathEncoded)/captures"
         }
     }
     
     var method: HTTPMethod {
         switch self {
-        case .syncProfile, .registerDevice, .uploadCapture, .emailChanged, .changePassword, .reportContent, .submitAttestation:
+        case .syncProfile, .registerDevice, .uploadCapture, .emailChanged, .changePassword, .reportContent, .submitAttestation,
+             .createSpace, .acceptSpaceInvite, .addCaptureToSpace:
             return .post
         case .deleteAccount, .deleteCapture, .deleteDevice:
             return .delete
         case .checkUsername, .getProfile, .getPublicProfile, .getCaptures, .getCapture, .getDevices,
              .verifyCaptureBlockchain, .getFeed, .getFeedCapture, .getUserCaptures,
-             .lookupVerification, .getPublicVerification:
+             .lookupVerification, .getPublicVerification, .getSpaces:
             return .get
-        case .updateProfile:
+        case .updateProfile, .updateSpace:
             return .patch
         }
     }
@@ -144,6 +164,12 @@ enum APIEndpoint {
             return ReportRequest(targetType: targetType.rawValue, targetId: targetId, reason: reason.rawValue, details: details)
         case .submitAttestation(let deviceId, let attestation, let keyId):
             return AttestationRequest(deviceId: deviceId, attestation: attestation, keyId: keyId)
+        case .createSpace(let name):
+            return CreateSpaceRequest(name: name)
+        case .updateSpace(_, let isFrozen):
+            return UpdateSpaceRequest(isFrozen: isFrozen)
+        case .addCaptureToSpace(_, let captureId, let comment):
+            return AddCaptureToSpaceRequest(captureId: captureId, comment: comment)
         default:
             return nil
         }
@@ -220,6 +246,19 @@ struct AttestationRequest: Encodable {
     let deviceId: String
     let attestation: String
     let keyId: String
+}
+
+struct CreateSpaceRequest: Encodable {
+    let name: String
+}
+
+struct UpdateSpaceRequest: Encodable {
+    let isFrozen: Bool
+}
+
+struct AddCaptureToSpaceRequest: Encodable {
+    let captureId: String
+    let comment: String?
 }
 
 // DeviceRegistrationResponse and AttestationResponse are defined in AuthManager.swift

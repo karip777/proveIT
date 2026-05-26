@@ -48,14 +48,18 @@ struct SpacesView: View {
             }
             .sheet(isPresented: $showingCreateSpace) {
                 CreateSpaceView { name in
-                    if let space = viewModel.createSpace(
-                        name: name,
-                        creatorUserID: authManager.currentUser?.id,
-                        canCreate: canCreateSpaces
-                    ) {
-                        navigationPath = [space.id]
+                    Task {
+                        if let space = await viewModel.createSpaceRemotely(
+                            name: name,
+                            creatorUserID: authManager.currentUser?.id,
+                            canCreate: canCreateSpaces
+                        ) {
+                            navigationPath = [space.id]
+                        } else {
+                            showToast("Could not create space. Please try again.")
+                        }
+                        showingCreateSpace = false
                     }
-                    showingCreateSpace = false
                 }
             }
             .sheet(isPresented: $showingSpacesTerms) {
@@ -79,11 +83,19 @@ struct SpacesView: View {
             .animation(Theme.Animation.normal, value: toastMessage)
             .onChange(of: appState.pendingSpaceInviteToken, initial: true) { _, token in
                 guard let token else { return }
-                let space = viewModel.acceptInvite(
-                    appState.pendingSpaceInvite ?? SpaceInvitePayload(token: token)
-                )
-                navigationPath = [space.id]
-                appState.clearPendingSpaceInvite(token: token)
+                Task {
+                    let invite = appState.pendingSpaceInvite ?? SpaceInvitePayload(token: token)
+                    if let space = await viewModel.acceptInviteRemotely(invite) {
+                        navigationPath = [space.id]
+                    } else {
+                        showToast("Could not open space invite. Please try again.")
+                    }
+                    appState.clearPendingSpaceInvite(token: token)
+                }
+            }
+            .task(id: authManager.currentUser?.id) {
+                viewModel.setCurrentUserID(authManager.currentUser?.id)
+                await viewModel.loadRemoteSpaces()
             }
         }
     }
@@ -377,8 +389,10 @@ private struct SpaceDetailView: View {
                             .animation(Theme.Animation.fast, value: isPreparingInvite)
 
                             Button {
-                                guard let updatedSpace = viewModel.toggleFrozen(spaceID: space.id) else { return }
-                                showToast(updatedSpace.isFrozen ? "Space frozen. Existing participants cannot add new captures." : "Space unfrozen. Participants can add captures again.")
+                                Task {
+                                    guard let updatedSpace = await viewModel.toggleFrozenRemotely(spaceID: space.id) else { return }
+                                    showToast(updatedSpace.isFrozen ? "Space frozen. Existing participants cannot add new captures." : "Space unfrozen. Participants can add captures again.")
+                                }
                             } label: {
                                 Label(space.isFrozen ? "Unfreeze" : "Freeze", systemImage: space.isFrozen ? "play.circle" : "pause.circle")
                             }
@@ -446,10 +460,14 @@ private struct SpaceDetailView: View {
                     )
                 }
                 .onAppear {
-                    viewModel.refreshSharedVerifiedCaptures(from: captureStore.captures)
+                    Task {
+                        await viewModel.syncSharedVerifiedCaptures(from: captureStore.captures)
+                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .captureVerified)) { _ in
-                    viewModel.refreshSharedVerifiedCaptures(from: captureStore.captures)
+                    Task {
+                        await viewModel.syncSharedVerifiedCaptures(from: captureStore.captures)
+                    }
                 }
             } else {
                 ContentUnavailableView("Space unavailable", systemImage: "folder.badge.questionmark")
