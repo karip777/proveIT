@@ -88,8 +88,8 @@ struct UserSpace: Identifiable, Codable, Equatable {
     var creatorUserID: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, visibility, isFrozen, captureIDs, captureComments, sharedCaptures, inviteToken, createdAt
-        case membershipRole, creatorUserID
+        case id, name, visibility, isFrozen, captureIDs, captureIds, captureComments, sharedCaptures, inviteToken, createdAt
+        case membershipRole, creatorUserID, creatorUserId
     }
 
     init(
@@ -124,12 +124,30 @@ struct UserSpace: Identifiable, Codable, Equatable {
         name = try container.decode(String.self, forKey: .name)
         visibility = try container.decodeIfPresent(SpaceVisibility.self, forKey: .visibility) ?? .public
         isFrozen = try container.decodeIfPresent(Bool.self, forKey: .isFrozen) ?? false
-        captureIDs = try container.decodeIfPresent([String].self, forKey: .captureIDs) ?? []
+        captureIDs = try container.decodeIfPresent([String].self, forKey: .captureIDs)
+            ?? container.decodeIfPresent([String].self, forKey: .captureIds)
+            ?? []
         captureComments = try container.decodeIfPresent([String: String].self, forKey: .captureComments) ?? [:]
         sharedCaptures = try container.decodeIfPresent([SpaceSharedCapture].self, forKey: .sharedCaptures) ?? []
         inviteToken = try container.decode(String.self, forKey: .inviteToken)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         membershipRole = try container.decodeIfPresent(SpaceMembershipRole.self, forKey: .membershipRole) ?? .creator
         creatorUserID = try container.decodeIfPresent(String.self, forKey: .creatorUserID)
+            ?? container.decodeIfPresent(String.self, forKey: .creatorUserId)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(visibility, forKey: .visibility)
+        try container.encode(isFrozen, forKey: .isFrozen)
+        try container.encode(captureIDs, forKey: .captureIDs)
+        try container.encode(captureComments, forKey: .captureComments)
+        try container.encode(sharedCaptures, forKey: .sharedCaptures)
+        try container.encode(inviteToken, forKey: .inviteToken)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(membershipRole, forKey: .membershipRole)
+        try container.encodeIfPresent(creatorUserID, forKey: .creatorUserID)
     }
 }

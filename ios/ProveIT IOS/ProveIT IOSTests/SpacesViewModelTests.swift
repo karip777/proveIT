@@ -268,6 +268,40 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.spaces.first?.name, "Viral On X")
     }
 
+    func testServerSpaceDecodesCreatorUserIDForPermissions() throws {
+        let data = """
+        {
+          "id": "11111111-2222-3333-4444-555555555555",
+          "name": "Viral On X",
+          "visibility": "public",
+          "is_frozen": false,
+          "capture_ids": [],
+          "capture_comments": {},
+          "shared_captures": [],
+          "invite_token": "invite-token-123",
+          "created_at": "2026-05-26T10:00:00.000Z",
+          "membership_role": "creator",
+          "creator_user_id": "creator-123"
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let dateString = try container.decode(String.self)
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return formatter.date(from: dateString)!
+        }
+
+        let space = try decoder.decode(UserSpace.self, from: data)
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore())
+
+        XCTAssertEqual(space.creatorUserID, "creator-123")
+        XCTAssertEqual(space.membershipRole, .creator)
+        XCTAssertTrue(viewModel.canManage(space, currentUserID: "creator-123"))
+    }
+
     func testLoadRemoteSpacesReplacesCrossAccountLocalCache() async {
         let staleSpace = UserSpace(name: "Other Account Space", inviteToken: "old-token")
         let remoteSpace = UserSpace(name: "Current Account Space", inviteToken: "current-token")
