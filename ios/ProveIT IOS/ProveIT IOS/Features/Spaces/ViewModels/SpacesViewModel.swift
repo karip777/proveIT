@@ -89,7 +89,7 @@ final class SpacesViewModel: ObservableObject {
     }
 
     func inviteURL(for space: UserSpace) -> URL {
-        var components = URLComponents(string: "https://proveit-app.com/spaces/invite/\(space.inviteToken)")!
+        var components = URLComponents(string: "\(AppConfiguration.appBaseURL)/spaces/invite/\(space.inviteToken)")!
 
         if let encodedCaptures = SpaceInviteLinkParser.encodedSharedCapturesQueryValue(space.sharedCaptures) {
             components.queryItems = [

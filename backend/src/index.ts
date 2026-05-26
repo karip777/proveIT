@@ -196,12 +196,12 @@ app.get('/health', healthLimiter, async (_req, res) => {
   res.status(statusCode).json(body);
 });
 
-app.get('/.well-known/apple-app-site-association', (_req, res) => {
-  res.type('application/json').send(appleAppSiteAssociation());
+app.get('/.well-known/apple-app-site-association', (req, res) => {
+  res.type('application/json').send(appleAppSiteAssociation(req.hostname));
 });
 
-app.get('/apple-app-site-association', (_req, res) => {
-  res.type('application/json').send(appleAppSiteAssociation());
+app.get('/apple-app-site-association', (req, res) => {
+  res.type('application/json').send(appleAppSiteAssociation(req.hostname));
 });
 
 // API routes with per-route rate limiting

@@ -81,6 +81,7 @@ enum AppConfiguration {
     
     private static let trustedHosts: Set<String> = [
         "proveit-app.com",
+        "dev.proveit-app.com",
         "twwloqyceqhzwnqbauhz.supabase.co",
     ]
     
@@ -106,13 +107,22 @@ enum AppConfiguration {
         return current.baseURL
     }
 
+    private static var defaultAppBaseURL: String {
+        #if DEBUG
+        return "https://dev.proveit-app.com"
+        #else
+        return "https://proveit-app.com"
+        #endif
+    }
+
     static var appBaseURL: String {
-        let trimmed = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
+        let configuredBaseURL = configuredString(forKey: "APP_BASE_URL") ?? defaultAppBaseURL
+        let trimmed = configuredBaseURL.hasSuffix("/") ? String(configuredBaseURL.dropLast()) : configuredBaseURL
         guard var components = URLComponents(string: trimmed),
               components.scheme != nil,
               components.host != nil
         else {
-            return trimmed.replacingOccurrences(of: "/api/v1", with: "")
+            return trimmed
         }
 
         if components.path.hasSuffix("/api/v1") {

@@ -4,10 +4,10 @@ import { config } from '../config';
 export const spacesInviteRouter = Router();
 
 const appleTeamId = 'TDSBZM3Z79';
-const iosBundleIds = [
-  'ltd.proveitapp.ios',
-  'ltd.proveitapp.ios.devtest',
-];
+const productionInviteHosts = new Set(['proveit-app.com', 'www.proveit-app.com']);
+const developmentInviteHosts = new Set(['dev.proveit-app.com']);
+const productionIOSBundleIds = ['ltd.proveitapp.ios'];
+const developmentIOSBundleIds = ['ltd.proveitapp.ios.devtest'];
 
 function escapeHtml(value: string): string {
   return value
@@ -18,7 +18,37 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export function appleAppSiteAssociation() {
+function normalizedHostname(hostname: string | undefined): string {
+  return (hostname ?? '').trim().toLowerCase().replace(/:\d+$/, '');
+}
+
+function iosBundleIdsForHostname(hostname: string | undefined): string[] {
+  const normalized = normalizedHostname(hostname);
+
+  if (developmentInviteHosts.has(normalized)) {
+    return developmentIOSBundleIds;
+  }
+
+  if (productionInviteHosts.has(normalized)) {
+    return productionIOSBundleIds;
+  }
+
+  return productionIOSBundleIds;
+}
+
+function inviteBaseUrlForHostname(hostname: string | undefined): string {
+  const normalized = normalizedHostname(hostname);
+
+  if (developmentInviteHosts.has(normalized) || productionInviteHosts.has(normalized)) {
+    return `https://${normalized}`;
+  }
+
+  return config.appBaseUrl.replace(/\/$/, '');
+}
+
+export function appleAppSiteAssociation(hostname?: string) {
+  const iosBundleIds = iosBundleIdsForHostname(hostname);
+
   return {
     applinks: {
       apps: [],
@@ -39,7 +69,7 @@ export function appleAppSiteAssociation() {
 
 spacesInviteRouter.get('/invite/:token', (req, res) => {
   const token = req.params.token.trim();
-  const inviteUrl = `${config.appBaseUrl.replace(/\/$/, '')}/spaces/invite/${encodeURIComponent(token)}`;
+  const inviteUrl = `${inviteBaseUrlForHostname(req.hostname)}/spaces/invite/${encodeURIComponent(token)}`;
   const customSchemeUrl = `proveit://spaces/invite/${encodeURIComponent(token)}`;
   const nonce = res.locals.cspNonce;
 

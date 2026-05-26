@@ -68,7 +68,7 @@ final class SpacesViewModelTests: XCTestCase {
 
         XCTAssertEqual(
             viewModel.inviteURL(for: space).absoluteString,
-            "https://proveit-app.com/spaces/invite/\(space.inviteToken)"
+            "\(AppConfiguration.appBaseURL)/spaces/invite/\(space.inviteToken)"
         )
     }
 

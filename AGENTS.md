@@ -24,6 +24,7 @@ Notes:
 - The Cloudflare tunnel tries QUIC first and automatically falls back to HTTP/2 if the network makes QUIC unstable or unreachable. If the script reports a tunnel fallback after the app is already running, rerun the app so it picks up the new quick-tunnel URL.
 - The iOS app only honors the generated `API_BASE_URL` override in Debug builds; Release/App Store builds use the production API.
 - Shared verify links still resolve at `https://proveit-app.com/verify/{id}`.
+- Debug iOS Spaces invite links default to `https://dev.proveit-app.com/spaces/invite/{token}` so they are claimed by the devtest app flavor; Release/App Store invite links use `https://proveit-app.com/spaces/invite/{token}`.
 - Real App Attest validation requires a physical iPhone.
 - Local debug App Attest success does not prove TestFlight success; TestFlight uses the `production` App Attest environment.
 - `ios-dev-up.sh` mirrors the effective iOS team/bundle into backend `APPLE_TEAM_ID` / `APPLE_BUNDLE_ID` for the current local session.
