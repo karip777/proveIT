@@ -113,12 +113,17 @@ final class LocalSpaceStore: SpaceStoring {
 
 @MainActor
 final class SpacesViewModel: ObservableObject {
+    static let shared = SpacesViewModel(store: LocalSpaceStore.shared, remoteService: SpacesAPI.shared)
+
     @Published private(set) var spaces: [UserSpace]
+    @Published private(set) var isRefreshing = false
 
     private let store: SpaceStoring
     private let remoteService: SpacesRemoteServing?
     private var cancellables: Set<AnyCancellable> = []
     private var syncedCaptureKeys: Set<String> = []
+    private var currentUserID: String?
+    private var didAttemptInitialRemoteLoad = false
 
     convenience init() {
         self.init(store: LocalSpaceStore.shared, remoteService: SpacesAPI.shared)
@@ -136,7 +141,14 @@ final class SpacesViewModel: ObservableObject {
     }
 
     func setCurrentUserID(_ userID: String?) {
-        store.setUserID(userID)
+        let trimmed = userID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = trimmed?.isEmpty == true ? nil : trimmed
+        guard normalized != currentUserID else { return }
+
+        currentUserID = normalized
+        didAttemptInitialRemoteLoad = false
+        syncedCaptureKeys = []
+        store.setUserID(normalized)
     }
 
     func createSpace(name: String, creatorUserID: String? = nil, canCreate: Bool = true) -> UserSpace? {
@@ -170,7 +182,20 @@ final class SpacesViewModel: ObservableObject {
     }
 
     func loadRemoteSpaces() async {
-        guard let remoteService else { return }
+        await refreshRemoteSpaces()
+    }
+
+    func refreshRemoteSpacesIfNeeded() async {
+        guard spaces.isEmpty, !didAttemptInitialRemoteLoad else { return }
+        didAttemptInitialRemoteLoad = true
+        await refreshRemoteSpaces()
+    }
+
+    func refreshRemoteSpaces() async {
+        guard let remoteService, !isRefreshing else { return }
+
+        isRefreshing = true
+        defer { isRefreshing = false }
 
         do {
             let remoteSpaces = try await remoteService.loadSpaces()
@@ -363,6 +388,9 @@ final class SpacesViewModel: ObservableObject {
     }
 
     func syncSharedVerifiedCaptures(from captures: [LocalCapture]) async {
+        let previouslySharedKeys = Set(spaces.flatMap { space in
+            space.sharedCaptures.map { syncKey(spaceID: space.id, verificationID: $0.verificationId) }
+        })
         refreshSharedVerifiedCaptures(from: captures)
         guard let remoteService else { return }
 
@@ -379,6 +407,10 @@ final class SpacesViewModel: ObservableObject {
                 }
 
                 let key = syncKey(spaceID: space.id, verificationID: verificationID)
+                if previouslySharedKeys.contains(key) {
+                    syncedCaptureKeys.insert(key)
+                    continue
+                }
                 guard !syncedCaptureKeys.contains(key) else { continue }
 
                 do {
@@ -395,8 +427,6 @@ final class SpacesViewModel: ObservableObject {
                 }
             }
         }
-
-        await loadRemoteSpaces()
     }
 
     private func persist() {
