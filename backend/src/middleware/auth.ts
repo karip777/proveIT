@@ -18,6 +18,7 @@ declare global {
         displayName: string | null;
         avatarUrl: string | null;
         role: string;
+        isAnonymous: boolean;
         suspendedAt: Date | null;
         suspensionReason: string | null;
         deletedAt: Date | null;
@@ -34,6 +35,7 @@ async function loadProfile(req: Request): Promise<void> {
       displayName: profile.display_name,
       avatarUrl: profile.avatar_url,
       role: profile.role ?? 'user',
+      isAnonymous: profile.is_anonymous ?? false,
       suspendedAt: profile.suspended_at ? new Date(profile.suspended_at) : null,
       suspensionReason: profile.suspension_reason ?? null,
       deletedAt: profile.deleted_at ? new Date(profile.deleted_at) : null,

@@ -72,7 +72,7 @@ final class SpacesViewModelTests: XCTestCase {
         )
     }
 
-    func testInviteURLIncludesSharedVerifiedCaptures() {
+    func testInviteURLUsesTokenOnlyBecauseServerOwnsSharedState() {
         let store = InMemorySpaceStore()
         let viewModel = SpacesViewModel(store: store)
         let space = viewModel.createSpace(name: "Press")!
@@ -83,7 +83,8 @@ final class SpacesViewModelTests: XCTestCase {
         let invite = SpaceInviteLinkParser.invite(from: viewModel.inviteURL(for: updatedSpace))
 
         XCTAssertEqual(invite?.token, space.inviteToken)
-        XCTAssertEqual(invite?.sharedCaptures.map(\.verificationId), ["verify-123"])
+        XCTAssertEqual(invite?.sharedCaptures, [])
+        XCTAssertNil(URLComponents(url: viewModel.inviteURL(for: updatedSpace), resolvingAgainstBaseURL: false)?.query)
     }
 
     func testViewModelReloadsWhenStoreChanges() {
@@ -247,6 +248,71 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertEqual(space, existing)
         XCTAssertEqual(viewModel.spaces.count, 1)
     }
+
+    func testAcceptInviteRemotelyUsesServerSpaceName() async {
+        let remoteSpace = UserSpace(
+            id: UUID(uuidString: "11111111-2222-3333-4444-555555555555")!,
+            name: "Viral On X",
+            inviteToken: "invite-token-123",
+            membershipRole: .participant,
+            creatorUserID: "creator-123"
+        )
+        let remote = MockSpacesRemote()
+        remote.acceptedSpace = remoteSpace
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore(), remoteService: remote)
+
+        let space = await viewModel.acceptInviteRemotely(SpaceInvitePayload(token: "invite-token-123"))
+
+        XCTAssertEqual(space?.name, "Viral On X")
+        XCTAssertEqual(space?.membershipRole, .participant)
+        XCTAssertEqual(viewModel.spaces.first?.name, "Viral On X")
+    }
+
+    func testServerSpaceDecodesCreatorUserIDForPermissions() throws {
+        let data = """
+        {
+          "id": "11111111-2222-3333-4444-555555555555",
+          "name": "Viral On X",
+          "visibility": "public",
+          "is_frozen": false,
+          "capture_ids": [],
+          "capture_comments": {},
+          "shared_captures": [],
+          "invite_token": "invite-token-123",
+          "created_at": "2026-05-26T10:00:00.000Z",
+          "membership_role": "creator",
+          "creator_user_id": "creator-123"
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let dateString = try container.decode(String.self)
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return formatter.date(from: dateString)!
+        }
+
+        let space = try decoder.decode(UserSpace.self, from: data)
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore())
+
+        XCTAssertEqual(space.creatorUserID, "creator-123")
+        XCTAssertEqual(space.membershipRole, .creator)
+        XCTAssertTrue(viewModel.canManage(space, currentUserID: "creator-123"))
+    }
+
+    func testLoadRemoteSpacesReplacesCrossAccountLocalCache() async {
+        let staleSpace = UserSpace(name: "Other Account Space", inviteToken: "old-token")
+        let remoteSpace = UserSpace(name: "Current Account Space", inviteToken: "current-token")
+        let remote = MockSpacesRemote()
+        remote.loadedSpaces = [remoteSpace]
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore(initialSpaces: [staleSpace]), remoteService: remote)
+
+        await viewModel.loadRemoteSpaces()
+
+        XCTAssertEqual(viewModel.spaces.map(\.name), ["Current Account Space"])
+    }
 }
 
 private func verifiedCapture(id: String, verificationId: String) -> LocalCapture {
@@ -298,5 +364,37 @@ private final class NotifyingSpaceStore: SpaceStoring {
     func saveSpaces(_ spaces: [UserSpace]) {
         self.spaces = spaces
         changesSubject.send()
+    }
+}
+
+private final class MockSpacesRemote: SpacesRemoteServing {
+    var loadedSpaces: [UserSpace] = []
+    var acceptedSpace: UserSpace?
+    var addedCaptureSpace: UserSpace?
+
+    func loadSpaces() async throws -> [UserSpace] {
+        loadedSpaces
+    }
+
+    func createSpace(name: String) async throws -> UserSpace {
+        UserSpace(name: name)
+    }
+
+    func acceptInvite(token: String) async throws -> UserSpace {
+        acceptedSpace ?? UserSpace(name: "Remote Space", inviteToken: token, membershipRole: .participant)
+    }
+
+    func updateSpace(id: UserSpace.ID, isFrozen: Bool) async throws -> UserSpace {
+        var space = loadedSpaces.first(where: { $0.id == id }) ?? UserSpace(id: id, name: "Remote Space")
+        space.isFrozen = isFrozen
+        return space
+    }
+
+    func addCapture(spaceID: UserSpace.ID, captureID: String, comment: String?) async throws -> UserSpace {
+        addedCaptureSpace ?? UserSpace(
+            id: spaceID,
+            name: "Remote Space",
+            sharedCaptures: [SpaceSharedCapture(verificationId: captureID, comment: comment)]
+        )
     }
 }

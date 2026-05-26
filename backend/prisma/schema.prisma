@@ -40,6 +40,9 @@ model Profile {
   // Relations
   devices          Device[]
   captures         Capture[]
+  createdSpaces    Space[]           @relation("space_creator")
+  spaceMemberships SpaceMember[]
+  spaceCaptures    SpaceCapture[]    @relation("space_capture_adder")
   reportsFiled     ModerationItem[] @relation("reporter")
   reportsReviewed  ModerationItem[] @relation("reviewer")
 
@@ -150,6 +153,7 @@ model Capture {
   profile         Profile?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   device          Device?           @relation(fields: [deviceId], references: [id], onDelete: SetNull)
   verificationLog VerificationLog[]
+  spaceCaptures   SpaceCapture[]
 
   @@index([userId])
   @@index([capturedAt])
@@ -158,6 +162,59 @@ model Capture {
   @@index([fileHash])
   @@index([verified, capturedAt])
   @@map("captures")
+}
+
+// ==================== Spaces ====================
+
+model Space {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String
+  visibility    String   @default("public")
+  isFrozen      Boolean  @default(false) @map("is_frozen")
+  inviteToken   String   @unique @map("invite_token")
+  creatorUserId String   @map("creator_user_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  creator     Profile        @relation("space_creator", fields: [creatorUserId], references: [id], onDelete: Cascade)
+  members     SpaceMember[]
+  captures    SpaceCapture[]
+
+  @@index([creatorUserId])
+  @@map("spaces")
+}
+
+model SpaceMember {
+  id       String   @id @default(uuid()) @db.Uuid
+  spaceId  String   @map("space_id") @db.Uuid
+  userId   String   @map("user_id") @db.Uuid
+  role     String   @default("participant")
+  joinedAt DateTime @default(now()) @map("joined_at")
+
+  space   Space   @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  profile Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([spaceId, userId])
+  @@index([userId])
+  @@map("space_members")
+}
+
+model SpaceCapture {
+  id            String   @id @default(uuid()) @db.Uuid
+  spaceId       String   @map("space_id") @db.Uuid
+  captureId     String   @map("capture_id") @db.Uuid
+  addedByUserId String   @map("added_by_user_id") @db.Uuid
+  comment       String?
+  addedAt       DateTime @default(now()) @map("added_at")
+
+  space       Space   @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  capture     Capture @relation(fields: [captureId], references: [id], onDelete: Cascade)
+  addedByUser Profile @relation("space_capture_adder", fields: [addedByUserId], references: [id], onDelete: Cascade)
+
+  @@unique([spaceId, captureId])
+  @@index([captureId])
+  @@index([addedByUserId])
+  @@map("space_captures")
 }
 
 // ==================== Verification Log ====================

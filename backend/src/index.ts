@@ -20,6 +20,7 @@ import { lookupApiRouter, websiteRouter } from './routes/website';
 import { reportRouter, webReportRouter } from './routes/report';
 import { searchRouter } from './routes/search';
 import { appleAppSiteAssociation, spacesInviteRouter } from './routes/spaces';
+import { spacesApiRouter } from './routes/spacesApi';
 import { adminRouter } from './routes/admin';
 import { adminDashboardRouter } from './routes/adminDashboard';
 import { errorHandler } from './middleware/errorHandler';
@@ -214,6 +215,7 @@ apiRouter.use('/lookup', lookupLimiter, lookupApiRouter);
 apiRouter.use('/verify', lookupLimiter, verifyApiRouter);
 apiRouter.use('/report', authLimiter, reportRouter);
 apiRouter.use('/search', uploadLimiter, searchRouter);
+apiRouter.use('/spaces', authLimiter, spacesApiRouter);
 apiRouter.use('/admin', authLimiter, adminRouter);
 
 app.use('/api/v1', apiRouter);

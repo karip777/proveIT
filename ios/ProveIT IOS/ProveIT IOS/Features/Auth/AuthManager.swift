@@ -105,6 +105,7 @@ final class AuthManager: ObservableObject {
         }
         if let storedUserId {
             LocalCaptureStore.shared.switchUser(storedUserId)
+            LocalSpaceStore.shared.setUserID(storedUserId)
         }
         
         setupAuthStateListener()
@@ -154,6 +155,7 @@ final class AuthManager: ObservableObject {
             }
             
             LocalCaptureStore.shared.switchUser(session.user.id.uuidString)
+            LocalSpaceStore.shared.setUserID(session.user.id.uuidString)
             
             let isAnon = session.user.isAnonymous
             let upgradedFromAnonymous = previouslyAnonymous && !isAnon
@@ -424,6 +426,7 @@ final class AuthManager: ObservableObject {
                 isCompletingInitialAuthenticatedSetup = true
             }
             LocalCaptureStore.shared.switchUser(session.user.id.uuidString)
+            LocalSpaceStore.shared.setUserID(session.user.id.uuidString)
             await refreshUserProfile(force: true)
             await registerDevice()
             markInitialAuthenticatedSetupCompleteIfNeeded()
@@ -692,6 +695,7 @@ final class AuthManager: ObservableObject {
         
         // Deactivate user-scoped local storage
         LocalCaptureStore.shared.switchUser(nil)
+        LocalSpaceStore.shared.setUserID(nil)
         
         try? keychain.delete(forKey: AppConfiguration.StorageKeys.authToken)
         try? keychain.delete(forKey: AppConfiguration.StorageKeys.refreshToken)

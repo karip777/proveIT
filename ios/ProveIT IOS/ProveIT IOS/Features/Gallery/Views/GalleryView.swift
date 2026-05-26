@@ -473,6 +473,11 @@ struct LocalCaptureDetailView: View {
             .onAppear {
                 showAttribution = authManager.currentUser?.attributionDefault ?? false
             }
+            .task(id: authManager.currentUser?.id) {
+                spacesViewModel.setCurrentUserID(authManager.currentUser?.id)
+                await spacesViewModel.loadRemoteSpaces()
+                await spacesViewModel.syncSharedVerifiedCaptures(from: captureStore.captures)
+            }
         }
     }
 
@@ -1114,10 +1119,12 @@ private struct AddCaptureToSpaceView: View {
     }
 
     private func addCapture(to space: UserSpace, comment: String?) {
-        guard let updatedSpace = viewModel.addCapture(capture, to: space.id, comment: comment) else { return }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        onAdded(updatedSpace)
-        dismiss()
+        Task {
+            guard let updatedSpace = await viewModel.addCaptureRemotely(capture, to: space.id, comment: comment) else { return }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            onAdded(updatedSpace)
+            dismiss()
+        }
     }
 }
 
