@@ -7,6 +7,8 @@ final class APIClient: Sendable {
     // MARK: - Singleton
     
     static let shared = APIClient()
+    private static let standardRequestTimeout: TimeInterval = 60
+    private static let uploadRequestTimeout: TimeInterval = 300
     
     // MARK: - Properties
     
@@ -19,8 +21,8 @@ final class APIClient: Sendable {
     
     private init() {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 60
-        config.timeoutIntervalForResource = 300
+        config.timeoutIntervalForRequest = Self.standardRequestTimeout
+        config.timeoutIntervalForResource = Self.uploadRequestTimeout
         
         self.session = URLSession(configuration: config, delegate: pinningDelegate, delegateQueue: nil)
         
@@ -119,6 +121,7 @@ final class APIClient: Sendable {
         responseType: T.Type
     ) async throws -> T {
         var request = try await buildRequest(for: endpoint)
+        request.timeoutInterval = Self.uploadRequestTimeout
         
         let boundary = UUID().uuidString
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
