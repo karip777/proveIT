@@ -5,7 +5,7 @@ import AVKit
 struct SpacesView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var authManager: AuthManager
-    @StateObject private var viewModel = SpacesViewModel()
+    @StateObject private var viewModel = SpacesViewModel.shared
     @State private var showingCreateSpace = false
     @State private var showingSpacesTerms = false
     @State private var showingSpacesAccountRequiredAlert = false
@@ -22,7 +22,13 @@ struct SpacesView: View {
                 header
 
                 if viewModel.spaces.isEmpty {
-                    emptyState
+                    ScrollView {
+                        emptyState
+                            .frame(maxWidth: .infinity, minHeight: 420)
+                    }
+                    .refreshable {
+                        await viewModel.refreshRemoteSpaces()
+                    }
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.Spacing.md) {
@@ -34,6 +40,9 @@ struct SpacesView: View {
                             }
                         }
                         .padding(Theme.Spacing.md)
+                    }
+                    .refreshable {
+                        await viewModel.refreshRemoteSpaces()
                     }
                 }
             }
@@ -86,7 +95,9 @@ struct SpacesView: View {
             }
             .task(id: authManager.currentUser?.id) {
                 viewModel.setCurrentUserID(authManager.currentUser?.id)
-                await viewModel.loadRemoteSpaces()
+                if appState.pendingSpaceInviteToken == nil {
+                    await viewModel.refreshRemoteSpacesIfNeeded()
+                }
             }
         }
     }
@@ -120,9 +131,17 @@ struct SpacesView: View {
 
     private var header: some View {
         HStack(alignment: .center) {
-            Text("Spaces")
-                .font(Theme.Typography.title)
-                .foregroundStyle(Theme.Colors.textPrimary)
+            HStack(spacing: Theme.Spacing.xs) {
+                Text("Spaces")
+                    .font(Theme.Typography.title)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+
+                if viewModel.isRefreshing {
+                    ProgressView()
+                        .scaleEffect(0.8)
+                        .accessibilityLabel("Refreshing Spaces")
+                }
+            }
 
             Spacer()
 
@@ -476,11 +495,6 @@ private struct SpaceDetailView: View {
                         capture: capture,
                         initialVerification: publicVerifications[capture.verificationId]
                     )
-                }
-                .onAppear {
-                    Task {
-                        await viewModel.syncSharedVerifiedCaptures(from: captureStore.captures)
-                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .captureVerified)) { _ in
                     Task {

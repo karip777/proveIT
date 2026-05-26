@@ -373,7 +373,7 @@ struct LocalCaptureDetailView: View {
     
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     @ObservedObject private var verificationService = VerificationService.shared
-    @StateObject private var spacesViewModel = SpacesViewModel()
+    @ObservedObject private var spacesViewModel = SpacesViewModel.shared
     @EnvironmentObject private var authManager: AuthManager
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
@@ -472,11 +472,6 @@ struct LocalCaptureDetailView: View {
             .animation(Theme.Animation.normal, value: spaceToastMessage)
             .onAppear {
                 showAttribution = authManager.currentUser?.attributionDefault ?? false
-            }
-            .task(id: authManager.currentUser?.id) {
-                spacesViewModel.setCurrentUserID(authManager.currentUser?.id)
-                await spacesViewModel.loadRemoteSpaces()
-                await spacesViewModel.syncSharedVerifiedCaptures(from: captureStore.captures)
             }
         }
     }
