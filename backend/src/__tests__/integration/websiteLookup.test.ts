@@ -77,12 +77,24 @@ describe('space invite links', () => {
   it.each([
     '/.well-known/apple-app-site-association',
     '/apple-app-site-association',
-  ])('serves iOS app association metadata for invite universal links at %s', async (path) => {
-    const res = await request(app).get(path);
+  ])('serves production iOS app association metadata for invite universal links at %s', async (path) => {
+    const res = await request(app).get(path).set('host', 'proveit-app.com');
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('application/json');
     expect(res.body.applinks.details[0].appIDs).toContain('TDSBZM3Z79.ltd.proveitapp.ios');
+    expect(res.body.applinks.details[0].appIDs).not.toContain('TDSBZM3Z79.ltd.proveitapp.ios.devtest');
+    expect(res.body.applinks.details[0].components[0]['/']).toBe('/spaces/invite/*');
+  });
+
+  it('serves development iOS app association metadata for dev invite universal links', async () => {
+    const res = await request(app)
+      .get('/.well-known/apple-app-site-association')
+      .set('host', 'dev.proveit-app.com');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('application/json');
+    expect(res.body.applinks.details[0].appIDs).not.toContain('TDSBZM3Z79.ltd.proveitapp.ios');
     expect(res.body.applinks.details[0].appIDs).toContain('TDSBZM3Z79.ltd.proveitapp.ios.devtest');
     expect(res.body.applinks.details[0].components[0]['/']).toBe('/spaces/invite/*');
   });
@@ -95,6 +107,15 @@ describe('space invite links', () => {
     expect(res.text).toContain('proveit://spaces/invite/test-token-123');
     expect(res.text).toContain('https://apps.apple.com/us/app/proveit-camera/id6761657598');
     expect(res.text).toContain('apple-itunes-app');
+  });
+
+  it('keeps dev invite landing pages pointed at the dev universal link host', async () => {
+    const res = await request(app)
+      .get('/spaces/invite/test-token-123')
+      .set('host', 'dev.proveit-app.com');
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('app-argument=https://dev.proveit-app.com/spaces/invite/test-token-123');
   });
 });
 

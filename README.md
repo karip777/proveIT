@@ -140,6 +140,7 @@ This flow hard-fails on insecure URLs because physical-device iOS development re
 The tunnel tries QUIC first and automatically falls back to HTTP/2 if the current network makes QUIC unstable or unreachable. Because Cloudflare quick tunnels get a new public URL after a restart, rerun the app if the script reports a tunnel protocol fallback after you already launched it.
 The iOS app only honors the generated `API_BASE_URL` override in Debug builds; Release/App Store builds use the production API at [proveit-app.com](https://proveit-app.com).
 Shared verify links still resolve at [proveit-app.com](https://proveit-app.com), even while the app talks to the temporary tunnel-backed API.
+Debug iOS Spaces invite links use [dev.proveit-app.com](https://dev.proveit-app.com) by default so they are claimed by the devtest app flavor instead of the App Store flavor. Release/TestFlight/App Store invite links continue to use [proveit-app.com](https://proveit-app.com). Override `APP_BASE_URL` in `Secrets.xcconfig` only when you intentionally want a different invite/share host.
 
 ### 3. Run the iOS app
 

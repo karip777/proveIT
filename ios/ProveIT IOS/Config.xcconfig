@@ -10,6 +10,7 @@ PROVEIT_URL_SLASH = /
 
 // Optional runtime overrides injected into Info.plist.
 API_BASE_URL =
+APP_BASE_URL =
 SUPABASE_URL =
 SUPABASE_ANON_KEY =
 

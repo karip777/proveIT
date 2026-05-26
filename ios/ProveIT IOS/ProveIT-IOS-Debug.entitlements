@@ -4,7 +4,7 @@
 <dict>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:proveit-app.com</string>
+		<string>applinks:dev.proveit-app.com</string>
 	</array>
 	<key>com.apple.developer.devicecheck.app-attest-opt-in</key>
 	<array>
