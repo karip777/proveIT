@@ -81,23 +81,41 @@ struct SpacesView: View {
                 }
             }
             .animation(Theme.Animation.normal, value: toastMessage)
-            .onChange(of: appState.pendingSpaceInviteToken, initial: true) { _, token in
-                guard let token else { return }
-                Task {
-                    let invite = appState.pendingSpaceInvite ?? SpaceInvitePayload(token: token)
-                    if let space = await viewModel.acceptInviteRemotely(invite) {
-                        navigationPath = [space.id]
-                    } else {
-                        showToast("Could not open space invite. Please try again.")
-                    }
-                    appState.clearPendingSpaceInvite(token: token)
-                }
+            .task(id: pendingInviteProcessingID) {
+                await openPendingSpaceInviteIfReady()
             }
             .task(id: authManager.currentUser?.id) {
                 viewModel.setCurrentUserID(authManager.currentUser?.id)
                 await viewModel.loadRemoteSpaces()
             }
         }
+    }
+
+    private var pendingInviteProcessingID: String {
+        [
+            appState.pendingSpaceInviteToken ?? "none",
+            authManager.currentUser?.id ?? "no-user",
+            authManager.isAuthenticated ? "authenticated" : "unauthenticated",
+            authManager.isLoading ? "loading" : "ready"
+        ].joined(separator: ":")
+    }
+
+    @MainActor
+    private func openPendingSpaceInviteIfReady() async {
+        guard let token = appState.pendingSpaceInviteToken,
+              authManager.isAuthenticated,
+              authManager.currentUser != nil,
+              !authManager.isLoading else {
+            return
+        }
+
+        let invite = appState.pendingSpaceInvite ?? SpaceInvitePayload(token: token)
+        if let space = await viewModel.acceptInviteRemotely(invite) {
+            navigationPath = [space.id]
+        } else {
+            showToast("Could not open space invite. Please try again.")
+        }
+        appState.clearPendingSpaceInvite(token: token)
     }
 
     private var header: some View {
