@@ -240,6 +240,42 @@ spacesApiRouter.patch('/:id', validateRequest(updateSpaceSchema), async (req, re
   }
 });
 
+spacesApiRouter.delete('/:id', async (req, res, next) => {
+  try {
+    requireUuid(req.params.id, 'space ID');
+
+    const userId = req.user!.id;
+    const space = await prisma.space.findFirst({
+      where: {
+        id: req.params.id,
+        members: {
+          some: { userId },
+        },
+      },
+      select: {
+        id: true,
+        creatorUserId: true,
+      },
+    });
+
+    if (!space) {
+      throw new ApiError(404, 'Space not found');
+    }
+
+    if (space.creatorUserId !== userId) {
+      throw new ApiError(403, 'Only the space creator can delete this space');
+    }
+
+    await prisma.space.delete({
+      where: { id: space.id },
+    });
+
+    res.status(204).send();
+  } catch (error) {
+    next(error);
+  }
+});
+
 spacesApiRouter.post('/:id/captures', validateRequest(addCaptureSchema), async (req, res, next) => {
   try {
     requireUuid(req.params.id, 'space ID');

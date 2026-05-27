@@ -43,6 +43,7 @@ enum APIEndpoint {
     case createSpace(name: String)
     case acceptSpaceInvite(token: String)
     case updateSpace(id: String, isFrozen: Bool)
+    case deleteSpace(id: String)
     case addCaptureToSpace(spaceId: String, captureId: String, comment: String?)
     
     // MARK: - Properties
@@ -116,6 +117,8 @@ enum APIEndpoint {
             return "/spaces/invite/\(token.urlPathEncoded)/accept"
         case .updateSpace(let id, _):
             return "/spaces/\(id.urlPathEncoded)"
+        case .deleteSpace(let id):
+            return "/spaces/\(id.urlPathEncoded)"
         case .addCaptureToSpace(let spaceId, _, _):
             return "/spaces/\(spaceId.urlPathEncoded)/captures"
         }
@@ -126,7 +129,7 @@ enum APIEndpoint {
         case .syncProfile, .registerDevice, .uploadCapture, .emailChanged, .changePassword, .reportContent, .submitAttestation,
              .createSpace, .acceptSpaceInvite, .addCaptureToSpace:
             return .post
-        case .deleteAccount, .deleteCapture, .deleteDevice:
+        case .deleteAccount, .deleteCapture, .deleteDevice, .deleteSpace:
             return .delete
         case .checkUsername, .getProfile, .getPublicProfile, .getCaptures, .getCapture, .getDevices,
              .verifyCaptureBlockchain, .getFeed, .getFeedCapture, .getUserCaptures,

@@ -90,6 +90,48 @@ describe('spaces API', () => {
     expect(res.body.space.membership_role).toBe('participant');
   });
 
+  it('treats repeated invite accepts as an idempotent membership upsert', async () => {
+    mockAuthenticatedUser({ id: otherUserId });
+    prismaMock.space.findUnique.mockResolvedValue({ id: spaceId });
+    prismaMock.spaceMember.upsert.mockResolvedValue({});
+    prismaMock.space.findFirst.mockResolvedValue(makeSpace({
+      members: [{ role: 'participant' }],
+    }));
+
+    const res = await request(app)
+      .post('/api/v1/spaces/invite/invite-token-123/accept')
+      .set('Authorization', 'Bearer valid-token');
+
+    expect(res.status).toBe(200);
+    expect(prismaMock.spaceMember.upsert).toHaveBeenCalledWith({
+      where: {
+        spaceId_userId: {
+          spaceId,
+          userId: otherUserId,
+        },
+      },
+      create: {
+        spaceId,
+        userId: otherUserId,
+        role: 'participant',
+      },
+      update: {},
+    });
+    expect(res.body.space.id).toBe(spaceId);
+  });
+
+  it('returns 404 when an invite token is not available', async () => {
+    mockAuthenticatedUser({ id: otherUserId });
+    prismaMock.space.findUnique.mockResolvedValue(null);
+
+    const res = await request(app)
+      .post('/api/v1/spaces/invite/missing-token/accept')
+      .set('Authorization', 'Bearer valid-token');
+
+    expect(res.status).toBe(404);
+    expect(prismaMock.spaceMember.upsert).not.toHaveBeenCalled();
+  });
+
   it('lets participants add their verified capture to a joined space', async () => {
     mockAuthenticatedUser({ id: otherUserId });
     prismaMock.space.findFirst
@@ -124,6 +166,52 @@ describe('spaces API', () => {
       }),
     }));
     expect(res.body.space.shared_captures).toHaveLength(1);
+  });
+
+  it('lets the creator delete a space without deleting captures', async () => {
+    mockAuthenticatedUser({ id: userId });
+    prismaMock.space.findFirst.mockResolvedValue({
+      id: spaceId,
+      creatorUserId: userId,
+    });
+    prismaMock.space.delete.mockResolvedValue({});
+
+    const res = await request(app)
+      .delete(`/api/v1/spaces/${spaceId}`)
+      .set('Authorization', 'Bearer valid-token');
+
+    expect(res.status).toBe(204);
+    expect(prismaMock.space.delete).toHaveBeenCalledWith({
+      where: { id: spaceId },
+    });
+    expect(prismaMock.capture.delete).not.toHaveBeenCalled();
+  });
+
+  it('rejects participant space deletion', async () => {
+    mockAuthenticatedUser({ id: otherUserId });
+    prismaMock.space.findFirst.mockResolvedValue({
+      id: spaceId,
+      creatorUserId: userId,
+    });
+
+    const res = await request(app)
+      .delete(`/api/v1/spaces/${spaceId}`)
+      .set('Authorization', 'Bearer valid-token');
+
+    expect(res.status).toBe(403);
+    expect(prismaMock.space.delete).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when deleting a space outside the user membership', async () => {
+    mockAuthenticatedUser({ id: otherUserId });
+    prismaMock.space.findFirst.mockResolvedValue(null);
+
+    const res = await request(app)
+      .delete(`/api/v1/spaces/${spaceId}`)
+      .set('Authorization', 'Bearer valid-token');
+
+    expect(res.status).toBe(404);
+    expect(prismaMock.space.delete).not.toHaveBeenCalled();
   });
 
   it('rejects anonymous users creating spaces', async () => {

@@ -69,7 +69,7 @@ struct SpaceSharedCapture: Identifiable, Codable, Equatable {
     }
 }
 
-struct SpaceInvitePayload: Equatable {
+struct SpaceInvitePayload: Codable, Equatable {
     let token: String
     var sharedCaptures: [SpaceSharedCapture] = []
 }

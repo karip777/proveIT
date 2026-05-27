@@ -45,5 +45,47 @@ final class MainNavigationParityTests: XCTestCase {
         XCTAssertTrue(appState.hasSpaceInviteAccess)
         XCTAssertTrue(defaults.bool(forKey: "proveit.spaceInviteAccess"))
         XCTAssertEqual(appState.selectedTab, .spaces)
+        XCTAssertTrue(appState.claimPendingSpaceInviteAttempt(token: "invite-token-123"))
+        XCTAssertFalse(appState.claimPendingSpaceInviteAttempt(token: "invite-token-123"))
+    }
+
+    @MainActor
+    func testPendingSpaceInvitePersistsAcrossLaunchesUntilCleared() {
+        let defaultsName = "AppStatePersistedInviteTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: defaultsName)!
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+
+        let appState = AppState(userDefaults: defaults)
+        appState.handleIncomingURL(URL(string: "https://proveit-app.com/spaces/invite/invite-token-123")!)
+
+        let restoredAppState = AppState(userDefaults: defaults)
+
+        XCTAssertEqual(restoredAppState.pendingSpaceInviteToken, "invite-token-123")
+        XCTAssertEqual(restoredAppState.pendingSpaceInvite?.token, "invite-token-123")
+        XCTAssertTrue(restoredAppState.hasSpaceInviteAccess)
+        XCTAssertEqual(restoredAppState.selectedTab, .spaces)
+
+        restoredAppState.clearPendingSpaceInvite(token: "invite-token-123")
+
+        let clearedAppState = AppState(userDefaults: defaults)
+        XCTAssertNil(clearedAppState.pendingSpaceInviteToken)
+        XCTAssertNil(clearedAppState.pendingSpaceInvite)
+    }
+
+    @MainActor
+    func testOpeningSpaceInviteResetsInSessionAttemptGate() {
+        let defaultsName = "AppStateInviteAttemptTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: defaultsName)!
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+
+        let appState = AppState(userDefaults: defaults)
+        appState.openSpaceInvite(token: "invite-token-123")
+
+        XCTAssertTrue(appState.claimPendingSpaceInviteAttempt(token: "invite-token-123"))
+        XCTAssertFalse(appState.claimPendingSpaceInviteAttempt(token: "invite-token-123"))
+
+        appState.openSpaceInvite(token: "invite-token-123")
+
+        XCTAssertTrue(appState.claimPendingSpaceInviteAttempt(token: "invite-token-123"))
     }
 }

@@ -11,6 +11,7 @@ struct SpacesView: View {
     @State private var showingSpacesAccountRequiredAlert = false
     @State private var navigationPath: [UserSpace.ID] = []
     @State private var toastMessage: String?
+    @State private var isJoiningPendingInvite = false
 
     private let columns = [
         GridItem(.adaptive(minimum: 148), spacing: Theme.Spacing.md)
@@ -116,17 +117,33 @@ struct SpacesView: View {
         guard let token = appState.pendingSpaceInviteToken,
               authManager.isAuthenticated,
               authManager.currentUser != nil,
-              !authManager.isLoading else {
+              !authManager.isLoading,
+              !isJoiningPendingInvite else {
             return
         }
 
-        let invite = appState.pendingSpaceInvite ?? SpaceInvitePayload(token: token)
-        if let space = await viewModel.acceptInviteRemotely(invite) {
-            navigationPath = [space.id]
-        } else {
-            showToast("Could not open space invite. Please try again.")
+        if let existingSpace = viewModel.space(inviteToken: token) {
+            navigationPath = [existingSpace.id]
+            appState.clearPendingSpaceInvite(token: token)
+            return
         }
-        appState.clearPendingSpaceInvite(token: token)
+
+        guard appState.claimPendingSpaceInviteAttempt(token: token) else { return }
+
+        let invite = appState.pendingSpaceInvite ?? SpaceInvitePayload(token: token)
+        isJoiningPendingInvite = true
+        defer { isJoiningPendingInvite = false }
+
+        do {
+            let space = try await viewModel.acceptInviteRemotelyOrThrow(invite)
+            navigationPath = [space.id]
+            appState.clearPendingSpaceInvite(token: token)
+        } catch APIError.notFound {
+            appState.clearPendingSpaceInvite(token: token)
+            showToast("This space invite is no longer available.")
+        } catch {
+            showToast("Could not join space. We'll retry when you reopen the app.")
+        }
     }
 
     private var header: some View {
@@ -136,10 +153,10 @@ struct SpacesView: View {
                     .font(Theme.Typography.title)
                     .foregroundStyle(Theme.Colors.textPrimary)
 
-                if viewModel.isRefreshing {
+                if viewModel.isRefreshing || isJoiningPendingInvite {
                     ProgressView()
                         .scaleEffect(0.8)
-                        .accessibilityLabel("Refreshing Spaces")
+                        .accessibilityLabel(isJoiningPendingInvite ? "Joining Space" : "Refreshing Spaces")
                 }
             }
 
@@ -372,6 +389,7 @@ private struct DisabledToggleView: View {
 private struct SpaceDetailView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var authManager: AuthManager
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject var viewModel: SpacesViewModel
     @ObservedObject private var captureStore = LocalCaptureStore.shared
     let spaceID: UserSpace.ID
@@ -384,6 +402,8 @@ private struct SpaceDetailView: View {
     @State private var selectedSharedCapture: SpaceSharedCapture?
     @State private var publicVerifications: [String: PublicVerification] = [:]
     @State private var loadingVerificationIDs: Set<String> = []
+    @State private var showingDeleteConfirmation = false
+    @State private var isDeletingSpace = false
 
     var body: some View {
         Group {
@@ -433,6 +453,19 @@ private struct SpaceDetailView: View {
                             } label: {
                                 Label(space.isFrozen ? "Unfreeze" : "Freeze", systemImage: space.isFrozen ? "play.circle" : "pause.circle")
                             }
+
+                            Button(role: .destructive) {
+                                showingDeleteConfirmation = true
+                            } label: {
+                                HStack {
+                                    Label(isDeletingSpace ? "Deleting Space" : "Delete Space", systemImage: "trash")
+                                    Spacer()
+                                    if isDeletingSpace {
+                                        ProgressView()
+                                    }
+                                }
+                            }
+                            .disabled(isDeletingSpace)
                         }
                     }
 
@@ -496,6 +529,20 @@ private struct SpaceDetailView: View {
                         initialVerification: publicVerifications[capture.verificationId]
                     )
                 }
+                .confirmationDialog(
+                    "Delete this space?",
+                    isPresented: $showingDeleteConfirmation,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete Space", role: .destructive) {
+                        Task {
+                            await deleteSpace(space)
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This removes the space and its capture comments. Verified captures remain public; unverified captures only kept in this space are removed from this device.")
+                }
                 .onReceive(NotificationCenter.default.publisher(for: .captureVerified)) { _ in
                     Task {
                         await viewModel.syncSharedVerifiedCaptures(from: captureStore.captures)
@@ -504,6 +551,40 @@ private struct SpaceDetailView: View {
             } else {
                 ContentUnavailableView("Space unavailable", systemImage: "folder.badge.questionmark")
             }
+        }
+    }
+
+    @MainActor
+    private func deleteSpace(_ space: UserSpace) async {
+        guard !isDeletingSpace else { return }
+        isDeletingSpace = true
+        defer { isDeletingSpace = false }
+
+        do {
+            let deletedSpace = try await viewModel.deleteSpaceRemotely(spaceID: space.id) ?? space
+            deleteUnverifiedCapturesOnlyReferencedByDeletedSpace(deletedSpace)
+            dismiss()
+            showToast("Space deleted.")
+        } catch APIError.forbidden {
+            showToast("Only the space creator can delete this space.")
+        } catch {
+            showToast("Could not delete space. Please try again.")
+        }
+    }
+
+    private func deleteUnverifiedCapturesOnlyReferencedByDeletedSpace(_ deletedSpace: UserSpace) {
+        let deletedCaptureIDs = Set(deletedSpace.captureIDs)
+        guard !deletedCaptureIDs.isEmpty else { return }
+
+        let remainingCaptureIDs = Set(viewModel.spaces.flatMap(\.captureIDs))
+        let capturesToDelete = captureStore.captures.filter { capture in
+            deletedCaptureIDs.contains(capture.id)
+                && !remainingCaptureIDs.contains(capture.id)
+                && capture.status != .verified
+        }
+
+        for capture in capturesToDelete {
+            captureStore.deleteCapture(capture)
         }
     }
 
