@@ -22,6 +22,7 @@ protocol SpacesRemoteServing {
     func createSpace(name: String) async throws -> UserSpace
     func acceptInvite(token: String) async throws -> UserSpace
     func updateSpace(id: UserSpace.ID, isFrozen: Bool) async throws -> UserSpace
+    func deleteSpace(id: UserSpace.ID) async throws
     func addCapture(spaceID: UserSpace.ID, captureID: String, comment: String?) async throws -> UserSpace
 }
 
@@ -59,6 +60,13 @@ struct SpacesAPI: SpacesRemoteServing {
             responseType: SpaceResponse.self
         )
         return response.space
+    }
+
+    func deleteSpace(id: UserSpace.ID) async throws {
+        _ = try await apiClient.request(
+            .deleteSpace(id: id.uuidString.lowercased()),
+            responseType: EmptyResponse.self
+        )
     }
 
     func addCapture(spaceID: UserSpace.ID, captureID: String, comment: String?) async throws -> UserSpace {
@@ -167,14 +175,26 @@ final class SpacesViewModel: ObservableObject {
         spaces.first { $0.id == id }
     }
 
+    func space(inviteToken token: String) -> UserSpace? {
+        spaces.first { $0.inviteToken == token }
+    }
+
     func canManage(_ space: UserSpace, currentUserID: String?) -> Bool {
-        guard space.membershipRole.canManageSpace,
-              let currentUserID,
-              let creatorUserID = space.creatorUserID else {
+        guard space.membershipRole.canManageSpace else {
             return false
         }
 
-        return creatorUserID == currentUserID
+        guard let creatorUserID = space.creatorUserID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !creatorUserID.isEmpty else {
+            return true
+        }
+
+        guard let currentUserID = currentUserID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !currentUserID.isEmpty else {
+            return false
+        }
+
+        return creatorUserID.caseInsensitiveCompare(currentUserID) == .orderedSame
     }
 
     func inviteURL(for space: UserSpace) -> URL {
@@ -201,6 +221,7 @@ final class SpacesViewModel: ObservableObject {
             let remoteSpaces = try await remoteService.loadSpaces()
             applyRemoteSpaces(remoteSpaces)
         } catch {
+            guard !Self.isExpectedCancellation(error) else { return }
             #if DEBUG
             print("Failed to load remote spaces: \(error)")
             #endif
@@ -249,18 +270,15 @@ final class SpacesViewModel: ObservableObject {
     }
 
     func acceptInviteRemotely(_ invite: SpaceInvitePayload) async -> UserSpace? {
+        try? await acceptInviteRemotelyOrThrow(invite)
+    }
+
+    func acceptInviteRemotelyOrThrow(_ invite: SpaceInvitePayload) async throws -> UserSpace {
         guard let remoteService else {
             return acceptInvite(invite)
         }
 
-        do {
-            return upsertRemoteSpace(try await remoteService.acceptInvite(token: invite.token))
-        } catch {
-            #if DEBUG
-            print("Failed to accept remote space invite: \(error)")
-            #endif
-            return nil
-        }
+        return upsertRemoteSpace(try await remoteService.acceptInvite(token: invite.token))
     }
 
     @discardableResult
@@ -287,6 +305,23 @@ final class SpacesViewModel: ObservableObject {
             #endif
             return nil
         }
+    }
+
+    @discardableResult
+    func deleteSpace(spaceID: UserSpace.ID) -> UserSpace? {
+        guard let index = spaces.firstIndex(where: { $0.id == spaceID }) else { return nil }
+        let removed = spaces.remove(at: index)
+        persist()
+        return removed
+    }
+
+    func deleteSpaceRemotely(spaceID: UserSpace.ID) async throws -> UserSpace? {
+        guard let remoteService else {
+            return deleteSpace(spaceID: spaceID)
+        }
+
+        try await remoteService.deleteSpace(id: spaceID)
+        return deleteSpace(spaceID: spaceID)
     }
 
     func containsCapture(_ captureID: String, in spaceID: UserSpace.ID) -> Bool {
@@ -523,5 +558,14 @@ final class SpacesViewModel: ObservableObject {
 
     private func syncKey(spaceID: UserSpace.ID, verificationID: String) -> String {
         "\(spaceID.uuidString.lowercased()):\(verificationID)"
+    }
+
+    private static func isExpectedCancellation(_ error: Error) -> Bool {
+        if error is CancellationError {
+            return true
+        }
+
+        let nsError = error as NSError
+        return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
     }
 }

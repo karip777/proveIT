@@ -27,12 +27,17 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertFalse(space.map { viewModel.canManage($0, currentUserID: "user-456") } == true)
     }
 
-    func testCreatorRoleWithoutMatchingCreatorUserCannotManageSpace() {
+    func testCreatorRoleWithoutCreatorUserTrustsServerRoleForLegacyCache() {
         let viewModel = SpacesViewModel(store: InMemorySpaceStore())
         let spaceWithoutCreator = UserSpace(name: "Legacy", membershipRole: .creator)
+
+        XCTAssertTrue(viewModel.canManage(spaceWithoutCreator, currentUserID: "user-123"))
+    }
+
+    func testCreatorRoleWithDifferentCreatorUserCannotManageSpace() {
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore())
         let otherCreatorSpace = UserSpace(name: "Other", membershipRole: .creator, creatorUserID: "other-user")
 
-        XCTAssertFalse(viewModel.canManage(spaceWithoutCreator, currentUserID: "user-123"))
         XCTAssertFalse(viewModel.canManage(otherCreatorSpace, currentUserID: "user-123"))
     }
 
@@ -166,6 +171,49 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.containsCapture("capture-123", in: space.id))
     }
 
+    func testDeleteSpaceRemovesSpaceAndPersists() {
+        let store = InMemorySpaceStore()
+        let viewModel = SpacesViewModel(store: store)
+        let first = viewModel.createSpace(name: "First")!
+        let second = viewModel.createSpace(name: "Second")!
+
+        let deleted = viewModel.deleteSpace(spaceID: first.id)
+
+        XCTAssertEqual(deleted?.id, first.id)
+        XCTAssertEqual(viewModel.spaces.map(\.id), [second.id])
+        XCTAssertEqual(store.savedSpaces.map(\.id), [second.id])
+    }
+
+    func testDeleteSpaceRemotelyDeletesOnlyAfterRemoteSuccess() async {
+        let first = UserSpace(name: "First")
+        let second = UserSpace(name: "Second")
+        let store = InMemorySpaceStore(initialSpaces: [first, second])
+        let remote = MockSpacesRemote()
+        let viewModel = SpacesViewModel(store: store, remoteService: remote)
+
+        let deleted = try? await viewModel.deleteSpaceRemotely(spaceID: first.id)
+
+        XCTAssertEqual(deleted?.id, first.id)
+        XCTAssertEqual(remote.deletedSpaceIDs, [first.id])
+        XCTAssertEqual(viewModel.spaces.map(\.id), [second.id])
+    }
+
+    func testDeleteSpaceRemotelyKeepsLocalStateOnRemoteFailure() async {
+        let first = UserSpace(name: "First")
+        let remote = MockSpacesRemote()
+        remote.deleteError = APIError.forbidden(nil)
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore(initialSpaces: [first]), remoteService: remote)
+
+        do {
+            _ = try await viewModel.deleteSpaceRemotely(spaceID: first.id)
+            XCTFail("Expected delete to fail")
+        } catch APIError.forbidden {
+            XCTAssertEqual(viewModel.spaces.map(\.id), [first.id])
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
     func testSpacesAvailableForAddingExcludeFrozenAndExistingSpaces() {
         let store = InMemorySpaceStore()
         let viewModel = SpacesViewModel(store: store)
@@ -266,6 +314,21 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertEqual(space?.name, "Viral On X")
         XCTAssertEqual(space?.membershipRole, .participant)
         XCTAssertEqual(viewModel.spaces.first?.name, "Viral On X")
+    }
+
+    func testAcceptInviteRemotelyCanPropagateFailuresForDurableRetryFlow() async {
+        let remote = MockSpacesRemote()
+        remote.acceptError = APIError.notFound
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore(), remoteService: remote)
+
+        do {
+            _ = try await viewModel.acceptInviteRemotelyOrThrow(SpaceInvitePayload(token: "missing-token"))
+            XCTFail("Expected invite accept to fail")
+        } catch APIError.notFound {
+            XCTAssertTrue(viewModel.spaces.isEmpty)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
     }
 
     func testServerSpaceDecodesCreatorUserIDForPermissions() throws {
@@ -420,6 +483,9 @@ private final class NotifyingSpaceStore: SpaceStoring {
 private final class MockSpacesRemote: SpacesRemoteServing {
     var loadedSpaces: [UserSpace] = []
     var acceptedSpace: UserSpace?
+    var acceptError: Error?
+    var deleteError: Error?
+    private(set) var deletedSpaceIDs: [UserSpace.ID] = []
     var addedCaptureSpace: UserSpace?
     private(set) var loadCallCount = 0
     private(set) var addCaptureCallCount = 0
@@ -434,13 +500,23 @@ private final class MockSpacesRemote: SpacesRemoteServing {
     }
 
     func acceptInvite(token: String) async throws -> UserSpace {
-        acceptedSpace ?? UserSpace(name: "Remote Space", inviteToken: token, membershipRole: .participant)
+        if let acceptError {
+            throw acceptError
+        }
+        return acceptedSpace ?? UserSpace(name: "Remote Space", inviteToken: token, membershipRole: .participant)
     }
 
     func updateSpace(id: UserSpace.ID, isFrozen: Bool) async throws -> UserSpace {
         var space = loadedSpaces.first(where: { $0.id == id }) ?? UserSpace(id: id, name: "Remote Space")
         space.isFrozen = isFrozen
         return space
+    }
+
+    func deleteSpace(id: UserSpace.ID) async throws {
+        if let deleteError {
+            throw deleteError
+        }
+        deletedSpaceIDs.append(id)
     }
 
     func addCapture(spaceID: UserSpace.ID, captureID: String, comment: String?) async throws -> UserSpace {

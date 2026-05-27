@@ -18,9 +18,11 @@ final class AppState: ObservableObject {
     @Published var errorMessage: String = ""
 
     private let userDefaults: UserDefaults
+    private var pendingSpaceInviteAttemptedTokenThisSession: String?
     private static let onboardingKey = "isOnboardingComplete"
     private static let spacesActivatedKey = "proveit.spacesActivated"
     private static let spaceInviteAccessKey = "proveit.spaceInviteAccess"
+    private static let pendingSpaceInviteKey = "proveit.pendingSpaceInvite"
     
     // MARK: - Types
     
@@ -61,6 +63,12 @@ final class AppState: ObservableObject {
         self.isOnboardingComplete = userDefaults.bool(forKey: Self.onboardingKey)
         self.isSpacesActivated = userDefaults.bool(forKey: Self.spacesActivatedKey)
         self.hasSpaceInviteAccess = userDefaults.bool(forKey: Self.spaceInviteAccessKey)
+        if let pendingInvite = Self.loadPendingSpaceInvite(from: userDefaults) {
+            self.pendingSpaceInvite = pendingInvite
+            self.pendingSpaceInviteToken = pendingInvite.token
+            self.hasSpaceInviteAccess = true
+            self.selectedTab = .spaces
+        }
         setupAppearance()
         #if DEBUG
         applyDebugLaunchArguments()
@@ -111,15 +119,29 @@ final class AppState: ObservableObject {
     func openSpaceInvite(_ invite: SpaceInvitePayload) {
         hasSpaceInviteAccess = true
         userDefaults.set(true, forKey: Self.spaceInviteAccessKey)
+        pendingSpaceInviteAttemptedTokenThisSession = nil
         pendingSpaceInvite = invite
         pendingSpaceInviteToken = invite.token
+        persistPendingSpaceInvite(invite)
         selectedTab = .spaces
+    }
+
+    func claimPendingSpaceInviteAttempt(token: String) -> Bool {
+        guard pendingSpaceInviteToken == token,
+              pendingSpaceInviteAttemptedTokenThisSession != token else {
+            return false
+        }
+
+        pendingSpaceInviteAttemptedTokenThisSession = token
+        return true
     }
 
     func clearPendingSpaceInvite(token: String) {
         guard pendingSpaceInviteToken == token else { return }
         pendingSpaceInvite = nil
         pendingSpaceInviteToken = nil
+        pendingSpaceInviteAttemptedTokenThisSession = nil
+        userDefaults.removeObject(forKey: Self.pendingSpaceInviteKey)
     }
 
     func handleIncomingURL(_ url: URL) {
@@ -129,6 +151,16 @@ final class AppState: ObservableObject {
     
     private func setupAppearance() {
         // Configure global appearance if needed
+    }
+
+    private func persistPendingSpaceInvite(_ invite: SpaceInvitePayload) {
+        guard let data = try? JSONEncoder().encode(invite) else { return }
+        userDefaults.set(data, forKey: Self.pendingSpaceInviteKey)
+    }
+
+    private static func loadPendingSpaceInvite(from userDefaults: UserDefaults) -> SpaceInvitePayload? {
+        guard let data = userDefaults.data(forKey: pendingSpaceInviteKey) else { return nil }
+        return try? JSONDecoder().decode(SpaceInvitePayload.self, from: data)
     }
 
     #if DEBUG
