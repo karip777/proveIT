@@ -40,6 +40,12 @@ import {
 
 export const capturesRouter = Router();
 
+type CaptureUploadTimings = Record<string, number>;
+
+function recordTiming(timings: CaptureUploadTimings, name: string, startedAt: number): void {
+  timings[`${name}_ms`] = Date.now() - startedAt;
+}
+
 function canBypassAndroidAttestationInDevelopment() {
   return config.nodeEnv === 'development' && (
     !config.playIntegrity.enabled
@@ -334,6 +340,8 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
 
   try {
     const startTime = Date.now();
+    const timings: CaptureUploadTimings = {};
+    let stepStart = startTime;
     
     if (!req.file) {
       throw new ApiError(400, 'No file provided');
@@ -448,7 +456,9 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     }
 
     if (isVideo) {
+      stepStart = Date.now();
       actualDurationSeconds = extractVideoDurationSeconds(req.file.buffer);
+      recordTiming(timings, 'video_duration', stepStart);
       if (actualDurationSeconds === null) {
         throw new ApiError(400, 'Could not determine uploaded video duration');
       }
@@ -460,6 +470,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
       }
     }
 
+    stepStart = Date.now();
     const photoQuotaSnapshot = !isVideo
       ? await getUserMediaQuotaSnapshot(userId, 'photo')
       : null;
@@ -469,6 +480,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     const quotaSnapshot = isVideo
       ? videoQuotaAvailability?.snapshot ?? await getUserMediaQuotaSnapshot(userId, 'video')
       : photoQuotaSnapshot;
+    recordTiming(timings, 'quota', stepStart);
 
     const videoDurationExceeded = isVideo
       && videoQuotaAvailability !== null
@@ -512,16 +524,20 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     }
     
     // Calculate SHA-256 hash of the file
+    stepStart = Date.now();
     const serverHash = crypto
       .createHash('sha256')
       .update(req.file.buffer)
       .digest('hex');
+    recordTiming(timings, 'hash', stepStart);
 
     // Compute perceptual hash (visual fingerprint for reverse image lookup).
     // Skipped for private captures in future — pHash is partially reversible.
+    stepStart = Date.now();
     const perceptualHash = !isVideo
       ? await computePerceptualHash(req.file.buffer, req.file.mimetype)
       : null;
+    recordTiming(timings, 'perceptual_hash', stepStart);
     
     // ── Verification checks ──────────────────────────────────────
     const checks: { name: string; passed: boolean; detail?: string }[] = [];
@@ -551,6 +567,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     );
 
     // Look up device once for both signature verification and request-bound attestation
+    stepStart = Date.now();
     const deviceRecord = (clientDeviceId)
       ? await prisma.device.findFirst({
           where: { userId, deviceId: clientDeviceId },
@@ -564,6 +581,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           },
         })
       : null;
+    recordTiming(timings, 'device_lookup', stepStart);
     const devicePlatform = deviceRecord?.platform?.toLowerCase() ?? null;
     const deviceRegistrationValid = !nativeVerificationAttempted || !!deviceRecord;
 
@@ -587,6 +605,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     }
 
     // Check 2: Signature verification (ECDSA P-256)
+    stepStart = Date.now();
     let signatureValid = false;
     if (clientSignature && clientDeviceId && signedMetadataRaw) {
       const signatureAlgorithmSupported = signatureAlgorithm === 'ECDSA-P256';
@@ -642,8 +661,10 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     } else if (nativeVerificationAttempted) {
       checks.push({ name: 'device_signature', passed: false, detail: 'No signature provided by client' });
     }
+    recordTiming(timings, 'signature', stepStart);
 
     // Check 3: Platform attestation (required for native mobile verification)
+    stepStart = Date.now();
     let attestAssertionValid = false;
     let attestationFailureDetail = 'App Attest assertion failed or device not attested';
     if (nativeVerificationAttempted && devicePlatform === 'ios') {
@@ -716,6 +737,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         });
       }
     }
+    recordTiming(timings, 'attestation', stepStart);
 
     // Determine verification status:
     //  VERIFIED — final integrity checks passed, with trust determined separately
@@ -761,7 +783,9 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
     let c2paWarning: string | null = null;
     let uploadBuffer = req.file.buffer;
 
-    if (isC2PAEnabled()) {
+    stepStart = Date.now();
+    const c2paAvailable = isC2PAEnabled();
+    if (c2paAvailable) {
       try {
         const result = await signAsset({
           assetBuffer: req.file.buffer,
@@ -790,27 +814,35 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         c2paWarning = 'Content Credentials embedding failed; capture is verified but lacks portable provenance';
       }
     }
+    recordTiming(timings, 'c2pa', stepStart);
 
     // Upload to Supabase Storage (only after hash verification passes)
     const filePath = getCaptureFilePath(userId, captureId, fileExtension);
+    stepStart = Date.now();
     await uploadFile(uploadBuffer, filePath, req.file.mimetype);
+    recordTiming(timings, 'storage_upload', stepStart);
     uploadedFilePaths.push(filePath);
 
     // When C2PA signing modified the file, also store the original so that
     // journalists can download a file whose SHA-256 matches the published hash.
     if (c2paEnabled && uploadBuffer !== req.file.buffer) {
       const originalPath = getOriginalFilePath(filePath);
+      stepStart = Date.now();
       await uploadFile(req.file.buffer, originalPath, req.file.mimetype);
+      recordTiming(timings, 'storage_original_upload', stepStart);
       uploadedFilePaths.push(originalPath);
     }
     
     // Generate a collision-resistant three-word code
+    stepStart = Date.now();
     const wordCode = await uniqueThreeWordCode(serverHash, async (code) => {
       const existing = await prisma.capture.findFirst({ where: { wordCode: code }, select: { id: true } });
       return existing != null;
     });
+    recordTiming(timings, 'word_code', stepStart);
 
     // Create capture record in database
+    stepStart = Date.now();
     const capture = await prisma.capture.create({
       data: {
         id: captureId,
@@ -850,6 +882,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           : 'DISABLED',
       },
     });
+    recordTiming(timings, 'db_create', stepStart);
 
     if (verified && isHeifLikeMimeType(normalizedMimeType)) {
       scheduleHeifBrowserDisplayDerivative(filePath, normalizedMimeType, uploadBuffer);
@@ -910,13 +943,32 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
           : { detail: check.detail },
       }));
 
+    stepStart = Date.now();
     await prisma.verificationLog.createMany({ data: logEntries });
-    
+    recordTiming(timings, 'verification_log', stepStart);
+
     if (config.nodeEnv === 'development') {
       console.log(`Capture saved: ${capture.id} (${Date.now() - startTime}ms)`);
     }
+    stepStart = Date.now();
+    const formattedCapture = await formatCapture(capture as CaptureRecord);
+    recordTiming(timings, 'format_capture', stepStart);
+    timings.total_ms = Date.now() - startTime;
+    if (config.nodeEnv !== 'test') {
+      console.info(JSON.stringify({
+        event: 'capture_upload_timing',
+        capture_id: capture.id,
+        media_type: isVideo ? 'video' : 'photo',
+        verification_status: verificationStatus.toLowerCase(),
+        c2pa_attempted: c2paAvailable,
+        c2pa_enabled: c2paEnabled,
+        c2pa_trusted_timestamp: false,
+        c2pa_result: c2paEnabled ? 'embedded' : (c2paWarning ? 'failed' : 'disabled'),
+        ...timings,
+      }));
+    }
     res.status(201).json({
-      capture: await formatCapture(capture as CaptureRecord),
+      capture: formattedCapture,
       verification_status: verificationStatus.toLowerCase(),
       failure_reason: failureReason,
       verification_checks: checks.map((c) => ({ name: c.name, passed: c.passed })),
@@ -932,6 +984,7 @@ capturesRouter.post('/', upload.single('file'), async (req, res, next) => {
         claim_generator: c2paClaimGenerator,
         cert_issuer: c2paCertIssuer,
         signed_at: c2paTimestamp?.toISOString(),
+        trusted_timestamp: false,
       } : {
         enabled: false,
         ...(c2paWarning && { warning: c2paWarning }),

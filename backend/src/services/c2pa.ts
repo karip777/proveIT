@@ -141,17 +141,16 @@ function loadCredentials(): SigningCredentials {
 
 /**
  * Create a LocalSigner backed by the configured certificate and key.
- * Optionally attaches an RFC 3161 TSA URL for trusted timestamps.
+ * Inline upload signing intentionally skips network TSA timestamping.
  */
 function createSigner(): LocalSigner {
   const creds = loadCredentials();
-  const tsaUrl = config.tsa?.url || undefined;
 
   return LocalSigner.newSigner(
     creds.certificate,
     creds.privateKey,
     'es256',
-    tsaUrl,
+    undefined,
   );
 }
 
