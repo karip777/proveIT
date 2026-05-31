@@ -17,7 +17,7 @@ struct SpacesTermsView: View {
                         Text("Spaces Terms")
                             .font(Theme.Typography.largeTitle)
 
-                        Text("Spaces lets you organize captures into shared project folders. This placeholder policy will be replaced with final trust and safety terms before release.")
+                        Text("Spaces lets you organize verified captures into shared project folders. Review these terms before enabling Spaces.")
                             .font(Theme.Typography.body)
                             .foregroundStyle(Theme.Colors.textSecondary)
                     }
@@ -25,15 +25,15 @@ struct SpacesTermsView: View {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                         TermsRow(
                             title: "Shared capture responsibility",
-                            detail: "Only add captures you are allowed to share with collaborators."
+                            detail: "Only add captures you are allowed to share. People with access to a space can view its captures and comments."
                         )
                         TermsRow(
-                            title: "Project visibility",
-                            detail: "New spaces are public by default while private spaces are being built."
+                            title: "Invite link access",
+                            detail: "Spaces are shared through invite links. Keep invite links limited to collaborators you trust."
                         )
                         TermsRow(
-                            title: "Moderation",
-                            detail: "ProveIT may review, restrict, or remove spaces that violate platform policies."
+                            title: "Platform safety",
+                            detail: "ProveIT may restrict or remove spaces or shared captures that violate our Terms, Privacy Policy, or applicable law."
                         )
                     }
 

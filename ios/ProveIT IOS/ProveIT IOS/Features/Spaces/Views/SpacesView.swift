@@ -9,6 +9,7 @@ struct SpacesView: View {
     @State private var showingCreateSpace = false
     @State private var showingSpacesTerms = false
     @State private var showingSpacesAccountRequiredAlert = false
+    @State private var showingUpgradeSheet = false
     @State private var navigationPath: [UserSpace.ID] = []
     @State private var toastMessage: String?
     @State private var isJoiningPendingInvite = false
@@ -78,8 +79,15 @@ struct SpacesView: View {
             }
             .alert("Verified account required", isPresented: $showingSpacesAccountRequiredAlert) {
                 Button("Not Now", role: .cancel) {}
+                Button("Create Account") {
+                    showingUpgradeSheet = true
+                }
             } message: {
                 Text("You must create a fully verified account before you can activate Spaces.")
+            }
+            .sheet(isPresented: $showingUpgradeSheet) {
+                UpgradeAccountView()
+                    .environmentObject(authManager)
             }
             .overlay(alignment: .top) {
                 if let toastMessage {
@@ -693,13 +701,15 @@ private struct SpaceCaptureRow: View {
     @State private var thumbnail: UIImage?
 
     var body: some View {
+        let displayThumbnail = thumbnail ?? captureStore.getThumbnail(for: capture)
+
         HStack(spacing: Theme.Spacing.md) {
             ZStack {
                 RoundedRectangle(cornerRadius: Theme.CornerRadius.xs, style: .continuous)
                     .fill(Color(.systemGray5))
 
-                if let thumbnail {
-                    Image(uiImage: thumbnail)
+                if let displayThumbnail {
+                    Image(uiImage: displayThumbnail)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.xs, style: .continuous))
@@ -709,6 +719,13 @@ private struct SpaceCaptureRow: View {
                 } else {
                     Image(systemName: "photo")
                         .foregroundStyle(Theme.Colors.textSecondary)
+                }
+
+                if capture.isVideo, displayThumbnail != nil {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
                 }
             }
             .frame(width: 56, height: 56)
@@ -736,7 +753,9 @@ private struct SpaceCaptureRow: View {
                 .foregroundStyle(.tertiary)
         }
         .task(id: capture.id) {
-            thumbnail = await captureStore.loadThumbnail(for: capture)
+            if thumbnail == nil {
+                thumbnail = await captureStore.loadThumbnail(for: capture)
+            }
         }
     }
 }
@@ -795,7 +814,11 @@ private struct SharedSpaceCaptureRow: View {
             RoundedRectangle(cornerRadius: Theme.CornerRadius.xs, style: .continuous)
                 .fill(Color(.systemGray5))
 
-            if let verification, !verification.isVideo {
+            if let verification, verification.isVideo {
+                RemoteVideoThumbnailView(url: URL(string: verification.fileUrl)) {
+                    placeholderIcon
+                }
+            } else if let verification {
                 CachedAsyncImage(url: URL(string: verification.fileUrl)) { image in
                     image
                         .resizable()
@@ -817,6 +840,78 @@ private struct SharedSpaceCaptureRow: View {
     private var placeholderIcon: some View {
         Image(systemName: (verification?.isVideo == true || capture.mediaType == .video) ? "video.fill" : "photo")
             .foregroundStyle(Theme.Colors.textSecondary)
+    }
+}
+
+private struct RemoteVideoThumbnailView<Placeholder: View>: View {
+    let url: URL?
+    @ViewBuilder let placeholder: () -> Placeholder
+
+    @State private var thumbnail: UIImage?
+    @State private var didFail = false
+
+    var body: some View {
+        ZStack {
+            if let thumbnail {
+                Image(uiImage: thumbnail)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
+            } else if didFail {
+                placeholder()
+            } else {
+                ProgressView()
+                    .scaleEffect(0.75)
+            }
+        }
+        .task(id: url) {
+            thumbnail = nil
+            didFail = false
+            guard let url else {
+                didFail = true
+                return
+            }
+
+            if let generated = await RemoteVideoThumbnailGenerator.thumbnail(from: url) {
+                thumbnail = generated
+            } else {
+                didFail = true
+            }
+        }
+    }
+}
+
+private enum RemoteVideoThumbnailGenerator {
+    static func thumbnail(from url: URL) async -> UIImage? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let asset = AVURLAsset(url: url)
+                let generator = AVAssetImageGenerator(asset: asset)
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 240, height: 240)
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .positiveInfinity
+
+                let candidateTimes = [
+                    CMTime(seconds: 0.5, preferredTimescale: 600),
+                    CMTime(seconds: 0.1, preferredTimescale: 600),
+                    .zero,
+                ]
+
+                for time in candidateTimes {
+                    if let cgImage = try? generator.copyCGImage(at: time, actualTime: nil) {
+                        continuation.resume(returning: UIImage(cgImage: cgImage).normalizedForDisplay())
+                        return
+                    }
+                }
+
+                continuation.resume(returning: nil)
+            }
+        }
     }
 }
 
