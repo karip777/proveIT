@@ -18,10 +18,13 @@ final class AppState: ObservableObject {
     @Published var errorMessage: String = ""
 
     private let userDefaults: UserDefaults
+    private var currentUserID: String?
     private var pendingSpaceInviteAttemptedTokenThisSession: String?
     private static let onboardingKey = "isOnboardingComplete"
-    private static let spacesActivatedKey = "proveit.spacesActivated"
-    private static let spaceInviteAccessKey = "proveit.spaceInviteAccess"
+    private static let legacySpacesActivatedKey = "proveit.spacesActivated"
+    private static let legacySpaceInviteAccessKey = "proveit.spaceInviteAccess"
+    private static let spacesActivatedKeyPrefix = "proveit.spacesActivated."
+    private static let spaceInviteAccessKeyPrefix = "proveit.spaceInviteAccess."
     private static let pendingSpaceInviteKey = "proveit.pendingSpaceInvite"
     
     // MARK: - Types
@@ -60,13 +63,17 @@ final class AppState: ObservableObject {
     
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
+        let storedUserID = try? KeychainService.shared.loadString(forKey: AppConfiguration.StorageKeys.userId)
+        Self.migrateLegacySpacesFlagsIfNeeded(from: userDefaults, to: storedUserID)
+        self.currentUserID = storedUserID
         self.isOnboardingComplete = userDefaults.bool(forKey: Self.onboardingKey)
-        self.isSpacesActivated = userDefaults.bool(forKey: Self.spacesActivatedKey)
-        self.hasSpaceInviteAccess = userDefaults.bool(forKey: Self.spaceInviteAccessKey)
+        self.isSpacesActivated = Self.isSpacesActivated(in: userDefaults, for: storedUserID)
+        self.hasSpaceInviteAccess = Self.hasSpaceInviteAccess(in: userDefaults, for: storedUserID)
         if let pendingInvite = Self.loadPendingSpaceInvite(from: userDefaults) {
             self.pendingSpaceInvite = pendingInvite
             self.pendingSpaceInviteToken = pendingInvite.token
             self.hasSpaceInviteAccess = true
+            Self.setSpaceInviteAccess(true, in: userDefaults, for: storedUserID)
             self.selectedTab = .spaces
         }
         setupAppearance()
@@ -104,11 +111,29 @@ final class AppState: ObservableObject {
         isSpacesActivated || hasSpaceInviteAccess || pendingSpaceInviteToken != nil
     }
 
+    func setCurrentUserID(_ userID: String?) {
+        guard currentUserID != userID else { return }
+
+        currentUserID = userID
+        isSpacesActivated = Self.isSpacesActivated(in: userDefaults, for: userID)
+        hasSpaceInviteAccess = Self.hasSpaceInviteAccess(in: userDefaults, for: userID)
+
+        if pendingSpaceInviteToken != nil {
+            hasSpaceInviteAccess = true
+            Self.setSpaceInviteAccess(true, in: userDefaults, for: userID)
+        }
+
+        if selectedTab == .spaces && !canShowSpacesTab {
+            selectedTab = .camera
+        }
+    }
+
     func activateSpaces() {
+        guard let currentUserID else { return }
         isSpacesActivated = true
         hasSpaceInviteAccess = true
-        userDefaults.set(true, forKey: Self.spacesActivatedKey)
-        userDefaults.set(true, forKey: Self.spaceInviteAccessKey)
+        Self.setSpacesActivated(true, in: userDefaults, for: currentUserID)
+        Self.setSpaceInviteAccess(true, in: userDefaults, for: currentUserID)
         selectedTab = .spaces
     }
 
@@ -118,7 +143,7 @@ final class AppState: ObservableObject {
 
     func openSpaceInvite(_ invite: SpaceInvitePayload) {
         hasSpaceInviteAccess = true
-        userDefaults.set(true, forKey: Self.spaceInviteAccessKey)
+        Self.setSpaceInviteAccess(true, in: userDefaults, for: currentUserID)
         pendingSpaceInviteAttemptedTokenThisSession = nil
         pendingSpaceInvite = invite
         pendingSpaceInviteToken = invite.token
@@ -161,6 +186,50 @@ final class AppState: ObservableObject {
     private static func loadPendingSpaceInvite(from userDefaults: UserDefaults) -> SpaceInvitePayload? {
         guard let data = userDefaults.data(forKey: pendingSpaceInviteKey) else { return nil }
         return try? JSONDecoder().decode(SpaceInvitePayload.self, from: data)
+    }
+
+    private static func isSpacesActivated(in userDefaults: UserDefaults, for userID: String?) -> Bool {
+        guard let userID else { return false }
+        return userDefaults.bool(forKey: spacesActivatedKey(for: userID))
+    }
+
+    private static func hasSpaceInviteAccess(in userDefaults: UserDefaults, for userID: String?) -> Bool {
+        guard let userID else { return false }
+        return userDefaults.bool(forKey: spaceInviteAccessKey(for: userID))
+    }
+
+    private static func setSpacesActivated(_ isActivated: Bool, in userDefaults: UserDefaults, for userID: String) {
+        userDefaults.set(isActivated, forKey: spacesActivatedKey(for: userID))
+    }
+
+    private static func setSpaceInviteAccess(_ hasAccess: Bool, in userDefaults: UserDefaults, for userID: String?) {
+        guard let userID else { return }
+        userDefaults.set(hasAccess, forKey: spaceInviteAccessKey(for: userID))
+    }
+
+    private static func spacesActivatedKey(for userID: String) -> String {
+        spacesActivatedKeyPrefix + userID
+    }
+
+    private static func spaceInviteAccessKey(for userID: String) -> String {
+        spaceInviteAccessKeyPrefix + userID
+    }
+
+    private static func migrateLegacySpacesFlagsIfNeeded(from userDefaults: UserDefaults, to userID: String?) {
+        let legacySpacesActivated = userDefaults.bool(forKey: legacySpacesActivatedKey)
+        let legacySpaceInviteAccess = userDefaults.bool(forKey: legacySpaceInviteAccessKey)
+
+        if let userID {
+            if legacySpacesActivated {
+                setSpacesActivated(true, in: userDefaults, for: userID)
+            }
+            if legacySpaceInviteAccess {
+                setSpaceInviteAccess(true, in: userDefaults, for: userID)
+            }
+        }
+
+        userDefaults.removeObject(forKey: legacySpacesActivatedKey)
+        userDefaults.removeObject(forKey: legacySpaceInviteAccessKey)
     }
 
     #if DEBUG
