@@ -28,7 +28,7 @@ struct SpacesView: View {
                             .frame(maxWidth: .infinity, minHeight: 420)
                     }
                     .refreshable {
-                        await viewModel.refreshRemoteSpaces()
+                        viewModel.refreshRemoteSpacesInBackground()
                     }
                 } else {
                     ScrollView {
@@ -43,7 +43,7 @@ struct SpacesView: View {
                         .padding(Theme.Spacing.md)
                     }
                     .refreshable {
-                        await viewModel.refreshRemoteSpaces()
+                        viewModel.refreshRemoteSpacesInBackground()
                     }
                 }
             }
@@ -58,18 +58,16 @@ struct SpacesView: View {
             }
             .sheet(isPresented: $showingCreateSpace) {
                 CreateSpaceView { name in
-                    Task {
-                        if let space = await viewModel.createSpaceRemotely(
-                            name: name,
-                            creatorUserID: authManager.currentUser?.id,
-                            canCreate: canCreateSpaces
-                        ) {
-                            navigationPath = [space.id]
-                        } else {
-                            showToast("Could not create space. Please try again.")
-                        }
-                        showingCreateSpace = false
+                    if let space = await viewModel.createSpaceRemotely(
+                        name: name,
+                        creatorUserID: authManager.currentUser?.id,
+                        canCreate: canCreateSpaces
+                    ) {
+                        navigationPath = [space.id]
+                        return true
                     }
+                    showToast("Could not create space. Please try again.")
+                    return false
                 }
             }
             .sheet(isPresented: $showingSpacesTerms) {
@@ -97,7 +95,12 @@ struct SpacesView: View {
             .task(id: authManager.currentUser?.id) {
                 viewModel.setCurrentUserID(authManager.currentUser?.id)
                 if appState.pendingSpaceInviteToken == nil {
-                    await viewModel.refreshRemoteSpacesIfNeeded()
+                    viewModel.refreshRemoteSpacesInBackground()
+                }
+            }
+            .onAppear {
+                if appState.pendingSpaceInviteToken == nil {
+                    viewModel.refreshRemoteSpacesInBackground()
                 }
             }
         }
@@ -281,8 +284,9 @@ private struct CreateSpaceView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var showingPrivateComingSoon = false
+    @State private var isCreating = false
 
-    let onCreate: (String) -> Void
+    let onCreate: (String) async -> Bool
 
     private var canCreate: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -315,10 +319,25 @@ private struct CreateSpaceView: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        onCreate(name)
+                    Button {
+                        Task {
+                            guard !isCreating else { return }
+                            isCreating = true
+                            let didCreate = await onCreate(name)
+                            isCreating = false
+                            if didCreate {
+                                dismiss()
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: Theme.Spacing.xs) {
+                            if isCreating {
+                                ProgressView()
+                            }
+                            Text(isCreating ? "Creating" : "Create")
+                        }
                     }
-                    .disabled(!canCreate)
+                    .disabled(!canCreate || isCreating)
                 }
             }
             .alert("Private Spaces are coming soon", isPresented: $showingPrivateComingSoon) {
@@ -447,12 +466,23 @@ private struct SpaceDetailView: View {
 
                             Button {
                                 Task {
+                                    guard !viewModel.isFreezing(space.id) else { return }
                                     guard let updatedSpace = await viewModel.toggleFrozenRemotely(spaceID: space.id) else { return }
                                     showToast(updatedSpace.isFrozen ? "Space frozen. Existing participants cannot add new captures." : "Space unfrozen. Participants can add captures again.")
                                 }
                             } label: {
-                                Label(space.isFrozen ? "Unfreeze" : "Freeze", systemImage: space.isFrozen ? "play.circle" : "pause.circle")
+                                HStack {
+                                    Label(
+                                        viewModel.isFreezing(space.id) ? "Updating" : (space.isFrozen ? "Unfreeze" : "Freeze"),
+                                        systemImage: space.isFrozen ? "play.circle" : "pause.circle"
+                                    )
+                                    Spacer()
+                                    if viewModel.isFreezing(space.id) {
+                                        ProgressView()
+                                    }
+                                }
                             }
+                            .disabled(viewModel.isFreezing(space.id))
 
                             Button(role: .destructive) {
                                 showingDeleteConfirmation = true

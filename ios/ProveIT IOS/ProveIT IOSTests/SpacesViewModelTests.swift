@@ -377,7 +377,7 @@ final class SpacesViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.spaces.map(\.name), ["Current Account Space"])
     }
 
-    func testInitialRemoteRefreshRunsOnlyForEmptyCache() async {
+    func testOpenRemoteRefreshFetchesEvenWhenCacheExists() async {
         let cachedSpace = UserSpace(name: "Cached Space", inviteToken: "cached-token")
         let remote = MockSpacesRemote()
         remote.loadedSpaces = [UserSpace(name: "Remote Space", inviteToken: "remote-token")]
@@ -385,8 +385,8 @@ final class SpacesViewModelTests: XCTestCase {
 
         await viewModel.refreshRemoteSpacesIfNeeded()
 
-        XCTAssertEqual(remote.loadCallCount, 0)
-        XCTAssertEqual(viewModel.spaces.map(\.name), ["Cached Space"])
+        XCTAssertEqual(remote.loadCallCount, 1)
+        XCTAssertEqual(viewModel.spaces.map(\.name), ["Remote Space"])
     }
 
     func testInitialRemoteRefreshFetchesWhenCacheIsEmpty() async {
@@ -411,6 +411,86 @@ final class SpacesViewModelTests: XCTestCase {
 
         XCTAssertEqual(remote.loadCallCount, 1)
         XCTAssertEqual(viewModel.spaces.map(\.name), ["Remote Space"])
+    }
+
+    func testRemoteRefreshUsesServerSnapshotWithoutMergingStaleLocalFields() async {
+        let spaceID = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
+        let cachedSpace = UserSpace(
+            id: spaceID,
+            name: "Cached Space",
+            captureIDs: ["local-pending-capture"],
+            captureComments: ["local-pending-capture": "stale comment"],
+            sharedCaptures: [SpaceSharedCapture(verificationId: "stale-verification")],
+            inviteToken: "shared-token"
+        )
+        let remoteSpace = UserSpace(
+            id: spaceID,
+            name: "Server Space",
+            inviteToken: "shared-token",
+            membershipRole: .participant,
+            creatorUserID: "creator-123"
+        )
+        let remote = MockSpacesRemote()
+        remote.loadedSpaces = [remoteSpace]
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore(initialSpaces: [cachedSpace]), remoteService: remote)
+
+        await viewModel.refreshRemoteSpaces()
+
+        XCTAssertEqual(viewModel.spaces, [remoteSpace])
+    }
+
+    func testAddCaptureRemotelyUsesServerResponseBeforeUpdatingLocalState() async {
+        let spaceID = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
+        let cachedSpace = UserSpace(id: spaceID, name: "Cached Space")
+        let serverSpace = UserSpace(
+            id: spaceID,
+            name: "Server Space",
+            sharedCaptures: [SpaceSharedCapture(verificationId: "verify-123", comment: "server comment")]
+        )
+        let remote = MockSpacesRemote()
+        remote.addedCaptureSpace = serverSpace
+        remote.loadedSpaces = [serverSpace]
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore(initialSpaces: [cachedSpace]), remoteService: remote)
+
+        let updatedSpace = await viewModel.addCaptureRemotely(
+            verifiedCapture(id: "local-123", verificationId: "verify-123"),
+            to: spaceID,
+            comment: "client comment"
+        )
+
+        XCTAssertEqual(updatedSpace, serverSpace)
+        XCTAssertEqual(viewModel.space(withID: spaceID), serverSpace)
+        XCTAssertEqual(remote.addCaptureCallCount, 1)
+    }
+
+    func testAddCaptureRemotelyKeepsLocalStateOnRemoteFailure() async {
+        let spaceID = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
+        let cachedSpace = UserSpace(id: spaceID, name: "Cached Space")
+        let remote = MockSpacesRemote()
+        remote.addCaptureError = APIError.serverError(500)
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore(initialSpaces: [cachedSpace]), remoteService: remote)
+
+        let updatedSpace = await viewModel.addCaptureRemotely(
+            verifiedCapture(id: "local-123", verificationId: "verify-123"),
+            to: spaceID,
+            comment: "client comment"
+        )
+
+        XCTAssertNil(updatedSpace)
+        XCTAssertEqual(viewModel.space(withID: spaceID), cachedSpace)
+    }
+
+    func testSpacesAvailableForAddingExcludesServerSharedVerificationID() {
+        let capture = verifiedCapture(id: "local-123", verificationId: "verify-123")
+        let existingSpace = UserSpace(
+            name: "Existing",
+            sharedCaptures: [SpaceSharedCapture(verificationId: "verify-123")]
+        )
+        let availableSpace = UserSpace(name: "Available")
+        let viewModel = SpacesViewModel(store: InMemorySpaceStore(initialSpaces: [existingSpace, availableSpace]))
+
+        XCTAssertTrue(viewModel.containsCaptureInAnySpace(capture))
+        XCTAssertEqual(viewModel.spacesAvailableForAdding(capture: capture).map(\.id), [availableSpace.id])
     }
 
     func testSyncSharedVerifiedCapturesDoesNotReloadSpaces() async {
@@ -446,19 +526,25 @@ private func verifiedCapture(id: String, verificationId: String) -> LocalCapture
 }
 
 private final class InMemorySpaceStore: SpaceStoring {
-    private let initialSpaces: [UserSpace]
+    private var spaces: [UserSpace]
     private(set) var savedSpaces: [UserSpace] = []
 
     init(initialSpaces: [UserSpace] = []) {
-        self.initialSpaces = initialSpaces
+        self.spaces = initialSpaces
     }
 
     func loadSpaces() -> [UserSpace] {
-        initialSpaces
+        spaces
     }
 
     func saveSpaces(_ spaces: [UserSpace]) {
+        self.spaces = spaces
         savedSpaces = spaces
+    }
+
+    func clearSpaces() {
+        spaces = []
+        savedSpaces = []
     }
 }
 
@@ -478,6 +564,11 @@ private final class NotifyingSpaceStore: SpaceStoring {
         self.spaces = spaces
         changesSubject.send()
     }
+
+    func clearSpaces() {
+        spaces = []
+        changesSubject.send()
+    }
 }
 
 private final class MockSpacesRemote: SpacesRemoteServing {
@@ -485,6 +576,7 @@ private final class MockSpacesRemote: SpacesRemoteServing {
     var acceptedSpace: UserSpace?
     var acceptError: Error?
     var deleteError: Error?
+    var addCaptureError: Error?
     private(set) var deletedSpaceIDs: [UserSpace.ID] = []
     var addedCaptureSpace: UserSpace?
     private(set) var loadCallCount = 0
@@ -520,6 +612,9 @@ private final class MockSpacesRemote: SpacesRemoteServing {
     }
 
     func addCapture(spaceID: UserSpace.ID, captureID: String, comment: String?) async throws -> UserSpace {
+        if let addCaptureError {
+            throw addCaptureError
+        }
         addCaptureCallCount += 1
         return addedCaptureSpace ?? UserSpace(
             id: spaceID,
