@@ -7,6 +7,7 @@ protocol SpaceStoring {
     func setUserID(_ userID: String?)
     func loadSpaces() -> [UserSpace]
     func saveSpaces(_ spaces: [UserSpace])
+    func clearSpaces()
 }
 
 extension SpaceStoring {
@@ -15,6 +16,8 @@ extension SpaceStoring {
     }
 
     func setUserID(_ userID: String?) {}
+
+    func clearSpaces() {}
 }
 
 protocol SpacesRemoteServing {
@@ -98,6 +101,12 @@ final class LocalSpaceStore: SpaceStoring {
         let trimmed = userID?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = trimmed?.isEmpty == true ? nil : trimmed
         guard normalized != self.userID else { return }
+
+        if normalized == nil {
+            clearSpaces()
+            userDefaults.removeObject(forKey: "\(storageKey).signed-out")
+        }
+
         self.userID = normalized
         changesSubject.send()
     }
@@ -113,6 +122,11 @@ final class LocalSpaceStore: SpaceStoring {
         changesSubject.send()
     }
 
+    func clearSpaces() {
+        userDefaults.removeObject(forKey: effectiveStorageKey)
+        changesSubject.send()
+    }
+
     private var effectiveStorageKey: String {
         guard let userID else { return "\(storageKey).signed-out" }
         return "\(storageKey).\(userID)"
@@ -125,13 +139,16 @@ final class SpacesViewModel: ObservableObject {
 
     @Published private(set) var spaces: [UserSpace]
     @Published private(set) var isRefreshing = false
+    @Published private(set) var isCreatingSpace = false
+    @Published private(set) var addingCaptureSpaceIDs: Set<UserSpace.ID> = []
+    @Published private(set) var freezingSpaceIDs: Set<UserSpace.ID> = []
+    @Published private(set) var deletingSpaceIDs: Set<UserSpace.ID> = []
 
     private let store: SpaceStoring
     private let remoteService: SpacesRemoteServing?
     private var cancellables: Set<AnyCancellable> = []
     private var syncedCaptureKeys: Set<String> = []
     private var currentUserID: String?
-    private var didAttemptInitialRemoteLoad = false
 
     convenience init() {
         self.init(store: LocalSpaceStore.shared, remoteService: SpacesAPI.shared)
@@ -154,7 +171,6 @@ final class SpacesViewModel: ObservableObject {
         guard normalized != currentUserID else { return }
 
         currentUserID = normalized
-        didAttemptInitialRemoteLoad = false
         syncedCaptureKeys = []
         store.setUserID(normalized)
     }
@@ -206,9 +222,13 @@ final class SpacesViewModel: ObservableObject {
     }
 
     func refreshRemoteSpacesIfNeeded() async {
-        guard spaces.isEmpty, !didAttemptInitialRemoteLoad else { return }
-        didAttemptInitialRemoteLoad = true
         await refreshRemoteSpaces()
+    }
+
+    func refreshRemoteSpacesInBackground() {
+        Task {
+            await refreshRemoteSpaces()
+        }
     }
 
     func refreshRemoteSpaces() async {
@@ -229,7 +249,7 @@ final class SpacesViewModel: ObservableObject {
     }
 
     func createSpaceRemotely(name: String, creatorUserID: String? = nil, canCreate: Bool = true) async -> UserSpace? {
-        guard canCreate else { return nil }
+        guard canCreate, !isCreatingSpace else { return nil }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return nil }
 
@@ -237,8 +257,13 @@ final class SpacesViewModel: ObservableObject {
             return createSpace(name: trimmedName, creatorUserID: creatorUserID, canCreate: canCreate)
         }
 
+        isCreatingSpace = true
+        defer { isCreatingSpace = false }
+
         do {
-            return upsertRemoteSpace(try await remoteService.createSpace(name: trimmedName))
+            let space = upsertRemoteSpace(try await remoteService.createSpace(name: trimmedName))
+            refreshRemoteSpacesInBackground()
+            return space
         } catch {
             #if DEBUG
             print("Failed to create remote space: \(error)")
@@ -290,15 +315,21 @@ final class SpacesViewModel: ObservableObject {
     }
 
     func toggleFrozenRemotely(spaceID: UserSpace.ID) async -> UserSpace? {
-        guard let current = space(withID: spaceID) else { return nil }
+        guard let current = space(withID: spaceID),
+              !freezingSpaceIDs.contains(spaceID) else { return nil }
         let nextFrozen = !current.isFrozen
 
         guard let remoteService else {
             return toggleFrozen(spaceID: spaceID)
         }
 
+        freezingSpaceIDs.insert(spaceID)
+        defer { freezingSpaceIDs.remove(spaceID) }
+
         do {
-            return upsertRemoteSpace(try await remoteService.updateSpace(id: spaceID, isFrozen: nextFrozen))
+            let space = upsertRemoteSpace(try await remoteService.updateSpace(id: spaceID, isFrozen: nextFrozen))
+            refreshRemoteSpacesInBackground()
+            return space
         } catch {
             #if DEBUG
             print("Failed to update remote space: \(error)")
@@ -316,12 +347,31 @@ final class SpacesViewModel: ObservableObject {
     }
 
     func deleteSpaceRemotely(spaceID: UserSpace.ID) async throws -> UserSpace? {
+        guard !deletingSpaceIDs.contains(spaceID) else { return nil }
+
         guard let remoteService else {
             return deleteSpace(spaceID: spaceID)
         }
 
+        deletingSpaceIDs.insert(spaceID)
+        defer { deletingSpaceIDs.remove(spaceID) }
+
         try await remoteService.deleteSpace(id: spaceID)
-        return deleteSpace(spaceID: spaceID)
+        let deleted = deleteSpace(spaceID: spaceID)
+        refreshRemoteSpacesInBackground()
+        return deleted
+    }
+
+    func isAddingCapture(to spaceID: UserSpace.ID) -> Bool {
+        addingCaptureSpaceIDs.contains(spaceID)
+    }
+
+    func isFreezing(_ spaceID: UserSpace.ID) -> Bool {
+        freezingSpaceIDs.contains(spaceID)
+    }
+
+    func isDeleting(_ spaceID: UserSpace.ID) -> Bool {
+        deletingSpaceIDs.contains(spaceID)
     }
 
     func containsCapture(_ captureID: String, in spaceID: UserSpace.ID) -> Bool {
@@ -332,9 +382,19 @@ final class SpacesViewModel: ObservableObject {
         spaces.contains { $0.captureIDs.contains(captureID) }
     }
 
+    func containsCaptureInAnySpace(_ capture: LocalCapture) -> Bool {
+        spaces.contains { contains(capture, in: $0) }
+    }
+
     func spacesAvailableForAdding(captureID: String) -> [UserSpace] {
         spaces.filter { space in
             !space.isFrozen && !space.captureIDs.contains(captureID)
+        }
+    }
+
+    func spacesAvailableForAdding(capture: LocalCapture) -> [UserSpace] {
+        spaces.filter { space in
+            !space.isFrozen && !contains(capture, in: space)
         }
     }
 
@@ -375,30 +435,32 @@ final class SpacesViewModel: ObservableObject {
     }
 
     func addCaptureRemotely(_ capture: LocalCapture, to spaceID: UserSpace.ID, comment: String? = nil) async -> UserSpace? {
-        guard var space = addCapture(capture, to: spaceID, comment: comment) else {
-            return nil
-        }
+        guard !addingCaptureSpaceIDs.contains(spaceID) else { return nil }
 
         guard let remoteService,
               let verificationId = capture.verificationId?.trimmingCharacters(in: .whitespacesAndNewlines),
               !verificationId.isEmpty else {
-            return space
+            return addCapture(capture, to: spaceID, comment: comment)
         }
 
+        addingCaptureSpaceIDs.insert(spaceID)
+        defer { addingCaptureSpaceIDs.remove(spaceID) }
+
         do {
-            space = upsertRemoteSpace(try await remoteService.addCapture(
+            let space = upsertRemoteSpace(try await remoteService.addCapture(
                 spaceID: spaceID,
                 captureID: verificationId,
-                comment: Self.normalizedComment(comment) ?? space.captureComments[capture.id]
+                comment: Self.normalizedComment(comment)
             ))
             syncedCaptureKeys.insert(syncKey(spaceID: spaceID, verificationID: verificationId))
+            refreshRemoteSpacesInBackground()
+            return space
         } catch {
             #if DEBUG
             print("Failed to add capture to remote space: \(error)")
             #endif
+            return nil
         }
-
-        return space
     }
 
     func refreshSharedVerifiedCaptures(from captures: [LocalCapture]) {
@@ -473,38 +535,20 @@ final class SpacesViewModel: ObservableObject {
     }
 
     private func applyRemoteSpaces(_ remoteSpaces: [UserSpace]) {
-        spaces = remoteSpaces.map { mergedRemoteSpace($0) }
+        spaces = remoteSpaces
         persist()
     }
 
     @discardableResult
     private func upsertRemoteSpace(_ remoteSpace: UserSpace) -> UserSpace {
-        let merged = mergedRemoteSpace(remoteSpace)
-
-        if let index = spaces.firstIndex(where: { $0.id == merged.id || $0.inviteToken == merged.inviteToken }) {
-            spaces[index] = merged
+        if let index = spaces.firstIndex(where: { $0.id == remoteSpace.id || $0.inviteToken == remoteSpace.inviteToken }) {
+            spaces[index] = remoteSpace
         } else {
-            spaces.insert(merged, at: 0)
+            spaces.insert(remoteSpace, at: 0)
         }
 
         persist()
-        return merged
-    }
-
-    private func mergedRemoteSpace(_ remoteSpace: UserSpace) -> UserSpace {
-        guard let existing = spaces.first(where: { $0.id == remoteSpace.id || $0.inviteToken == remoteSpace.inviteToken }) else {
-            return remoteSpace
-        }
-
-        var merged = remoteSpace
-        merged.captureIDs = existing.captureIDs
-        merged.captureComments = existing.captureComments
-
-        for sharedCapture in existing.sharedCaptures where !merged.sharedCaptures.contains(where: { $0.verificationId == sharedCapture.verificationId }) {
-            merged.sharedCaptures.append(sharedCapture)
-        }
-
-        return merged
+        return remoteSpace
     }
 
     @discardableResult
@@ -554,6 +598,19 @@ final class SpacesViewModel: ObservableObject {
         guard let comment else { return nil }
         let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func contains(_ capture: LocalCapture, in space: UserSpace) -> Bool {
+        if space.captureIDs.contains(capture.id) {
+            return true
+        }
+
+        guard let verificationID = capture.verificationId?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !verificationID.isEmpty else {
+            return false
+        }
+
+        return space.sharedCaptures.contains { $0.verificationId == verificationID }
     }
 
     private func syncKey(spaceID: UserSpace.ID, verificationID: String) -> String {

@@ -976,11 +976,11 @@ extension LocalCaptureDetailView {
     }
 
     func canAddCaptureToAnotherSpace(_ capture: LocalCapture) -> Bool {
-        appState.canShowSpacesTab && !spacesViewModel.spacesAvailableForAdding(captureID: capture.id).isEmpty
+        appState.canShowSpacesTab && !spacesViewModel.spacesAvailableForAdding(capture: capture).isEmpty
     }
 
     func addToSpaceButtonTitle(for capture: LocalCapture) -> String {
-        spacesViewModel.containsCaptureInAnySpace(capture.id) ? "Add to Another Space" : "Add to Space"
+        spacesViewModel.containsCaptureInAnySpace(capture) ? "Add to Another Space" : "Add to Space"
     }
     
     // MARK: - Actions
@@ -1059,12 +1059,13 @@ private struct AddCaptureToSpaceView: View {
     @ObservedObject var viewModel: SpacesViewModel
     let onAdded: (UserSpace) -> Void
     @State private var navigationPath: [UserSpace.ID] = []
+    @State private var addingSpaceID: UserSpace.ID?
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
             List {
                 Section {
-                    let availableSpaces = viewModel.spacesAvailableForAdding(captureID: capture.id)
+                    let availableSpaces = viewModel.spacesAvailableForAdding(capture: capture)
 
                     if availableSpaces.isEmpty {
                         ContentUnavailableView {
@@ -1080,10 +1081,12 @@ private struct AddCaptureToSpaceView: View {
                             } label: {
                                 AddCaptureSpaceRow(
                                     space: space,
-                                    isSelected: false
+                                    isSelected: false,
+                                    isAdding: viewModel.isAddingCapture(to: space.id) || addingSpaceID == space.id
                                 )
                             }
                             .buttonStyle(.plain)
+                            .disabled(addingSpaceID != nil || viewModel.isAddingCapture(to: space.id))
                         }
                     }
                 } footer: {
@@ -1094,7 +1097,11 @@ private struct AddCaptureToSpaceView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: UserSpace.ID.self) { spaceID in
                 if let space = viewModel.space(withID: spaceID) {
-                    AddCaptureCommentView(capture: capture, space: space) { comment in
+                    AddCaptureCommentView(
+                        capture: capture,
+                        space: space,
+                        isAdding: viewModel.isAddingCapture(to: space.id) || addingSpaceID == space.id
+                    ) { comment in
                         addCapture(to: space, comment: comment)
                     }
                 }
@@ -1114,7 +1121,11 @@ private struct AddCaptureToSpaceView: View {
     }
 
     private func addCapture(to space: UserSpace, comment: String?) {
+        guard addingSpaceID == nil else { return }
+        addingSpaceID = space.id
+
         Task {
+            defer { addingSpaceID = nil }
             guard let updatedSpace = await viewModel.addCaptureRemotely(capture, to: space.id, comment: comment) else { return }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             onAdded(updatedSpace)
@@ -1126,6 +1137,7 @@ private struct AddCaptureToSpaceView: View {
 private struct AddCaptureCommentView: View {
     let capture: LocalCapture
     let space: UserSpace
+    let isAdding: Bool
     let onAdd: (String?) -> Void
 
     @State private var comment = ""
@@ -1163,9 +1175,15 @@ private struct AddCaptureCommentView: View {
                 Button {
                     onAdd(trimmedComment)
                 } label: {
-                    Label("Add Capture", systemImage: "folder.badge.plus")
-                        .frame(maxWidth: .infinity)
+                    HStack {
+                        Label(isAdding ? "Adding Capture" : "Add Capture", systemImage: "folder.badge.plus")
+                            .frame(maxWidth: .infinity)
+                        if isAdding {
+                            ProgressView()
+                        }
+                    }
                 }
+                .disabled(isAdding)
             }
         }
         .navigationTitle("Add Comment")
@@ -1176,6 +1194,7 @@ private struct AddCaptureCommentView: View {
 private struct AddCaptureSpaceRow: View {
     let space: UserSpace
     let isSelected: Bool
+    let isAdding: Bool
 
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
@@ -1195,7 +1214,10 @@ private struct AddCaptureSpaceRow: View {
 
             Spacer()
 
-            if isSelected {
+            if isAdding {
+                ProgressView()
+                    .accessibilityLabel("Adding Capture")
+            } else if isSelected {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                     .accessibilityLabel("Already added")
