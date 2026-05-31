@@ -50,6 +50,9 @@ struct RootView: View {
         .animation(.easeInOut, value: authManager.isAuthenticated)
         .animation(.easeInOut, value: authManager.isSuspended)
         .animation(.easeInOut, value: authManager.pendingConfirmationEmail)
+        .onChange(of: authManager.currentUser?.id, initial: true) { _, userID in
+            appState.setCurrentUserID(userID)
+        }
         .onChange(of: authManager.isCompletingInitialAuthenticatedSetup, initial: true) { _, isCompleting in
             if isCompleting {
                 startInitialSetupSplashMinimum()
