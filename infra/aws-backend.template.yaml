@@ -1,0 +1,1005 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: ProveIT backend restore template for ECS, ALB, CloudFront, WAF, logs, alarms, IAM, and networking.
+
+Metadata:
+  RestoreNotes:
+    CloudFrontLogs: >
+      The live account used CloudFront standard logging v2 through CloudWatch Logs
+      delivery resources into S3. This template recreates the retained S3 log
+      bucket with lifecycle retention, but does not create CloudFront log delivery
+      resources. Re-enable CloudFront standard logging manually after restore if
+      access logs are still needed.
+  RequiredSecretJsonKeys:
+    Description: >
+      BackendSecretJson must be a JSON object with these keys populated before the
+      ECS task can run successfully. Secret values are intentionally supplied at
+      stack creation time and are not stored in this template.
+    Keys:
+      - APP_ATTEST_ENABLED
+      - APP_BASE_URL
+      - APP_VERSION
+      - APPLE_BUNDLE_ID
+      - APPLE_TEAM_ID
+      - BLOCKCHAIN_BATCH_ENABLED
+      - BLOCKCHAIN_BATCH_INTERVAL_MS
+      - BLOCKCHAIN_BATCH_SIZE
+      - BLOCKCHAIN_CONTRACT_ADDRESS
+      - BLOCKCHAIN_ENABLED
+      - BLOCKCHAIN_NETWORK
+      - BLOCKCHAIN_PRIVATE_KEY
+      - BLOCKCHAIN_RPC_URL
+      - C2PA_CERTIFICATE_BASE64
+      - C2PA_CLAIM_GENERATOR
+      - C2PA_ENABLED
+      - C2PA_PRIVATE_KEY_BASE64
+      - CAPTURE_TIMESTAMP_FUTURE_TOLERANCE_SECONDS
+      - CORS_ORIGINS
+      - DATABASE_URL
+      - DIRECT_URL
+      - MAX_UPLOAD_SIZE_MB
+      - NODE_ENV
+      - PUBLIC_APP_ENV
+      - PUBLIC_POSTHOG_HOST
+      - PUBLIC_POSTHOG_KEY
+      - RATE_LIMIT_MAX_REQUESTS
+      - RATE_LIMIT_WINDOW_MS
+      - SUPABASE_ANON_KEY
+      - SUPABASE_SERVICE_ROLE_KEY
+      - SUPABASE_STORAGE_BUCKET
+      - SUPABASE_URL
+      - TSA_TIMEOUT
+      - TSA_URL
+      - VIDEO_UPLOAD_ENABLED
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: proveit
+    AllowedPattern: "^[a-z0-9-]+$"
+
+  EnvironmentName:
+    Type: String
+    Default: prod
+    AllowedPattern: "^[a-z0-9-]+$"
+
+  DomainName:
+    Type: String
+    Default: proveit-app.com
+
+  WwwDomainName:
+    Type: String
+    Default: www.proveit-app.com
+
+  DevDomainName:
+    Type: String
+    Default: dev.proveit-app.com
+
+  CertificateArn:
+    Type: String
+    Description: Existing us-east-1 ACM certificate ARN for DomainName and wildcard subdomains.
+    AllowedPattern: "^arn:aws[a-zA-Z-]*:acm:us-east-1:[0-9]{12}:certificate/.+$"
+
+  ContainerImage:
+    Type: String
+    Description: Full ECR image URI to deploy, for example account.dkr.ecr.us-east-1.amazonaws.com/proveit-backend:tag.
+
+  BackendSecretName:
+    Type: String
+    Default: proveit/backend/prod
+
+  BackendSecretJson:
+    Type: String
+    NoEcho: true
+    Default: "{}"
+    Description: JSON object containing the required backend environment secrets and config values.
+
+  DesiredCount:
+    Type: Number
+    Default: 1
+    MinValue: 0
+    MaxValue: 10
+
+  VpcCidr:
+    Type: String
+    Default: 10.0.0.0/16
+
+  PublicSubnet1Cidr:
+    Type: String
+    Default: 10.0.1.0/24
+
+  PublicSubnet2Cidr:
+    Type: String
+    Default: 10.0.2.0/24
+
+  GitHubRepo:
+    Type: String
+    Default: karip777/proveIT
+
+  GitHubBranch:
+    Type: String
+    Default: main
+
+  CreateGitHubOidcProvider:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: Set false if the account already has token.actions.githubusercontent.com as an IAM OIDC provider.
+
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Optional email address for the proveit-alerts SNS topic. Leave empty to create no subscription.
+
+  CloudFrontLogRetentionDays:
+    Type: Number
+    Default: 90
+    MinValue: 1
+    MaxValue: 3650
+
+Conditions:
+  ShouldCreateGitHubOidcProvider: !Equals [!Ref CreateGitHubOidcProvider, "true"]
+  ShouldSubscribeAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-vpc"
+        - Key: Project
+          Value: ProveIT
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-igw"
+        - Key: Project
+          Value: ProveIT
+
+  VpcGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      InternetGatewayId: !Ref InternetGateway
+      VpcId: !Ref Vpc
+
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: !Ref PublicSubnet1Cidr
+      MapPublicIpOnLaunch: true
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-public-1a"
+        - Key: Project
+          Value: ProveIT
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      CidrBlock: !Ref PublicSubnet2Cidr
+      MapPublicIpOnLaunch: true
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-public-1b"
+        - Key: Project
+          Value: ProveIT
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-public-rt"
+        - Key: Project
+          Value: ProveIT
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VpcGatewayAttachment
+    Properties:
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnet1RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      SubnetId: !Ref PublicSubnet1
+
+  PublicSubnet2RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      SubnetId: !Ref PublicSubnet2
+
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ALB security group for ProveIT
+      GroupName: !Sub "${ProjectName}-alb-sg"
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 0.0.0.0/0
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-alb-sg"
+        - Key: Project
+          Value: ProveIT
+      VpcId: !Ref Vpc
+
+  EcsSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ECS tasks security group for ProveIT
+      GroupName: !Sub "${ProjectName}-ecs-sg"
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 0.0.0.0/0
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3000
+          ToPort: 3000
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-ecs-sg"
+        - Key: Project
+          Value: ProveIT
+      VpcId: !Ref Vpc
+
+  BackendRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "${ProjectName}-backend"
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  BackendSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Ref BackendSecretName
+      Description: ProveIT backend production environment variables
+      SecretString: !Ref BackendSecretJson
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  BackendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/${ProjectName}-backend"
+      RetentionInDays: 30
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${ProjectName}-alerts"
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  AlarmEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: ShouldSubscribeAlarmEmail
+    Properties:
+      Endpoint: !Ref AlarmEmail
+      Protocol: email
+      TopicArn: !Ref AlertsTopic
+
+  EcsTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-ecs-task-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: CloudWatchMetrics
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: ProveIT/Backend
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  EcsExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-ecs-execution-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+      Policies:
+        - PolicyName: !Sub "${ProjectName}-secrets-access"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref BackendSecret
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  EcsCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub "${ProjectName}-cluster"
+      CapacityProviders:
+        - FARGATE
+      DefaultCapacityProviderStrategy:
+        - CapacityProvider: FARGATE
+          Weight: 1
+          Base: 0
+      ClusterSettings:
+        - Name: containerInsights
+          Value: enabled
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  BackendTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-backend"
+      Cpu: "512"
+      Memory: "1024"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      RuntimePlatform:
+        CpuArchitecture: ARM64
+        OperatingSystemFamily: LINUX
+      TaskRoleArn: !GetAtt EcsTaskRole.Arn
+      ExecutionRoleArn: !GetAtt EcsExecutionRole.Arn
+      ContainerDefinitions:
+        - Name: !Sub "${ProjectName}-backend"
+          Image: !Ref ContainerImage
+          Essential: true
+          PortMappings:
+            - ContainerPort: 3000
+              HostPort: 3000
+              Protocol: tcp
+          Environment:
+            - Name: PORT
+              Value: "3000"
+            - Name: RUN_MIGRATIONS
+              Value: "true"
+          Secrets:
+            - Name: NODE_ENV
+              ValueFrom: !Sub "${BackendSecret}:NODE_ENV::"
+            - Name: APP_VERSION
+              ValueFrom: !Sub "${BackendSecret}:APP_VERSION::"
+            - Name: APP_BASE_URL
+              ValueFrom: !Sub "${BackendSecret}:APP_BASE_URL::"
+            - Name: SUPABASE_URL
+              ValueFrom: !Sub "${BackendSecret}:SUPABASE_URL::"
+            - Name: SUPABASE_ANON_KEY
+              ValueFrom: !Sub "${BackendSecret}:SUPABASE_ANON_KEY::"
+            - Name: SUPABASE_SERVICE_ROLE_KEY
+              ValueFrom: !Sub "${BackendSecret}:SUPABASE_SERVICE_ROLE_KEY::"
+            - Name: SUPABASE_STORAGE_BUCKET
+              ValueFrom: !Sub "${BackendSecret}:SUPABASE_STORAGE_BUCKET::"
+            - Name: DATABASE_URL
+              ValueFrom: !Sub "${BackendSecret}:DATABASE_URL::"
+            - Name: DIRECT_URL
+              ValueFrom: !Sub "${BackendSecret}:DIRECT_URL::"
+            - Name: MAX_UPLOAD_SIZE_MB
+              ValueFrom: !Sub "${BackendSecret}:MAX_UPLOAD_SIZE_MB::"
+            - Name: CAPTURE_TIMESTAMP_FUTURE_TOLERANCE_SECONDS
+              ValueFrom: !Sub "${BackendSecret}:CAPTURE_TIMESTAMP_FUTURE_TOLERANCE_SECONDS::"
+            - Name: RATE_LIMIT_WINDOW_MS
+              ValueFrom: !Sub "${BackendSecret}:RATE_LIMIT_WINDOW_MS::"
+            - Name: RATE_LIMIT_MAX_REQUESTS
+              ValueFrom: !Sub "${BackendSecret}:RATE_LIMIT_MAX_REQUESTS::"
+            - Name: CORS_ORIGINS
+              ValueFrom: !Sub "${BackendSecret}:CORS_ORIGINS::"
+            - Name: VIDEO_UPLOAD_ENABLED
+              ValueFrom: !Sub "${BackendSecret}:VIDEO_UPLOAD_ENABLED::"
+            - Name: C2PA_ENABLED
+              ValueFrom: !Sub "${BackendSecret}:C2PA_ENABLED::"
+            - Name: C2PA_CLAIM_GENERATOR
+              ValueFrom: !Sub "${BackendSecret}:C2PA_CLAIM_GENERATOR::"
+            - Name: C2PA_CERTIFICATE_BASE64
+              ValueFrom: !Sub "${BackendSecret}:C2PA_CERTIFICATE_BASE64::"
+            - Name: C2PA_PRIVATE_KEY_BASE64
+              ValueFrom: !Sub "${BackendSecret}:C2PA_PRIVATE_KEY_BASE64::"
+            - Name: TSA_URL
+              ValueFrom: !Sub "${BackendSecret}:TSA_URL::"
+            - Name: TSA_TIMEOUT
+              ValueFrom: !Sub "${BackendSecret}:TSA_TIMEOUT::"
+            - Name: BLOCKCHAIN_ENABLED
+              ValueFrom: !Sub "${BackendSecret}:BLOCKCHAIN_ENABLED::"
+            - Name: BLOCKCHAIN_NETWORK
+              ValueFrom: !Sub "${BackendSecret}:BLOCKCHAIN_NETWORK::"
+            - Name: BLOCKCHAIN_RPC_URL
+              ValueFrom: !Sub "${BackendSecret}:BLOCKCHAIN_RPC_URL::"
+            - Name: BLOCKCHAIN_PRIVATE_KEY
+              ValueFrom: !Sub "${BackendSecret}:BLOCKCHAIN_PRIVATE_KEY::"
+            - Name: BLOCKCHAIN_CONTRACT_ADDRESS
+              ValueFrom: !Sub "${BackendSecret}:BLOCKCHAIN_CONTRACT_ADDRESS::"
+            - Name: BLOCKCHAIN_BATCH_ENABLED
+              ValueFrom: !Sub "${BackendSecret}:BLOCKCHAIN_BATCH_ENABLED::"
+            - Name: BLOCKCHAIN_BATCH_SIZE
+              ValueFrom: !Sub "${BackendSecret}:BLOCKCHAIN_BATCH_SIZE::"
+            - Name: BLOCKCHAIN_BATCH_INTERVAL_MS
+              ValueFrom: !Sub "${BackendSecret}:BLOCKCHAIN_BATCH_INTERVAL_MS::"
+            - Name: APP_ATTEST_ENABLED
+              ValueFrom: !Sub "${BackendSecret}:APP_ATTEST_ENABLED::"
+            - Name: APPLE_TEAM_ID
+              ValueFrom: !Sub "${BackendSecret}:APPLE_TEAM_ID::"
+            - Name: APPLE_BUNDLE_ID
+              ValueFrom: !Sub "${BackendSecret}:APPLE_BUNDLE_ID::"
+            - Name: PUBLIC_APP_ENV
+              ValueFrom: !Sub "${BackendSecret}:PUBLIC_APP_ENV::"
+            - Name: PUBLIC_POSTHOG_KEY
+              ValueFrom: !Sub "${BackendSecret}:PUBLIC_POSTHOG_KEY::"
+            - Name: PUBLIC_POSTHOG_HOST
+              ValueFrom: !Sub "${BackendSecret}:PUBLIC_POSTHOG_HOST::"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref BackendLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - "node -e \"fetch('http://localhost:3000/health').then(r=>{if(!r.ok)throw 1}).catch(()=>process.exit(1))\""
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 15
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  BackendLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub "${ProjectName}-alb"
+      Scheme: internet-facing
+      SecurityGroups:
+        - !Ref AlbSecurityGroup
+      Subnets:
+        - !Ref PublicSubnet1
+        - !Ref PublicSubnet2
+      Type: application
+      IpAddressType: ipv4
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  BackendTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${ProjectName}-tg"
+      VpcId: !Ref Vpc
+      Protocol: HTTP
+      Port: 3000
+      TargetType: ip
+      HealthCheckEnabled: true
+      HealthCheckProtocol: HTTP
+      HealthCheckPort: traffic-port
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher:
+        HttpCode: "200"
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref BackendLoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref BackendTargetGroup
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref BackendLoadBalancer
+      Port: 443
+      Protocol: HTTPS
+      Certificates:
+        - CertificateArn: !Ref CertificateArn
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref BackendTargetGroup
+
+  BackendService:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - HttpListener
+      - HttpsListener
+    Properties:
+      ServiceName: !Sub "${ProjectName}-backend-service"
+      Cluster: !Ref EcsCluster
+      DesiredCount: !Ref DesiredCount
+      LaunchType: FARGATE
+      PlatformVersion: 1.4.0
+      TaskDefinition: !Ref BackendTaskDefinition
+      HealthCheckGracePeriodSeconds: 60
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+        MaximumPercent: 200
+        MinimumHealthyPercent: 100
+      LoadBalancers:
+        - ContainerName: !Sub "${ProjectName}-backend"
+          ContainerPort: 3000
+          TargetGroupArn: !Ref BackendTargetGroup
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups:
+            - !Ref EcsSecurityGroup
+          Subnets:
+            - !Ref PublicSubnet1
+            - !Ref PublicSubnet2
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  WebAcl:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: !Sub "${ProjectName}-waf"
+      Scope: CLOUDFRONT
+      DefaultAction:
+        Allow: {}
+      VisibilityConfig:
+        SampledRequestsEnabled: true
+        CloudWatchMetricsEnabled: true
+        MetricName: !Sub "${ProjectName}-waf"
+      Rules:
+        - Name: AWS-AWSManagedRulesCommonRuleSet
+          Priority: 1
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesCommonRuleSet
+              ExcludedRules:
+                - Name: SizeRestrictions_BODY
+                - Name: CrossSiteScripting_BODY
+          OverrideAction:
+            None: {}
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: CommonRuleSet
+        - Name: AWS-AWSManagedRulesKnownBadInputsRuleSet
+          Priority: 2
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesKnownBadInputsRuleSet
+          OverrideAction:
+            None: {}
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: KnownBadInputs
+        - Name: AWS-AWSManagedRulesSQLiRuleSet
+          Priority: 3
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesSQLiRuleSet
+          OverrideAction:
+            None: {}
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: SQLiRuleSet
+        - Name: RateLimit
+          Priority: 4
+          Statement:
+            RateBasedStatement:
+              Limit: 2000
+              AggregateKeyType: IP
+          Action:
+            Block: {}
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: RateLimit
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  CloudFrontLogBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectName}-cloudfront-logs-${EnvironmentName}-${AWS::AccountId}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireCloudFrontLogs
+            Status: Enabled
+            ExpirationInDays: !Ref CloudFrontLogRetentionDays
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerPreferred
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  CloudFrontDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Aliases:
+          - !Ref DomainName
+          - !Ref WwwDomainName
+          - !Ref DevDomainName
+        Comment: ProveIT Backend CDN
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        WebACLId: !GetAtt WebAcl.Arn
+        Origins:
+          - Id: !Sub "${ProjectName}-alb"
+            DomainName: !GetAtt BackendLoadBalancer.DNSName
+            CustomOriginConfig:
+              HTTPPort: 80
+              HTTPSPort: 443
+              OriginProtocolPolicy: http-only
+              OriginReadTimeout: 60
+              OriginKeepaliveTimeout: 5
+              OriginSSLProtocols:
+                - TLSv1.2
+        DefaultCacheBehavior:
+          TargetOriginId: !Sub "${ProjectName}-alb"
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - DELETE
+            - GET
+            - HEAD
+            - OPTIONS
+            - PATCH
+            - POST
+            - PUT
+          CachedMethods:
+            - GET
+            - HEAD
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+          Compress: true
+        ViewerCertificate:
+          AcmCertificateArn: !Ref CertificateArn
+          MinimumProtocolVersion: TLSv1.2_2021
+          SslSupportMethod: sni-only
+        Restrictions:
+          GeoRestriction:
+            RestrictionType: none
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+  Alb5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-alb-5xx-errors"
+      AlarmDescription: Backend returning server errors; check logs.
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions:
+        - Name: TargetGroup
+          Value: !GetAtt BackendTargetGroup.TargetGroupFullName
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
+  AlbTargetUnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-alb-target-unhealthy"
+      AlarmDescription: One or more ECS tasks failing ALB health checks.
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - Name: TargetGroup
+          Value: !GetAtt BackendTargetGroup.TargetGroupFullName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
+  EcsCpuHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-ecs-cpu-high"
+      AlarmDescription: ECS backend CPU utilization sustained above 80 percent.
+      Namespace: AWS/ECS
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref EcsCluster
+        - Name: ServiceName
+          Value: !Sub "${ProjectName}-backend-service"
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
+  EcsMemoryHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-ecs-memory-high"
+      AlarmDescription: ECS backend memory utilization sustained above 85 percent.
+      Namespace: AWS/ECS
+      MetricName: MemoryUtilization
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref EcsCluster
+        - Name: ServiceName
+          Value: !Sub "${ProjectName}-backend-service"
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
+  EcsTaskCountLowAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-ecs-task-count-low"
+      AlarmDescription: Fewer ECS tasks running than desired; tasks may be crashing.
+      Namespace: ECS/ContainerInsights
+      MetricName: RunningTaskCount
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref EcsCluster
+        - Name: ServiceName
+          Value: !Sub "${ProjectName}-backend-service"
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
+  WalletBalanceLowAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-wallet-balance-low"
+      AlarmDescription: Blockchain wallet ETH balance is critically low.
+      Namespace: ProveIT/Backend
+      MetricName: WalletBalanceETH
+      Dimensions:
+        - Name: Environment
+          Value: production
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 0.001
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+      OKActions:
+        - !Ref AlertsTopic
+
+  BlockchainFailuresAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-blockchain-failures"
+      AlarmDescription: Captures have permanently failed blockchain registration after max retries.
+      Namespace: ProveIT/Backend
+      MetricName: BlockchainFailedCaptures
+      Dimensions:
+        - Name: Environment
+          Value: production
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
+  BlockchainPendingBacklogAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-blockchain-pending-backlog"
+      AlarmDescription: Large backlog of captures waiting for blockchain registration.
+      Namespace: ProveIT/Backend
+      MetricName: BlockchainPendingCaptures
+      Dimensions:
+        - Name: Environment
+          Value: production
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 50
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: ShouldCreateGitHubOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+
+  GitHubActionsDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-github-actions-deploy"
+      Description: !Sub "GitHub Actions OIDC deploy role for ${GitHubRepo} ${GitHubBranch} to ECS"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - ShouldCreateGitHubOidcProvider
+                - !Ref GitHubOidcProvider
+                - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:ref:refs/heads/${GitHubBranch}"
+      Policies:
+        - PolicyName: !Sub "${ProjectName}-github-actions-deploy-inline"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EcrLogin
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: EcrPushImage
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                  - ecr:DescribeRepositories
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt BackendRepository.Arn
+              - Sid: EcsDeploy
+                Effect: Allow
+                Action:
+                  - ecs:DescribeServices
+                  - ecs:DescribeTaskDefinition
+                  - ecs:RegisterTaskDefinition
+                  - ecs:UpdateService
+                Resource: "*"
+              - Sid: PassTaskRoles
+                Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt EcsTaskRole.Arn
+                  - !GetAtt EcsExecutionRole.Arn
+      Tags:
+        - Key: Project
+          Value: ProveIT
+
+Outputs:
+  CloudFrontDistributionId:
+    Value: !Ref CloudFrontDistribution
+
+  CloudFrontDomainName:
+    Value: !GetAtt CloudFrontDistribution.DomainName
+
+  LoadBalancerDNSName:
+    Value: !GetAtt BackendLoadBalancer.DNSName
+
+  ECRRepositoryUri:
+    Value: !GetAtt BackendRepository.RepositoryUri
+
+  BackendSecretArn:
+    Value: !Ref BackendSecret
+
+  CloudFrontLogBucketName:
+    Value: !Ref CloudFrontLogBucket
+
+  WebAclArn:
+    Value: !GetAtt WebAcl.Arn
+
+  LoadBalancerArn:
+    Value: !Ref BackendLoadBalancer
+
+  TargetGroupArn:
+    Value: !Ref BackendTargetGroup
+
+  EcsClusterName:
+    Value: !Ref EcsCluster
+
+  EcsServiceName:
+    Value: !Sub "${ProjectName}-backend-service"
+
+  AlertsTopicArn:
+    Value: !Ref AlertsTopic
